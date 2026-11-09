@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     email_sender: EmailSenderKind = "file"
     auth_mode: AuthModeKind = "dev"
 
+    database_url: str = "postgresql+psycopg://email_digest:email_digest@127.0.0.1:5432/email_digest"
+
     # Comma-separated in the environment, e.g. `COMPANY_DOMAINS=example.com,example.cn`.
     company_domains: Annotated[list[str], NoDecode] = Field(default_factory=list)
     timezone: str = "Asia/Shanghai"

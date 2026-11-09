@@ -11,6 +11,7 @@ ENV_VARS = (
     "LLM_PROVIDER",
     "EMAIL_SENDER",
     "AUTH_MODE",
+    "DATABASE_URL",
     "COMPANY_DOMAINS",
     "TIMEZONE",
     "LOW_CONFIDENCE_THRESHOLD",
@@ -36,6 +37,9 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.llm_provider == "fake"
     assert settings.email_sender == "file"
     assert settings.auth_mode == "dev"
+    assert settings.database_url == (
+        "postgresql+psycopg://email_digest:email_digest@127.0.0.1:5432/email_digest"
+    )
     assert settings.company_domains == []
     assert settings.timezone == "Asia/Shanghai"
     assert settings.tz == ZoneInfo("Asia/Shanghai")

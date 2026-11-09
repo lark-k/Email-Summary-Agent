@@ -5,8 +5,11 @@ description = "API and worker for the Email Summary Agent"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.14",
     "fastapi>=0.115",
+    "psycopg[binary]>=3.2",
     "pydantic-settings>=2.7",
+    "sqlalchemy>=2.0.36",
     "structlog>=24.4",
     "tzdata>=2024.1",
     "uvicorn[standard]>=0.32",

@@ -54,15 +54,19 @@ def test_exception_is_rendered_into_json(capsys: pytest.CaptureFixture[str]) -> 
 def test_request_is_logged_with_request_id(
     app: FastAPI, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    @app.get("/_test/ping")
+    def ping() -> dict[str, bool]:
+        return {"pong": True}
+
     configure_logging("INFO", "json")
     client = TestClient(app)
 
-    client.get("/health", params={"token": "x"}, headers={"X-Request-ID": "req-42"})
+    client.get("/_test/ping", params={"token": "x"}, headers={"X-Request-ID": "req-42"})
 
     (record,) = [r for r in json_lines(capsys.readouterr().out) if r["event"] == "request"]
     assert record["request_id"] == "req-42"
     assert record["method"] == "GET"
-    assert record["path"] == "/health"
+    assert record["path"] == "/_test/ping"
     assert record["status"] == 200
     assert isinstance(record["duration_ms"], float)
 

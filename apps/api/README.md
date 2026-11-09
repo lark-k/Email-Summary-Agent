@@ -23,6 +23,18 @@ Start Postgres (with pgvector) from the repository root. Data is kept in the `po
 docker compose up -d --wait postgres
 ```
 
+Apply migrations (from `apps/api`; the URL comes from `DATABASE_URL`):
+
+```bash
+alembic upgrade head
+alembic revision --autogenerate -m "describe the change"   # after changing models
+alembic check                                               # models and migrations agree
+```
+
+Migrations live in `app/models/migrations/`. Every model module must be imported in `app/models/__init__.py` so autogenerate sees it.
+
+Tests that need Postgres use a separate `<database>_test` database (override with `TEST_DATABASE_URL`), created on first run. Without a reachable Postgres they are skipped locally; when `CI` is set they fail instead.
+
 Start the API and check it:
 
 ```bash
