@@ -1,0 +1,56 @@
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Text, text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.models.base import EMPTY_ARRAY, EMPTY_JSON_ARRAY, Base, TimestampMixin
+from app.models.enums import ResultSource, enum_type
+
+if TYPE_CHECKING:
+    from app.models.thread import Thread
+
+
+class Classification(TimestampMixin, Base):
+    """Current classification and summary of a thread."""
+
+    __tablename__ = "classification"
+    __table_args__ = (
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence_range"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    thread_id: Mapped[int] = mapped_column(ForeignKey("thread.id", ondelete="CASCADE"), unique=True)
+    # Latest customer message included; a newer one triggers reclassification.
+    classified_message_id: Mapped[int | None] = mapped_column(
+        ForeignKey("message.id", ondelete="SET NULL")
+    )
+
+    # Foreign key to `category` is added together with that table.
+    category_id: Mapped[int | None] = mapped_column(index=True)
+    confidence: Mapped[float | None]
+    is_marketing: Mapped[bool | None]
+    summary_en: Mapped[str | None] = mapped_column(Text)
+    summary_zh: Mapped[str | None] = mapped_column(Text)
+    customer: Mapped[str | None] = mapped_column(Text)
+    ask: Mapped[str | None] = mapped_column(Text)
+    signals: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
+
+    needs_review: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    # Codes such as `low_confidence` or `invalid_output`.
+    review_reasons: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
+
+    source: Mapped[ResultSource] = mapped_column(
+        enum_type(ResultSource, "result_source"),
+        default=ResultSource.LIVE,
+        server_default=ResultSource.LIVE.value,
+    )
+    # Fields corrected by annotation; reprocessing must not overwrite them.
+    locked_fields: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
+    # Foreign key to `effective_config` is added together with that table.
+    effective_config_id: Mapped[int | None] = mapped_column(BigInteger)
+    # Example ids, example set version, retrieval method and scores used in the prompt.
+    examples_used: Mapped[list[dict[str, Any]]] = mapped_column(
+        default=list, server_default=EMPTY_JSON_ARRAY
+    )
+
+    thread: Mapped["Thread"] = relationship(back_populates="classification")

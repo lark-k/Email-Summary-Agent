@@ -1,0 +1,66 @@
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import BigInteger, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.models.base import EMPTY_ARRAY, EMPTY_JSON_OBJECT, Base, TimestampMixin
+from app.models.enums import MessageSource, SenderKind, enum_type
+
+if TYPE_CHECKING:
+    from app.models.exclusion import Exclusion
+    from app.models.mail_group import MessageGroup
+    from app.models.thread import Thread
+
+
+class Message(TimestampMixin, Base):
+    """One email, stored once regardless of how many groups it reached."""
+
+    __tablename__ = "message"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    # Normalized Message-ID, or a content fingerprint when the header is missing.
+    dedup_key: Mapped[str] = mapped_column(Text, unique=True)
+    rfc_message_id: Mapped[str | None] = mapped_column(Text)
+    thread_id: Mapped[int | None] = mapped_column(ForeignKey("thread.id"), index=True)
+
+    source: Mapped[MessageSource] = mapped_column(enum_type(MessageSource, "message_source"))
+    # File path or Gmail message id, for tracing an import back to its origin.
+    source_ref: Mapped[str | None] = mapped_column(Text)
+
+    in_reply_to: Mapped[str | None] = mapped_column(Text)
+    # Message-IDs from the `References` header, oldest first.
+    reference_ids: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
+
+    subject: Mapped[str | None] = mapped_column(Text)
+    from_address: Mapped[str | None] = mapped_column(String(320), index=True)
+    from_name: Mapped[str | None] = mapped_column(Text)
+    to_addresses: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
+    cc_addresses: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
+    # Headers the rule filters need (lowercased name -> list of values), not the full header set.
+    headers: Mapped[dict[str, Any]] = mapped_column(default=dict, server_default=EMPTY_JSON_OBJECT)
+    sender_kind: Mapped[SenderKind | None] = mapped_column(enum_type(SenderKind, "sender_kind"))
+
+    # `Date` header as sent.
+    sent_at: Mapped[datetime | None]
+    # Business time: Gmail internalDate, or the parsed `Date` for local imports. Stored in UTC.
+    internal_date: Mapped[datetime] = mapped_column(index=True)
+
+    body_text: Mapped[str | None] = mapped_column(Text)
+    body_html: Mapped[str | None] = mapped_column(Text)
+    cleaned_body: Mapped[str | None] = mapped_column(Text)
+    attachment_names: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
+
+    # Gmail metadata kept explicitly, never inferred from the body.
+    gmail_message_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    gmail_thread_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    gmail_history_id: Mapped[str | None] = mapped_column(String(32))
+    gmail_label_ids: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
+
+    thread: Mapped["Thread | None"] = relationship(back_populates="messages")
+    group_links: Mapped[list["MessageGroup"]] = relationship(
+        back_populates="message", cascade="all, delete-orphan", passive_deletes=True
+    )
+    exclusion: Mapped["Exclusion | None"] = relationship(
+        back_populates="message", cascade="all, delete-orphan", passive_deletes=True
+    )
