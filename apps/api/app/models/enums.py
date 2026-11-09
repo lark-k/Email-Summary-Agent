@@ -40,6 +40,38 @@ class ExclusionKind(StrEnum):
     SYSTEM_NOTIFICATION = "system_notification"
 
 
+class DigestPeriod(StrEnum):
+    DAILY = "daily"
+    WEEKLY = "weekly"
+
+
+class DigestLanguage(StrEnum):
+    """Matches the console locale file names."""
+
+    EN = "en"
+    ZH_CN = "zh-CN"
+
+
+class DigestStatus(StrEnum):
+    DRAFT = "draft"
+    FINALIZED = "finalized"
+    SENT = "sent"
+    FAILED = "failed"
+
+
+class DeliveryStatus(StrEnum):
+    PENDING = "pending"
+    SENT = "sent"
+    FAILED = "failed"
+    BOUNCED = "bounced"
+
+
+class JobStatus(StrEnum):
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
 class ResultSource(StrEnum):
     """What produced a stored result."""
 
