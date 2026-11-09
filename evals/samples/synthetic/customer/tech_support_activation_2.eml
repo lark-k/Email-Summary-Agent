@@ -1,0 +1,35 @@
+From: "Olga Petrova" <olga.petrova@umbrella.example>
+To: support@example.com
+Subject: How to activate on an offline workstation?
+Date: Wed, 04 Nov 2026 09:45:00 +0300
+Message-ID: <act2.20261104.0945@umbrella.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=-mixed-act2"
+List-Id: <support.example.com>
+List-Unsubscribe: <mailto:googlegroups-manage+1001+unsubscribe@googlegroups.com>
+Precedence: list
+X-Synthetic-Sample: true
+
+--=-mixed-act2
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Hello,
+
+Our lab workstation has no internet access for security reasons. The
+activation wizard only offers online activation. Is there an offline
+activation file we can generate on another machine?
+
+A screenshot of the wizard is attached.
+
+Olga Petrova
+Umbrella Research Lab
+
+--=-mixed-act2
+Content-Type: image/png; name="activation-wizard.png"
+Content-Disposition: attachment; filename="activation-wizard.png"
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==
+
+--=-mixed-act2--

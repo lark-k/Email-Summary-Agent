@@ -1,0 +1,41 @@
+From: "Daniel Kim" <daniel.kim@initech.example>
+To: billing@example.com
+Subject: Please issue an invoice for our first purchase (10 licenses)
+Date: Wed, 04 Nov 2026 15:05:12 +0800
+Message-ID: <invn1.20261104.1505@initech.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="=-alt-invn1"
+List-Id: <billing.example.com>
+List-Unsubscribe: <mailto:googlegroups-manage+1003+unsubscribe@googlegroups.com>
+Precedence: list
+X-Synthetic-Sample: true
+
+--=-alt-invn1
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Hello billing team,
+
+We are a new customer and just placed an order for 10 Professional licenses
+(quote Q-2026-0911). Please send the invoice to ap@initech.example.
+
+Company: Initech Korea Ltd.
+Tax ID: 123-45-67890
+
+Thanks,
+Daniel Kim
+
+--=-alt-invn1
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+<html><body>
+<p>Hello billing team,</p>
+<p>We are a new customer and just placed an order for <b>10 Professional
+licenses</b> (quote Q-2026-0911). Please send the invoice to
+<a href="mailto:ap@initech.example">ap@initech.example</a>.</p>
+<p>Company: Initech Korea Ltd.<br>Tax ID: 123-45-67890</p>
+<p>Thanks,<br>Daniel Kim</p>
+</body></html>
+
+--=-alt-invn1--

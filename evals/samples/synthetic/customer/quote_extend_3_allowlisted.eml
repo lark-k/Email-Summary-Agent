@@ -1,0 +1,19 @@
+From: "Northwind Purchasing" <purchasing@northwind.example>
+To: sales@example.com
+Subject: [Ticket #48213] Renewal quote request for subscription NW-2024-77
+Date: Wed, 04 Nov 2026 07:30:00 +0800
+Message-ID: <ticket-48213.20261104.0730@northwind.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+List-Unsubscribe: <https://tickets.northwind.example/unsubscribe?u=purchasing>
+Precedence: bulk
+X-Synthetic-Sample: true
+
+This request was created in the Northwind purchasing portal.
+
+Requester: Ben Carter
+Request: Please provide a quote to renew subscription NW-2024-77 (40 seats)
+for another 12 months starting 1 December 2026.
+
+Reply to this email to update the ticket.

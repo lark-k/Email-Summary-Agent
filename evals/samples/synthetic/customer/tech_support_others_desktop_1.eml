@@ -1,0 +1,29 @@
+From: "Mark Ellis" <mark.ellis@contoso.example>
+To: support@example.com
+Subject: Desktop app crashes on startup after update
+Date: Mon, 02 Nov 2026 09:14:22 +0800
+Message-ID: <desk1.20261102.0914@contoso.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+List-Id: <support.example.com>
+List-Unsubscribe: <mailto:googlegroups-manage+1001+unsubscribe@googlegroups.com>
+Precedence: list
+X-Synthetic-Sample: true
+
+Hello support team,
+
+Since this morning's update to version 5.3.1, the desktop app crashes right
+after the splash screen on three of our Windows 11 machines. The event log
+shows an access violation in render.dll. Rolling back to 5.3.0 works.
+
+Could you tell us whether a fix is planned, or a workaround?
+
+Best regards,
+Mark Ellis
+IT Operations | Contoso
++1 555 0100 2233
+
+CONFIDENTIALITY NOTICE: This email and any attachments are confidential and
+intended solely for the addressee. If you received it in error, please notify
+the sender and delete it.

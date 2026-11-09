@@ -1,0 +1,35 @@
+From: "CloudMetrics Weekly" <news@cloudmetrics.example>
+To: sales@example.com
+Subject: 5 dashboards every sales leader needs in 2027
+Date: Mon, 02 Nov 2026 08:00:00 +0800
+Message-ID: <nl-20261102-8812@mail.cloudmetrics.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="=_cm_alt_8812"
+List-Id: <sales.example.com>
+List-Unsubscribe: <https://cloudmetrics.example/u/8812>, <mailto:unsubscribe@cloudmetrics.example>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Precedence: bulk
+X-Synthetic-Sample: true
+
+--=_cm_alt_8812
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+CloudMetrics Weekly
+
+5 dashboards every sales leader needs in 2027. Read the guide:
+https://cloudmetrics.example/blog/5-dashboards
+
+Unsubscribe: https://cloudmetrics.example/u/8812
+
+--=_cm_alt_8812
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+<html><body><h1>CloudMetrics Weekly</h1>
+<p>5 dashboards every sales leader needs in 2027.
+<a href="https://cloudmetrics.example/blog/5-dashboards">Read the guide</a></p>
+<p><a href="https://cloudmetrics.example/u/8812">Unsubscribe</a></p>
+</body></html>
+
+--=_cm_alt_8812--

@@ -1,0 +1,22 @@
+From: "Maria Garcia" <maria.garcia@contoso.example>
+To: sales@example.com
+Subject: Request for a 30-day free trial
+Date: Thu, 05 Nov 2026 17:40:00 +0800
+Message-ID: <trial1.20261105.1740@contoso.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+List-Id: <sales.example.com>
+List-Unsubscribe: <mailto:googlegroups-manage+1002+unsubscribe@googlegroups.com>
+Precedence: list
+X-Synthetic-Sample: true
+
+Hello,
+
+Our design team (8 people) would like to evaluate the Professional edition.
+Could you set up a 30-day free trial for our team? We have not used your
+product before.
+
+Thank you,
+Maria Garcia
+Design Lead, Contoso Marketing

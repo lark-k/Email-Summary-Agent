@@ -52,10 +52,13 @@ jobs:
         run: python -m pip install -e ".[dev]"
 
       - name: Lint
-        run: ruff check --output-format=github .
+        run: ruff check --output-format=github . ../../evals
 
       - name: Check formatting
-        run: ruff format --check .
+        run: ruff format --check . ../../evals
+
+      - name: Check synthetic samples
+        run: python ../../evals/samples/check_synthetic.py
 
       - name: Apply migrations
         run: alembic upgrade head

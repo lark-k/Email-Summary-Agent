@@ -1,0 +1,27 @@
+From: "Priya Nair" <priya.nair@fabrikam.example>
+To: support@example.com
+Cc: "Tom Becker" <tom.becker@fabrikam.example>
+Subject: SAML SSO fails for enterprise tenant after IdP certificate rotation
+Date: Mon, 02 Nov 2026 03:40:10 -0500
+Message-ID: <ent1.20261102.0340@fabrikam.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="us-ascii"
+Content-Transfer-Encoding: 7bit
+List-Id: <support.example.com>
+List-Unsubscribe: <mailto:googlegroups-manage+1001+unsubscribe@googlegroups.com>
+Precedence: list
+X-Synthetic-Sample: true
+
+Hi,
+
+We run the enterprise edition for about 1,200 users with SAML SSO through our
+own identity provider. We rotated the IdP signing certificate last night and
+uploaded the new certificate in the admin console, but every sign-in now fails
+with "Invalid signature on SAML response".
+
+Is there a cache on your side that needs to be refreshed for our tenant
+(tenant id fabrikam-prod)?
+
+Thanks,
+Priya Nair
+Identity & Access Management, Fabrikam

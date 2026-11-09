@@ -1,0 +1,20 @@
+From: "Ivan Horvat" <ivan.horvat@tailspin.example>
+To: billing@example.com
+Subject: Invoice for extending our license until 2027
+Date: Mon, 02 Nov 2026 14:00:00 +0800
+Message-ID: <invx2a.20261102.1400@tailspin.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+List-Id: <billing.example.com>
+List-Unsubscribe: <mailto:googlegroups-manage+1003+unsubscribe@googlegroups.com>
+Precedence: list
+X-Synthetic-Sample: true
+
+Hello,
+
+We agreed with our account manager to extend our current license (TT-2025-31)
+until December 2027. Could you please send the invoice for the extension?
+
+Ivan Horvat
+Finance, Tailspin Toys

@@ -1,0 +1,15 @@
+From: "Deals Digest" <newsletter@deals.example>
+To: support@example.com
+Subject: This week's software deals
+Date: Thu, 05 Nov 2026 12:00:00 +0800
+Message-ID: <dd-20261105@deals.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+List-Id: <support.example.com>
+List-Unsubscribe: <mailto:googlegroups-manage+1001+unsubscribe@googlegroups.com>
+Precedence: list
+X-Synthetic-Sample: true
+
+This week's software deals: project management, CRM and backup tools.
+See all deals at https://deals.example/week45

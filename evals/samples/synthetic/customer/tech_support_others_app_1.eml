@@ -1,0 +1,21 @@
+From: "Chloe Martin" <chloe.martin@wayne.example>
+To: support@example.com
+Subject: iOS app stuck on "Syncing..." since iOS 20 update
+Date: Wed, 04 Nov 2026 14:20:09 +0800
+Message-ID: <app1.20261104.1420@wayne.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+List-Id: <support.example.com>
+List-Unsubscribe: <mailto:googlegroups-manage+1001+unsubscribe@googlegroups.com>
+Precedence: list
+X-Synthetic-Sample: true
+
+Hi there,
+
+After updating my iPhone to iOS 20, the mobile app shows "Syncing..." forever
+and never loads my projects. Reinstalling did not help. The web version works.
+
+App version 8.4 (build 812).
+
+Sent from my iPhone
