@@ -14,6 +14,8 @@ ENV_VARS = (
     "COMPANY_DOMAINS",
     "TIMEZONE",
     "LOW_CONFIDENCE_THRESHOLD",
+    "LOG_LEVEL",
+    "LOG_FORMAT",
 )
 
 
@@ -38,6 +40,24 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.timezone == "Asia/Shanghai"
     assert settings.tz == ZoneInfo("Asia/Shanghai")
     assert settings.low_confidence_threshold == 0.70
+    assert settings.log_level == "INFO"
+    assert settings.log_format == "json"
+
+
+def test_log_level_is_case_insensitive(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOG_LEVEL", " debug ")
+
+    assert make_settings().log_level == "DEBUG"
+
+
+@pytest.mark.parametrize(("name", "value"), [("LOG_LEVEL", "verbose"), ("LOG_FORMAT", "xml")])
+def test_unknown_logging_option_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        make_settings()
 
 
 def test_switches_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:

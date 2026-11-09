@@ -17,4 +17,18 @@ pytest
 
 Without uv, use `python -m venv .venv` and `pip install -e ".[dev]"` instead.
 
+Start the API and check it:
+
+```bash
+uvicorn app.main:app --reload
+curl http://127.0.0.1:8000/health
+```
+
+Set `LOG_FORMAT=console` for human-readable logs during local development.
+
+## Conventions
+
+- Logs are structured (JSON by default). Each request is logged once with `request_id`, method, path, status, and duration; the id is returned in the `X-Request-ID` header.
+- Errors return codes only, never display text: `{"error": {"code": "not_found"}}`, with optional `details` such as `[{"field": "query.limit", "code": "int_parsing"}]`. The admin console translates codes. Codes are defined in `app/core/errors.py`; raise `AppError` from application code.
+
 Configuration is read from environment variables, then from `.env` in the repository root. Copy `.env.example` to `.env` in the repository root and adjust it. Environment variables take precedence over `.env`.

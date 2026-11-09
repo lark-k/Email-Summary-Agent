@@ -11,6 +11,8 @@ MailSourceKind = Literal["file", "gmail"]
 LLMProviderKind = Literal["fake", "openai"]
 EmailSenderKind = Literal["file", "gmail"]
 AuthModeKind = Literal["dev", "google"]
+LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+LogFormat = Literal["json", "console"]
 
 
 class Settings(BaseSettings):
@@ -30,6 +32,16 @@ class Settings(BaseSettings):
     company_domains: Annotated[list[str], NoDecode] = Field(default_factory=list)
     timezone: str = "Asia/Shanghai"
     low_confidence_threshold: float = Field(default=0.70, ge=0.0, le=1.0)
+
+    log_level: LogLevel = "INFO"
+    log_format: LogFormat = "json"
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _upper_log_level(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().upper()
+        return value
 
     @field_validator("company_domains", mode="before")
     @classmethod
