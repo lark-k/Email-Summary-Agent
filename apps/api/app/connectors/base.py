@@ -142,6 +142,7 @@ class NormalizedMessage(BaseModel):
 class FetchErrorCode(StrEnum):
     READ_FAILED = "read_failed"
     PARSE_FAILED = "parse_failed"
+    UNSUPPORTED_FILE = "unsupported_file"
 
 
 class FetchFailure(BaseModel):

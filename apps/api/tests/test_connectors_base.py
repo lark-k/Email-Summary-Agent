@@ -216,6 +216,10 @@ class TestMailSource:
         ]
 
     def test_failure_codes(self) -> None:
-        assert {c.value for c in FetchErrorCode} == {"read_failed", "parse_failed"}
+        assert {c.value for c in FetchErrorCode} == {
+            "read_failed",
+            "parse_failed",
+            "unsupported_file",
+        }
         with pytest.raises(ValidationError, match="code"):
             FetchFailure(source_ref="x.eml", code="exploded")  # type: ignore[arg-type]
