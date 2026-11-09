@@ -15,6 +15,7 @@ from email.parser import BytesParser
 from email.utils import getaddresses, parsedate_to_datetime
 
 from app.connectors.base import NormalizedMessage
+from app.core.mail import DIGEST_HEADER
 from app.models.enums import MessageSource
 
 # Headers the grouping and filtering rules read; everything else is dropped.
@@ -31,7 +32,7 @@ KEPT_HEADERS = (
     "return-path",
     "reply-to",
     "x-failed-recipients",
-    "x-email-digest-agent",
+    DIGEST_HEADER.lower(),
 )
 
 # Mail labelled with a narrow charset often uses characters from its superset.

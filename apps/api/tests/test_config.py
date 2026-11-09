@@ -15,6 +15,7 @@ ENV_VARS = (
     "COMPANY_DOMAINS",
     "TIMEZONE",
     "LOW_CONFIDENCE_THRESHOLD",
+    "DIGEST_SENDER",
     "LOG_LEVEL",
     "LOG_FORMAT",
 )
@@ -44,6 +45,7 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.timezone == "Asia/Shanghai"
     assert settings.tz == ZoneInfo("Asia/Shanghai")
     assert settings.low_confidence_threshold == 0.70
+    assert settings.digest_sender == "digest-agent@example.com"
     assert settings.log_level == "INFO"
     assert settings.log_format == "json"
 
@@ -126,6 +128,20 @@ def test_confidence_threshold_must_be_within_unit_range(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
     monkeypatch.setenv("LOW_CONFIDENCE_THRESHOLD", value)
+
+    with pytest.raises(ValidationError):
+        make_settings()
+
+
+def test_digest_sender_is_normalized(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DIGEST_SENDER", " Digest@Example.COM ")
+
+    assert make_settings().digest_sender == "digest@example.com"
+
+
+@pytest.mark.parametrize("value", ["", "digest", "@example.com", "digest@"])
+def test_digest_sender_must_be_an_address(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("DIGEST_SENDER", value)
 
     with pytest.raises(ValidationError):
         make_settings()

@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     company_domains: Annotated[list[str], NoDecode] = Field(default_factory=list)
     timezone: str = "Asia/Shanghai"
     low_confidence_threshold: float = Field(default=0.70, ge=0.0, le=1.0)
+    # Fixed From address of sent digests; incoming mail from it is dropped as a loop.
+    digest_sender: str = "digest-agent@example.com"
 
     log_level: LogLevel = "INFO"
     log_format: LogFormat = "json"
@@ -61,6 +63,15 @@ class Settings(BaseSettings):
             if domain and domain not in domains:
                 domains.append(domain)
         return domains
+
+    @field_validator("digest_sender")
+    @classmethod
+    def _normalize_digest_sender(cls, value: str) -> str:
+        address = value.strip().lower()
+        local, _, domain = address.partition("@")
+        if not local or not domain:
+            raise ValueError(f"not an email address: {value}")
+        return address
 
     @field_validator("timezone")
     @classmethod
