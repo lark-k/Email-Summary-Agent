@@ -35,6 +35,16 @@ Migrations live in `app/models/migrations/`. Every model module must be imported
 
 Tests that need Postgres use a separate `<database>_test` database (override with `TEST_DATABASE_URL`), created on first run. Without a reachable Postgres they are skipped locally; when `CI` is set they fail instead.
 
+Import mail from files (from `apps/api`; `email-digest` is installed with the package, `python -m app.cli` works too). Register the groups first so mail is attributed to them; re-importing the same files changes nothing.
+
+```bash
+email-digest groups add sales@example.com --list-id sales.example.com --name Sales
+email-digest groups list
+email-digest import ../../evals/samples/synthetic       # files, .mbox files or directories
+```
+
+The import prints how many messages were stored, deduplicated, dropped as digest loops and left in the unknown group, then one line per failed item. It exits with 1 when some items failed (the rest is still committed) and 2 when the database is unreachable.
+
 Start the API and check it:
 
 ```bash
