@@ -17,6 +17,12 @@ pytest
 
 Without uv, use `python -m venv .venv` and `pip install -e ".[dev]"` instead.
 
+Start Postgres (with pgvector) from the repository root. Data is kept in the `postgres-data` volume; `docker compose down -v` deletes it.
+
+```bash
+docker compose up -d --wait postgres
+```
+
 Start the API and check it:
 
 ```bash
