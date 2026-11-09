@@ -7,6 +7,7 @@ from app.models.base import EMPTY_ARRAY, EMPTY_JSON_ARRAY, Base, TimestampMixin
 from app.models.enums import ResultSource, enum_type
 
 if TYPE_CHECKING:
+    from app.models.category import Category
     from app.models.thread import Thread
 
 
@@ -25,8 +26,7 @@ class Classification(TimestampMixin, Base):
         ForeignKey("message.id", ondelete="SET NULL")
     )
 
-    # Foreign key to `category` is added together with that table.
-    category_id: Mapped[int | None] = mapped_column(index=True)
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("category.id"), index=True)
     confidence: Mapped[float | None]
     is_marketing: Mapped[bool | None]
     summary_en: Mapped[str | None] = mapped_column(Text)
@@ -54,3 +54,4 @@ class Classification(TimestampMixin, Base):
     )
 
     thread: Mapped["Thread"] = relationship(back_populates="classification")
+    category: Mapped["Category | None"] = relationship()

@@ -29,6 +29,12 @@ class ThreadStatus(StrEnum):
     REOPENED = "reopened"
 
 
+class Priority(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
 class ExclusionKind(StrEnum):
     MARKETING = "marketing"
     SYSTEM_NOTIFICATION = "system_notification"
