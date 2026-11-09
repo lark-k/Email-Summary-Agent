@@ -17,4 +17,4 @@ pytest
 
 Without uv, use `python -m venv .venv` and `pip install -e ".[dev]"` instead.
 
-Configuration is read from environment variables or a `.env` file. Copy `.env.example` from the repository root to `.env` and adjust it.
+Configuration is read from environment variables, then from `.env` in the repository root. Copy `.env.example` to `.env` in the repository root and adjust it. Environment variables take precedence over `.env`.
