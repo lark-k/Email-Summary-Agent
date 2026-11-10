@@ -114,6 +114,8 @@ def refresh_threads(
         .where(Message.thread_id.in_(thread_ids))
         .options(selectinload(Message.exclusion))
         .order_by(Message.internal_date, Message.id)
+        # Exclusions may have been written with plain inserts since the last load.
+        .execution_options(populate_existing=True)
     )
     for message in rows:
         assert message.thread_id is not None
