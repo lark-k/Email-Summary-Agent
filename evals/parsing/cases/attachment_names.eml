@@ -1,0 +1,37 @@
+From: Anna Kowalska <anna.kowalska@proseware.example>
+To: support@example.com
+Subject: Signed order form
+Date: Tue, 03 Nov 2026 12:00:00 +0100
+Message-ID: <parsing-attachments@proseware.example>
+X-Synthetic-Sample: true
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============7582831298890433730=="
+
+--===============7582831298890433730==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Please find the signed order form attached. Can you issue the invoice this we=
+ek?
+
+Thanks,
+Anna
+
+--===============7582831298890433730==
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename*=utf-8''%E7%AD%BE%E7%BD%B2%E8%AE%A2%E5%8D%95.pdf
+MIME-Version: 1.0
+
+JVBERi0xLjQgc3ludGhldGljCg==
+
+--===============7582831298890433730==
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="screenshot.png"
+MIME-Version: 1.0
+
+iVBORyBzeW50aGV0aWM=
+
+--===============7582831298890433730==--

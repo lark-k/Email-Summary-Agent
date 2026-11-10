@@ -1,0 +1,9 @@
+{
+  "note": "only attachment file names are kept, including an RFC 2231 encoded Chinese name",
+  "text": "Please find the signed order form attached. Can you issue the invoice this week?",
+  "signature": "Anna",
+  "attachments": [
+    "签署订单.pdf",
+    "screenshot.png"
+  ]
+}

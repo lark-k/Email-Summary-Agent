@@ -1,0 +1,22 @@
+From: Lars Nilsson <lars.nilsson@tailspin.example>
+To: support@example.com
+Subject: Re: Version 5.2 released
+Date: Tue, 03 Nov 2026 11:20:00 +0100
+Message-ID: <parsing-html-only@tailspin.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+X-Synthetic-Sample: true
+
+<html><head><style>.body { color: #333; }</style></head><body>
+<div dir="ltr"><p>Hi,</p>
+<p>The desktop client crashes on start after the 5.2&nbsp;update. Steps:</p>
+<ol>
+  <li>Install 5.2 on Windows 11</li>
+  <li>Open the app</li>
+  <li>It closes after the splash screen</li>
+</ol>
+<p>Regards,<br>Lars Nilsson<br>Tailspin Toys</p></div>
+<div class="gmail_quote"><div dir="ltr" class="gmail_attr">On Fri, Oct 30, 2026 at 10:00 AM Example Support &lt;support@example.com&gt; wrote:<br></div>
+<blockquote class="gmail_quote"><p>Hi Lars, version 5.2 is now available.</p></blockquote></div>
+</body></html>

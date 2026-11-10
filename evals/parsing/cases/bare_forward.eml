@@ -1,0 +1,17 @@
+From: Mark Ellis <mark.ellis@contoso.example>
+To: billing@example.com
+Subject: Fwd: Invoice INV-2026-0412 missing VAT number
+Date: Tue, 03 Nov 2026 14:05:00 -0500
+Message-ID: <parsing-bare-forward@contoso.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+X-Synthetic-Sample: true
+
+---------- Forwarded message ---------
+From: Accounts Payable <ap@contoso.example>
+Date: Mon, Nov 2, 2026 at 9:00 AM
+Subject: Invoice INV-2026-0412 missing VAT number
+To: Mark Ellis <mark.ellis@contoso.example>
+
+Hi Mark, the invoice is missing our VAT number. Can the vendor reissue it?

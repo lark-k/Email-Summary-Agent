@@ -1,0 +1,6 @@
+{
+  "note": "a forward with no new text keeps the forwarded mail instead of an empty body",
+  "text": "---------- Forwarded message ---------\nFrom: Accounts Payable <ap@contoso.example>\nDate: Mon, Nov 2, 2026 at 9:00 AM\nSubject: Invoice INV-2026-0412 missing VAT number\nTo: Mark Ellis <mark.ellis@contoso.example>\n\nHi Mark, the invoice is missing our VAT number. Can the vendor reissue it?",
+  "signature": null,
+  "attachments": []
+}

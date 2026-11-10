@@ -1,0 +1,6 @@
+{
+  "note": "HTML-only body keeps paragraphs and list items; style is skipped and the gmail_quote blockquote is removed",
+  "text": "Hi,\n\nThe desktop client crashes on start after the 5.2 update. Steps:\n\n- Install 5.2 on Windows 11\n- Open the app\n- It closes after the splash screen",
+  "signature": "Lars Nilsson\nTailspin Toys",
+  "attachments": []
+}

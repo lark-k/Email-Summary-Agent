@@ -60,6 +60,9 @@ jobs:
       - name: Check synthetic samples
         run: python ../../evals/samples/check_synthetic.py
 
+      - name: Run parsing regression cases
+        run: python ../../evals/parsing/run_parsing.py
+
       - name: Apply migrations
         run: alembic upgrade head
 

@@ -1,0 +1,6 @@
+{
+  "note": "a Thanks! line followed by more than ten lines stays in the text; the last sign-off starts the signature",
+  "text": "Hi support,\n\nThanks!\nThe new key worked on the first laptop, but activation fails on the second one.\n\nDetails:\nError: 0x80070005\nOS: Windows 10 22H2\nVersion: 5.2.1\nProxy: none\nAntivirus: Defender only\nAccount: admin\nNetwork: office LAN\nTime: around 15:00 KST\nRetried: 3 times",
+  "signature": "Min-jun Park",
+  "attachments": []
+}
