@@ -72,6 +72,39 @@ class JobStatus(StrEnum):
     FAILED = "failed"
 
 
+class CategoryCode(StrEnum):
+    """Codes of the seeded `category` rows, in their sort order."""
+
+    TECH_SUPPORT_OTHERS_DESKTOP = "tech_support_others_desktop"
+    TECH_SUPPORT_OTHERS_ENTERPRISE = "tech_support_others_enterprise"
+    TECH_SUPPORT_RESET = "tech_support_reset"
+    TECH_SUPPORT_ACTIVATION = "tech_support_activation"
+    TECH_SUPPORT_OTHERS_APP = "tech_support_others_app"
+    INVOICE_EXTEND = "invoice_extend"
+    INVOICE_NEW = "invoice_new"
+    INQUIRY = "inquiry"
+    FREE_TRIAL_NEW = "free_trial_new"
+    QUOTE_EXTEND = "quote_extend"
+    QUOTE_NEW = "quote_new"
+    DEMO = "demo"
+    UNCLASSIFIED = "unclassified"
+
+
+class Signal(StrEnum):
+    """Hints stored on a classification. The model gives all but `has_attachment`."""
+
+    AWAITING_REPLY = "awaiting_reply"
+    FOLLOW_UP = "follow_up"
+    MENTIONS_AMOUNT = "mentions_amount"
+    MENTIONS_DEADLINE = "mentions_deadline"
+    HAS_ATTACHMENT = "has_attachment"
+
+
+class ReviewReason(StrEnum):
+    LOW_CONFIDENCE = "low_confidence"
+    INVALID_OUTPUT = "invalid_output"
+
+
 class ResultSource(StrEnum):
     """What produced a stored result."""
 

@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import UNCLASSIFIED_CODE, Category, Classification, PriorityRule, Thread
-from app.models.enums import Priority
+from app.models.enums import CategoryCode, Priority
 
 # The business categories as listed in the README, in order, plus Unclassified.
 EXPECTED_NAMES = [
@@ -44,6 +44,9 @@ class TestSeed:
 
         assert all(re.fullmatch(r"[a-z][a-z0-9_]*", code) for code in codes)
         assert len(set(codes)) == len(codes)
+
+    def test_codes_match_the_category_enum(self, db_session: Session) -> None:
+        assert [c.code for c in categories(db_session)] == list(CategoryCode)
 
     def test_every_category_has_english_and_chinese_description(self, db_session: Session) -> None:
         for category in categories(db_session):

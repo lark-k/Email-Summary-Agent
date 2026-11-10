@@ -36,7 +36,7 @@ class Classification(TimestampMixin, Base):
     signals: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
 
     needs_review: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
-    # Codes such as `low_confidence` or `invalid_output`.
+    # `ReviewReason` codes such as `low_confidence` or `invalid_output`.
     review_reasons: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
 
     source: Mapped[ResultSource] = mapped_column(

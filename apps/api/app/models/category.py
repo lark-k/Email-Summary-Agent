@@ -2,9 +2,9 @@ from sqlalchemy import ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
-from app.models.enums import Priority, enum_type
+from app.models.enums import CategoryCode, Priority, enum_type
 
-UNCLASSIFIED_CODE = "unclassified"
+UNCLASSIFIED_CODE = CategoryCode.UNCLASSIFIED.value
 
 
 class Category(TimestampMixin, Base):
