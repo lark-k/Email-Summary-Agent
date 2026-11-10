@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import BigInteger, ForeignKey, String, Text
+from sqlalchemy import BigInteger, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import EMPTY_ARRAY, EMPTY_JSON_OBJECT, Base, TimestampMixin
@@ -17,6 +17,8 @@ class Message(TimestampMixin, Base):
     """One email, stored once regardless of how many groups it reached."""
 
     __tablename__ = "message"
+    # Threading looks up replies by any Message-ID they reference.
+    __table_args__ = (Index("ix_message_reference_ids", "reference_ids", postgresql_using="gin"),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     # Normalized Message-ID, or a content fingerprint when the header is missing.
@@ -28,7 +30,7 @@ class Message(TimestampMixin, Base):
     # File path or Gmail message id, for tracing an import back to its origin.
     source_ref: Mapped[str | None] = mapped_column(Text)
 
-    in_reply_to: Mapped[str | None] = mapped_column(Text)
+    in_reply_to: Mapped[str | None] = mapped_column(Text, index=True)
     # Message-IDs from the `References` header, oldest first.
     reference_ids: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
 
@@ -39,6 +41,7 @@ class Message(TimestampMixin, Base):
     cc_addresses: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
     # Headers the rule filters need (lowercased name -> list of values), not the full header set.
     headers: Mapped[dict[str, Any]] = mapped_column(default=dict, server_default=EMPTY_JSON_OBJECT)
+    # Set when the message is threaded, from the configured company domains.
     sender_kind: Mapped[SenderKind | None] = mapped_column(enum_type(SenderKind, "sender_kind"))
 
     # `Date` header as sent.
