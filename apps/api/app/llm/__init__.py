@@ -8,6 +8,8 @@ from app.llm.base import (
     TokenUsage,
 )
 from app.llm.classify import MAX_ATTEMPTS, ClassificationResult, classify
+from app.llm.factory import create_llm_client
+from app.llm.fake import FakeLLM
 from app.llm.output import (
     MODEL_SIGNALS,
     ClassificationOutput,
@@ -23,6 +25,7 @@ __all__ = [
     "ClassificationOutput",
     "ClassificationRequest",
     "ClassificationResult",
+    "FakeLLM",
     "InvalidOutputError",
     "LLMClient",
     "LLMError",
@@ -31,5 +34,6 @@ __all__ = [
     "ParsedOutput",
     "TokenUsage",
     "classify",
+    "create_llm_client",
     "parse_output",
 ]
