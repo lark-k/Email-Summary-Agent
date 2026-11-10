@@ -295,7 +295,10 @@ def _drop_disclaimers(lines: list[str], rules: CleaningRules) -> tuple[list[str]
 
 
 def _signature_start(lines: list[str], rules: CleaningRules) -> int | None:
-    """The last sign-off before the delimiter, else the delimiter; text must precede it."""
+    """The last sign-off before the delimiter, else the delimiter; text must precede it.
+
+    Sign-offs on the lines right above it, like 此致 above 敬礼, belong to the signature.
+    """
     filled = [bool(line.strip()) for line in lines]
     delimiter = next(
         (
@@ -310,6 +313,10 @@ def _signature_start(lines: list[str], rules: CleaningRules) -> int | None:
         if not filled[i] or not _matches(rules.sign_offs, lines[i].strip()):
             continue
         if any(filled[:i]) and sum(filled[i + 1 : end]) <= rules.max_lines_after_sign_off:
+            while (
+                i > 0 and any(filled[: i - 1]) and _matches(rules.sign_offs, lines[i - 1].strip())
+            ):
+                i -= 1
             return i
     return delimiter
 

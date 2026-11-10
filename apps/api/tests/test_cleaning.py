@@ -216,6 +216,12 @@ class TestSignatureAndDisclaimer:
         assert text == lines("Thanks!", "Also include onboarding.")
         assert signature == "Bob"
 
+    def test_stacked_sign_offs(self) -> None:
+        text, signature, _ = clean(lines("请重新开票。", "", "此致", "敬礼", "赵敏"))
+        assert (text, signature) == ("请重新开票。", "赵敏")
+        text, signature, _ = clean(lines("Please quote.", "Thanks,", "Best regards,", "Bob"))
+        assert (text, signature) == ("Please quote.", "Bob")
+
     def test_sign_off_followed_by_a_long_text_is_kept(self) -> None:
         body = lines("Hi,", "Thanks,", *[f"Point {i}." for i in range(11)])
         assert clean(body) == (body, None, ())
