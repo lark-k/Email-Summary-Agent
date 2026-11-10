@@ -51,7 +51,10 @@ class Message(TimestampMixin, Base):
 
     body_text: Mapped[str | None] = mapped_column(Text)
     body_html: Mapped[str | None] = mapped_column(Text)
+    # Set by cleaning: the new text without quotes, signature and disclaimers ("" when the
+    # mail has no text), and the sender's signature block, which can name the customer.
     cleaned_body: Mapped[str | None] = mapped_column(Text)
+    signature: Mapped[str | None] = mapped_column(Text)
     attachment_names: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
 
     # Gmail metadata kept explicitly, never inferred from the body.

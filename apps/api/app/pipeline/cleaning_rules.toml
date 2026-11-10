@@ -1,0 +1,70 @@
+# Body cleaning rules. Override the file with CLEANING_RULES_FILE.
+#
+# Patterns are Python regular expressions, matched case-insensitively against one
+# line at a time after surrounding whitespace is stripped. Write them as single-quoted
+# literal strings so backslashes need no escaping.
+
+# Longer cleaned bodies are cut at this many characters and end with the marker.
+max_chars = 4000
+truncation_marker = "[truncated]"
+
+[quote]
+# Everything from the first matching line on is quoted history. A header that a mail
+# client wrapped onto two lines is also matched with the next line joined on.
+headers = [
+    '^-{2,}\s*(original message|forwarded message|original e-?mail)\s*-{2,}$',
+    '^-{2,}\s*(原始邮件|原邮件|转发邮件|转发的邮件)\s*-{2,}$',
+    '^begin forwarded message\s*:$',
+    '^on\s.+\swrote\s*:$',
+    '^am\s.+\sschrieb\s.*:$',
+    '^le\s.+\sa écrit\s*:$',
+    '^在\s*.+写道\s*[:：]$',
+    '^.+于\s*.+写道\s*[:：]$',
+]
+# Lines starting with `>` are quoted. `>From ` without a space is mbox escaping, not
+# a quote, and is restored to `From `.
+
+# Outlook-style header blocks: a `start` line followed by a `confirm` line within
+# `within` lines starts the quoted history.
+[[quote.header_blocks]]
+start = '^(from|发件人|寄件者)\s*[:：]'
+confirm = '^(sent|date|to|subject|发送时间|发件时间|时间|日期|收件人|主题)\s*[:：]'
+within = 3
+
+[signature]
+# A delimiter always starts the signature; the RFC 3676 `-- ` is `--` once stripped.
+# Mobile client footers are delimiters too and are not kept in the signature.
+delimiters = [
+    '^--$',
+    '^sent from my\b.*$',
+    '^get outlook for\b.*$',
+    '^(发自|来自)我的\s*\S+.*$',
+]
+# A sign-off starts the signature only when at most `max_lines_after_sign_off`
+# non-empty lines follow it, so "Thanks," at the top of a mail is kept.
+sign_offs = [
+    '^((best|kind|warm|warmest|many thanks and)\s+)?regards[,.!]?$',
+    '^(best|best wishes|all the best|cheers|thanks|thanks again|many thanks|thank you|sincerely|yours sincerely|yours truly|br)[,.!]?$',
+    '^mit freundlichen grüßen\b.*$',
+    '^(此致|此致敬礼|谢谢|多谢|祝好|顺祝商祺|顺颂商祺|祝商祺|敬礼)[,，.。!！]?$',
+]
+max_lines_after_sign_off = 10
+# The stored signature block, without disclaimers, is capped to this size.
+max_lines = 6
+max_chars = 300
+
+[disclaimer]
+# A disclaimer runs from the first matching line to the end of its paragraph.
+starts = [
+    '\bconfidentiality notice\b',
+    '^disclaimer\s*[:：]',
+    '\b(this|the) (e-?mail|message|communication)\b.{0,80}\b(confidential|privileged)\b',
+    '\bif you (are not the intended recipient|have received this (e-?mail|message) in error)\b',
+    '\bintended (solely|only) for the (use of the )?(addressee|named recipient|individual)',
+    '(本邮件|此邮件|本电子邮件).{0,40}(保密|机密|仅供)',
+    '免责声明',
+]
+
+[separators]
+# Lines like `______` or `------` left at the end of the body are dropped.
+trailing = ['^[-_=*~]{5,}$']

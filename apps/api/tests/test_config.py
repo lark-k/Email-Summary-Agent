@@ -21,6 +21,7 @@ ENV_VARS = (
     "BLOCKED_DOMAINS",
     "BLOCKED_SENDERS",
     "BLOCKED_KEYWORDS",
+    "CLEANING_RULES_FILE",
     "LOG_LEVEL",
     "LOG_FORMAT",
 )
@@ -54,6 +55,7 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.allowed_domains == settings.blocked_domains == []
     assert settings.allowed_senders == settings.blocked_senders == []
     assert settings.blocked_keywords == []
+    assert settings.cleaning_rules_file is None
     assert settings.log_level == "INFO"
     assert settings.log_format == "json"
 

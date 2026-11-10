@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -45,6 +46,8 @@ class Settings(BaseSettings):
     blocked_domains: Annotated[list[str], NoDecode] = Field(default_factory=list)
     blocked_senders: Annotated[list[str], NoDecode] = Field(default_factory=list)
     blocked_keywords: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # Body cleaning rules (TOML); the bundled `app/pipeline/cleaning_rules.toml` when unset.
+    cleaning_rules_file: Path | None = None
 
     log_level: LogLevel = "INFO"
     log_format: LogFormat = "json"
@@ -85,6 +88,13 @@ class Settings(BaseSettings):
     @classmethod
     def _normalize_keywords(cls, value: list[str]) -> list[str]:
         return _unique(raw.strip() for raw in value)
+
+    @field_validator("cleaning_rules_file", mode="before")
+    @classmethod
+    def _empty_path_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("digest_sender")
     @classmethod
