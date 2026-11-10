@@ -26,6 +26,8 @@ class Thread(TimestampMixin, Base):
         default=ThreadStatus.NEW,
         server_default=ThreadStatus.NEW.value,
     )
+    # When an admin last claimed the thread; replayed with the mail to derive `status`.
+    claimed_at: Mapped[datetime | None]
     first_message_at: Mapped[datetime | None]
     last_message_at: Mapped[datetime | None]
     # Drives digest windows and ordering.

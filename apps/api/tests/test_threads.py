@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.connectors import FileSource, GmailMetadata
 from app.connectors import NormalizedMessage as Msg
 from app.models import Exclusion, MailGroup, Message, Thread
-from app.models.enums import ExclusionKind, MessageSource, SenderKind
+from app.models.enums import ExclusionKind, MessageSource, SenderKind, ThreadStatus
 from app.pipeline.ingest import ingest_messages
 from app.pipeline.threads import (
     assign_threads,
@@ -239,7 +239,7 @@ class TestAssignThreads:
         db_session.flush()
         db_session.expire_all()
 
-        refresh_threads(db_session, [thread_id])
+        refresh_threads(db_session, [thread_id], company_domains=COMPANY_DOMAINS)
 
         thread = db_session.get_one(Thread, thread_id)
         assert thread.last_customer_message_at == at(2, 10)
@@ -280,6 +280,10 @@ class TestSyntheticSamples:
         assert {next(iter(keys)) for keys in members.values()} == manifest["threads"].keys()
 
         by_key = {next(iter(keys)): tid for tid, keys in members.items()}
+        statuses = {key: db_session.get_one(Thread, tid).status for key, tid in by_key.items()}
+        assert statuses == {
+            key: ThreadStatus(t["status"]) for key, t in manifest["threads"].items()
+        }
         demo_2 = db_session.get_one(Thread, by_key["demo_2"])
         assert demo_2.subject == "Demo of the admin console for our IT team"
         assert demo_2.last_customer_message_at == datetime(2026, 11, 2, 7, 0, tzinfo=UTC)

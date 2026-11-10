@@ -10,13 +10,15 @@ links two existing threads merges them into the older one. Subjects are never us
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import Message, Thread
-from app.models.enums import SenderKind
+from app.models import MailGroup, Message, Thread
+from app.models.enums import SenderKind, ThreadStatus
+from app.pipeline.thread_status import derive_status, thread_events
 
 
 @dataclass(slots=True)
@@ -89,19 +91,23 @@ def assign_threads(
 
     session.flush()
     report.thread_ids = list(touched)
-    refresh_threads(session, report.thread_ids)
+    refresh_threads(session, report.thread_ids, company_domains=domains)
     return report
 
 
-def refresh_threads(session: Session, thread_ids: Collection[int]) -> None:
-    """Recompute subject and timestamps from the thread's messages.
+def refresh_threads(
+    session: Session, thread_ids: Collection[int], *, company_domains: Collection[str]
+) -> None:
+    """Recompute subject, timestamps and status from the thread's messages and claim.
 
     Excluded messages still count as thread activity but not as customer mail, so an
-    ad or auto-reply never moves `last_customer_message_at`.
+    ad or auto-reply never moves `last_customer_message_at` or reopens a thread.
     """
     if not thread_ids:
         return
     session.flush()
+    domains = frozenset(d.lower() for d in company_domains)
+    group_addresses = frozenset(session.scalars(select(MailGroup.address)))
     messages: dict[int, list[Message]] = defaultdict(list)
     rows = session.scalars(
         select(Message)
@@ -124,7 +130,23 @@ def refresh_threads(session: Session, thread_ids: Collection[int]) -> None:
             m for m in members if m.sender_kind == SenderKind.CUSTOMER and m.exclusion is None
         ]
         thread.last_customer_message_at = customer[-1].internal_date if customer else None
+        thread.status = derive_status(
+            thread_events(members, thread.claimed_at, domains, group_addresses)
+        )
     session.flush()
+
+
+def claim_thread(
+    session: Session,
+    thread: Thread,
+    *,
+    company_domains: Collection[str],
+    at: datetime | None = None,
+) -> ThreadStatus:
+    """Record an admin claim and replay the status. A later claim replaces an earlier one."""
+    thread.claimed_at = (at or datetime.now(UTC)).astimezone(UTC)
+    refresh_threads(session, [thread.id], company_domains=company_domains)
+    return thread.status
 
 
 def _attach(
@@ -204,6 +226,10 @@ def _local_thread(
 
     target, *others = related
     if others:
+        latest_claim = session.scalar(
+            select(func.max(Thread.claimed_at)).where(Thread.id.in_(related))
+        )
+        session.get_one(Thread, target).claimed_at = latest_claim
         session.execute(
             update(Message).where(Message.thread_id.in_(others)).values(thread_id=target)
         )
