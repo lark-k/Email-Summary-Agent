@@ -1,9 +1,10 @@
-"""Rule filters: mark system notifications so they never reach classification.
+"""Rule filters: mark system notifications and ads so they never reach classification.
 
-Excluded mail is only marked with an `exclusion` row, never deleted, and every row
-records the rule that matched and what it matched on. Rules run on stored messages
-after threading; the threads of excluded mail are refreshed so an auto-reply does not
-count as customer activity.
+System notifications are checked first and apply to everyone. The allow lists come
+next and keep a sender out of every ad rule. Excluded mail is only marked with an
+`exclusion` row, never deleted, and every row records the rule that matched and what
+it matched on. Rules run on stored messages after threading; the threads of excluded
+mail are refreshed so an auto-reply or ad does not count as customer activity.
 """
 
 import re
@@ -16,9 +17,10 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
 from app.models import Exclusion, Message
 from app.models.enums import ExclusionKind
-from app.pipeline.threads import refresh_threads
+from app.pipeline.threads import domain_of, refresh_threads
 
 
 class FilterRule(StrEnum):
@@ -27,6 +29,36 @@ class FilterRule(StrEnum):
     BOUNCE = "bounce"
     AUTO_SUBMITTED = "auto_submitted"
     OUT_OF_OFFICE = "out_of_office"
+    BLOCKED_SENDER = "blocked_sender"
+    BLOCKED_DOMAIN = "blocked_domain"
+    BLOCKED_KEYWORD = "blocked_keyword"
+    GMAIL_SPAM = "gmail_spam"
+    GMAIL_PROMOTIONS = "gmail_promotions"
+    LIST_UNSUBSCRIBE_BULK = "list_unsubscribe_bulk"
+    # Allow-list matches keep mail; they are counted, not stored.
+    ALLOWED_SENDER = "allowed_sender"
+    ALLOWED_DOMAIN = "allowed_domain"
+
+
+@dataclass(frozen=True, slots=True)
+class FilterRules:
+    """Allow and block lists, normalized: lowercase domains and senders."""
+
+    allowed_domains: frozenset[str] = frozenset()
+    allowed_senders: frozenset[str] = frozenset()
+    blocked_domains: frozenset[str] = frozenset()
+    blocked_senders: frozenset[str] = frozenset()
+    blocked_keywords: tuple[str, ...] = ()
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> "FilterRules":
+        return cls(
+            allowed_domains=frozenset(settings.allowed_domains),
+            allowed_senders=frozenset(settings.allowed_senders),
+            blocked_domains=frozenset(settings.blocked_domains),
+            blocked_senders=frozenset(settings.blocked_senders),
+            blocked_keywords=tuple(settings.blocked_keywords),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,9 +117,66 @@ def system_notification(message: Message) -> RuleHit | None:
     return None
 
 
-def evaluate(message: Message) -> RuleHit | None:
+SPAM_LABEL = "SPAM"
+PROMOTIONS_LABEL = "CATEGORY_PROMOTIONS"
+
+
+def matching_domain(domain: str | None, domains: Collection[str]) -> str | None:
+    """The listed domain that `domain` equals or is a subdomain of."""
+    if not domain:
+        return None
+    for listed in domains:
+        if domain == listed or domain.endswith("." + listed):
+            return listed
+    return None
+
+
+def allow_rule(message: Message, rules: FilterRules) -> FilterRule | None:
+    sender = message.from_address
+    if sender and sender in rules.allowed_senders:
+        return FilterRule.ALLOWED_SENDER
+    if matching_domain(domain_of(sender), rules.allowed_domains):
+        return FilterRule.ALLOWED_DOMAIN
+    return None
+
+
+def marketing(message: Message, rules: FilterRules) -> RuleHit | None:
+    """Admin block lists first, then Gmail labels, then bulk-mail headers."""
+    kind = ExclusionKind.MARKETING
+    sender = message.from_address
+    if sender and sender in rules.blocked_senders:
+        return RuleHit(kind, FilterRule.BLOCKED_SENDER, f"sender: {sender}")
+    domain = matching_domain(domain_of(sender), rules.blocked_domains)
+    if domain:
+        return RuleHit(kind, FilterRule.BLOCKED_DOMAIN, f"domain: {domain}")
+    subject = (message.subject or "").casefold()
+    for keyword in rules.blocked_keywords:
+        if keyword.casefold() in subject:
+            return RuleHit(kind, FilterRule.BLOCKED_KEYWORD, f"keyword: {keyword}")
+
+    labels = message.gmail_label_ids
+    if SPAM_LABEL in labels:
+        return RuleHit(kind, FilterRule.GMAIL_SPAM, f"label: {SPAM_LABEL}")
+    if PROMOTIONS_LABEL in labels:
+        return RuleHit(kind, FilterRule.GMAIL_PROMOTIONS, f"label: {PROMOTIONS_LABEL}")
+
+    # Group mail carries `List-Unsubscribe` with `Precedence: list`; only bulk counts.
+    precedence = {v.strip().lower() for v in message.headers.get("precedence") or []}
+    if message.headers.get("list-unsubscribe") and "bulk" in precedence:
+        return RuleHit(
+            kind, FilterRule.LIST_UNSUBSCRIBE_BULK, "list-unsubscribe + precedence: bulk"
+        )
+    return None
+
+
+def evaluate(message: Message, rules: FilterRules) -> RuleHit | None:
     """The first rule that excludes the message, or None to keep it."""
-    return system_notification(message)
+    hit = system_notification(message)
+    if hit is not None:
+        return hit
+    if allow_rule(message, rules) is not None:
+        return None
+    return marketing(message, rules)
 
 
 @dataclass(slots=True)
@@ -96,12 +185,18 @@ class FilterReport:
     marketing: int = 0
     system_notifications: int = 0
     by_rule: Counter[str] = field(default_factory=Counter)
+    # Messages an ad rule matched but an allow list kept, by allow rule.
+    allowed: Counter[str] = field(default_factory=Counter)
     # Threads whose mail was excluded in this run; already refreshed.
     thread_ids: list[int] = field(default_factory=list)
 
 
 def apply_filters(
-    session: Session, message_ids: Iterable[int], *, company_domains: Collection[str]
+    session: Session,
+    message_ids: Iterable[int],
+    *,
+    rules: FilterRules,
+    company_domains: Collection[str],
 ) -> FilterReport:
     """Mark the given messages that match a rule. The caller owns the transaction.
 
@@ -120,8 +215,11 @@ def apply_filters(
     touched: dict[int, None] = {}
     for message in messages:
         report.checked += 1
-        hit = evaluate(message)
+        hit = evaluate(message, rules)
         if hit is None:
+            allowed = allow_rule(message, rules)
+            if allowed is not None and marketing(message, rules) is not None:
+                report.allowed[allowed] += 1
             continue
         created = session.scalar(
             insert(Exclusion)

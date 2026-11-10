@@ -16,6 +16,11 @@ ENV_VARS = (
     "TIMEZONE",
     "LOW_CONFIDENCE_THRESHOLD",
     "DIGEST_SENDER",
+    "ALLOWED_DOMAINS",
+    "ALLOWED_SENDERS",
+    "BLOCKED_DOMAINS",
+    "BLOCKED_SENDERS",
+    "BLOCKED_KEYWORDS",
     "LOG_LEVEL",
     "LOG_FORMAT",
 )
@@ -46,6 +51,9 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.tz == ZoneInfo("Asia/Shanghai")
     assert settings.low_confidence_threshold == 0.70
     assert settings.digest_sender == "digest-agent@example.com"
+    assert settings.allowed_domains == settings.blocked_domains == []
+    assert settings.allowed_senders == settings.blocked_senders == []
+    assert settings.blocked_keywords == []
     assert settings.log_level == "INFO"
     assert settings.log_format == "json"
 
@@ -108,6 +116,22 @@ def test_company_domains_accept_list() -> None:
     settings = make_settings(company_domains=["@Example.com", "example.com"])
 
     assert settings.company_domains == ["example.com"]
+
+
+def test_filter_lists_are_split_and_normalized(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ALLOWED_DOMAINS", "@Northwind.example,northwind.example")
+    monkeypatch.setenv("BLOCKED_DOMAINS", " Promo-Blast.example ,")
+    monkeypatch.setenv("ALLOWED_SENDERS", " VIP@Partner.example ")
+    monkeypatch.setenv("BLOCKED_SENDERS", "News@Deals.example,news@deals.example")
+    monkeypatch.setenv("BLOCKED_KEYWORDS", " 限时特惠 , Limited Time Offer,,限时特惠")
+
+    settings = make_settings()
+
+    assert settings.allowed_domains == ["northwind.example"]
+    assert settings.blocked_domains == ["promo-blast.example"]
+    assert settings.allowed_senders == ["vip@partner.example"]
+    assert settings.blocked_senders == ["news@deals.example"]
+    assert settings.blocked_keywords == ["限时特惠", "Limited Time Offer"]
 
 
 def test_unknown_timezone_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:

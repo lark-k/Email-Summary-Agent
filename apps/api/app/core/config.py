@@ -1,5 +1,6 @@
 """Application settings loaded from environment variables and `.env`."""
 
+from collections.abc import Iterable
 from functools import lru_cache
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -37,6 +38,14 @@ class Settings(BaseSettings):
     # Fixed From address of sent digests; incoming mail from it is dropped as a loop.
     digest_sender: str = "digest-agent@example.com"
 
+    # Ad filter lists, comma-separated. Domains also match their subdomains; keywords
+    # match the subject case-insensitively. The allow lists override ad rules only.
+    allowed_domains: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    allowed_senders: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    blocked_domains: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    blocked_senders: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    blocked_keywords: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
     log_level: LogLevel = "INFO"
     log_format: LogFormat = "json"
 
@@ -47,22 +56,35 @@ class Settings(BaseSettings):
             return value.strip().upper()
         return value
 
-    @field_validator("company_domains", mode="before")
+    @field_validator(
+        "company_domains",
+        "allowed_domains",
+        "allowed_senders",
+        "blocked_domains",
+        "blocked_senders",
+        "blocked_keywords",
+        mode="before",
+    )
     @classmethod
-    def _split_domains(cls, value: object) -> object:
+    def _split_list(cls, value: object) -> object:
         if isinstance(value, str):
             return value.split(",")
         return value
 
-    @field_validator("company_domains")
+    @field_validator("company_domains", "allowed_domains", "blocked_domains")
     @classmethod
     def _normalize_domains(cls, value: list[str]) -> list[str]:
-        domains: list[str] = []
-        for raw in value:
-            domain = raw.strip().lstrip("@").lower()
-            if domain and domain not in domains:
-                domains.append(domain)
-        return domains
+        return _unique(raw.strip().lstrip("@").lower() for raw in value)
+
+    @field_validator("allowed_senders", "blocked_senders")
+    @classmethod
+    def _normalize_senders(cls, value: list[str]) -> list[str]:
+        return _unique(raw.strip().lower() for raw in value)
+
+    @field_validator("blocked_keywords")
+    @classmethod
+    def _normalize_keywords(cls, value: list[str]) -> list[str]:
+        return _unique(raw.strip() for raw in value)
 
     @field_validator("digest_sender")
     @classmethod
@@ -85,6 +107,11 @@ class Settings(BaseSettings):
     @property
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.timezone)
+
+
+def _unique(values: Iterable[str]) -> list[str]:
+    """Non-empty values in first-seen order."""
+    return list(dict.fromkeys(v for v in values if v))
 
 
 @lru_cache
