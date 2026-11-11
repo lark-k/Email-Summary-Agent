@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from app.models.enums import CategoryCode
+from app.models.enums import CategoryCode, Signal
 
 MailSourceKind = Literal["file", "gmail"]
 LLMProviderKind = Literal["fake", "openai"]
@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     )
     # Most recent kept customer messages of a thread that are sent to the model.
     classification_max_messages: int = Field(default=10, ge=1, le=50)
+
+    # Boost rules raise a thread's priority one level above its category default. Off until
+    # validated on real samples. Domains (comma-separated) match the customer senders and
+    # their subdomains; signals are model signal codes such as `follow_up`.
+    priority_boost_enabled: bool = False
+    priority_boost_domains: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    priority_boost_signals: Annotated[list[Signal], NoDecode] = Field(default_factory=list)
     # Fixed From address of sent digests; incoming mail from it is dropped as a loop.
     digest_sender: str = "digest-agent@example.com"
 
@@ -92,12 +99,20 @@ class Settings(BaseSettings):
         "blocked_domains",
         "blocked_senders",
         "blocked_keywords",
+        "priority_boost_domains",
         mode="before",
     )
     @classmethod
     def _split_list(cls, value: object) -> object:
         if isinstance(value, str):
             return value.split(",")
+        return value
+
+    @field_validator("priority_boost_signals", mode="before")
+    @classmethod
+    def _split_signals(cls, value: object) -> object:
+        if isinstance(value, str):
+            return _unique(v.strip().lower() for v in value.split(","))
         return value
 
     @field_validator("low_confidence_overrides", mode="before")
@@ -123,7 +138,9 @@ class Settings(BaseSettings):
                 raise ValueError(f"threshold of {code.value} must be between 0 and 1")
         return value
 
-    @field_validator("company_domains", "allowed_domains", "blocked_domains")
+    @field_validator(
+        "company_domains", "allowed_domains", "blocked_domains", "priority_boost_domains"
+    )
     @classmethod
     def _normalize_domains(cls, value: list[str]) -> list[str]:
         return _unique(raw.strip().lstrip("@").lower() for raw in value)

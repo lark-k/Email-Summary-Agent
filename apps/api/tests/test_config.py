@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings, get_settings
-from app.models.enums import CategoryCode
+from app.models.enums import CategoryCode, Signal
 
 ENV_VARS = (
     "MAIL_SOURCE",
@@ -18,6 +18,9 @@ ENV_VARS = (
     "LOW_CONFIDENCE_THRESHOLD",
     "LOW_CONFIDENCE_OVERRIDES",
     "CLASSIFICATION_MAX_MESSAGES",
+    "PRIORITY_BOOST_ENABLED",
+    "PRIORITY_BOOST_DOMAINS",
+    "PRIORITY_BOOST_SIGNALS",
     "DIGEST_SENDER",
     "ALLOWED_DOMAINS",
     "ALLOWED_SENDERS",
@@ -66,6 +69,8 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.low_confidence_threshold == 0.70
     assert settings.low_confidence_overrides == {}
     assert settings.classification_max_messages == 10
+    assert settings.priority_boost_enabled is False
+    assert settings.priority_boost_domains == settings.priority_boost_signals == []
     assert settings.digest_sender == "digest-agent@example.com"
     assert settings.allowed_domains == settings.blocked_domains == []
     assert settings.allowed_senders == settings.blocked_senders == []
@@ -208,6 +213,25 @@ def test_classification_max_messages_is_bounded(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
     monkeypatch.setenv("CLASSIFICATION_MAX_MESSAGES", value)
+
+    with pytest.raises(ValidationError):
+        make_settings()
+
+
+def test_priority_boost_settings_are_parsed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PRIORITY_BOOST_ENABLED", "true")
+    monkeypatch.setenv("PRIORITY_BOOST_DOMAINS", " @VIP.example, vip.example,,partner.example ")
+    monkeypatch.setenv("PRIORITY_BOOST_SIGNALS", " Follow_Up ,, mentions_deadline,follow_up")
+
+    settings = make_settings()
+
+    assert settings.priority_boost_enabled is True
+    assert settings.priority_boost_domains == ["vip.example", "partner.example"]
+    assert settings.priority_boost_signals == [Signal.FOLLOW_UP, Signal.MENTIONS_DEADLINE]
+
+
+def test_unknown_priority_boost_signal_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PRIORITY_BOOST_SIGNALS", "follow_up,urgent")
 
     with pytest.raises(ValidationError):
         make_settings()

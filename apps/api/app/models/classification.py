@@ -4,7 +4,7 @@ from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import EMPTY_ARRAY, EMPTY_JSON_ARRAY, Base, TimestampMixin
-from app.models.enums import ResultSource, enum_type
+from app.models.enums import Priority, ResultSource, enum_type
 
 if TYPE_CHECKING:
     from app.models.category import Category
@@ -34,6 +34,8 @@ class Classification(TimestampMixin, Base):
     customer: Mapped[str | None] = mapped_column(Text)
     ask: Mapped[str | None] = mapped_column(Text)
     signals: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
+    # Computed from the category default and boost rules; a manual override locks it.
+    priority: Mapped[Priority | None] = mapped_column(enum_type(Priority, "priority"), index=True)
 
     needs_review: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     # `ReviewReason` codes such as `low_confidence` or `invalid_output`.
