@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 MailSourceKind = Literal["file", "gmail"]
@@ -49,6 +49,24 @@ class Settings(BaseSettings):
     # Body cleaning rules (TOML); the bundled `app/pipeline/cleaning_rules.toml` when unset.
     cleaning_rules_file: Path | None = None
 
+    # OpenAI-compatible model service, used when `LLM_PROVIDER=openai`. The chat
+    # completions endpoint is `<LLM_BASE_URL>/chat/completions`.
+    llm_base_url: str = "https://api.deepseek.com"
+    llm_api_key: SecretStr | None = None
+    llm_model: str = "deepseek-chat"
+    # Data processing region of the provider; only logged with each call.
+    llm_region: str = ""
+    llm_timeout_seconds: float = Field(default=30.0, gt=0)
+    # Further attempts after a timeout, connection error, 429 or 5xx.
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
+    llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    llm_max_output_tokens: int = Field(default=1024, ge=1)
+    # Prompt plus completion tokens per natural day in `timezone`, across all models.
+    llm_daily_token_limit: int = Field(default=2_000_000, ge=1)
+    # Prompt instructions and category distinctions (TOML); `app/llm/prompt_rules.toml`
+    # when unset.
+    llm_prompt_file: Path | None = None
+
     log_level: LogLevel = "INFO"
     log_format: LogFormat = "json"
 
@@ -89,12 +107,27 @@ class Settings(BaseSettings):
     def _normalize_keywords(cls, value: list[str]) -> list[str]:
         return _unique(raw.strip() for raw in value)
 
-    @field_validator("cleaning_rules_file", mode="before")
+    @field_validator("cleaning_rules_file", "llm_prompt_file", "llm_api_key", mode="before")
     @classmethod
-    def _empty_path_is_unset(cls, value: object) -> object:
+    def _empty_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("llm_base_url")
+    @classmethod
+    def _check_base_url(cls, value: str) -> str:
+        url = value.strip().rstrip("/")
+        if not url.startswith(("https://", "http://")):
+            raise ValueError(f"not an http(s) URL: {value}")
+        return url
+
+    @field_validator("llm_model")
+    @classmethod
+    def _check_model(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("model name is empty")
+        return value.strip()
 
     @field_validator("digest_sender")
     @classmethod

@@ -49,3 +49,5 @@ def configure_logging(level: LogLevel = "INFO", fmt: LogFormat = "json") -> None
         uvicorn_logger.propagate = True
     # Requests are logged by RequestContextMiddleware with a request id.
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+    # Model calls are logged by the LLM client with token counts.
+    logging.getLogger("httpx2").setLevel(logging.WARNING)

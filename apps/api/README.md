@@ -33,6 +33,12 @@ alembic check                                               # models and migrati
 
 Migrations live in `app/models/migrations/`. Every model module must be imported in `app/models/__init__.py` so autogenerate sees it.
 
+Tests never call the real model service. To check prompt and output against it (DeepSeek or another OpenAI-compatible service), set `LLM_API_KEY` in `.env` and run the live smoke tests on demand; they classify the synthetic threads and print the agreement with the manifest, which is a reference only:
+
+```powershell
+$env:LLM_LIVE_TESTS = "1"; pytest -m live -s; Remove-Item Env:LLM_LIVE_TESTS
+```
+
 Tests that need Postgres use a separate `<database>_test` database (override with `TEST_DATABASE_URL`), created on first run. Without a reachable Postgres they are skipped locally; when `CI` is set they fail instead.
 
 Import mail from files (from `apps/api`; `email-digest` is installed with the package, `python -m app.cli` works too). Register the groups first so mail is attributed to them; re-importing the same files changes nothing.

@@ -1,12 +1,8 @@
-import json
-from collections import defaultdict
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-from app.connectors import FileSource, NormalizedMessage
 from app.core.config import Settings
 from app.llm import (
     CategoryInput,
@@ -18,10 +14,7 @@ from app.llm import (
 )
 from app.llm.fake import SUBJECT_CONFIDENCE, TEXT_CONFIDENCE, UNMATCHED_CONFIDENCE
 from app.models.enums import CategoryCode, Signal
-from app.pipeline.cleaning import clean_body, load_cleaning_rules
-
-SYNTHETIC_DIR = Path(__file__).resolve().parents[3] / "evals" / "samples" / "synthetic"
-ALL_CATEGORIES = tuple(CategoryInput(code=code, name=code.value) for code in CategoryCode)
+from tests.llm_samples import ALL_CATEGORIES, synthetic_threads
 
 
 def message(text: str, *, attachments: tuple[str, ...] = (), **fields: Any) -> MessageInput:
@@ -51,43 +44,6 @@ def answer(req: ClassificationRequest) -> Any:
     result = classify(FakeLLM(), req)
     assert result.attempts == 1 and result.output is not None
     return result.output
-
-
-def synthetic_threads() -> list[tuple[str, CategoryCode, ClassificationRequest]]:
-    manifest = json.loads((SYNTHETIC_DIR / "manifest.json").read_text(encoding="utf-8"))
-    entries = {(e["file"], e.get("index")): e for e in manifest["messages"]}
-    rules = load_cleaning_rules()
-    prefix = SYNTHETIC_DIR.as_posix() + "/"
-    by_thread: dict[str, list[NormalizedMessage]] = defaultdict(list)
-    for item in FileSource([SYNTHETIC_DIR]).fetch():
-        assert isinstance(item, NormalizedMessage)
-        path, _, index = item.source_ref.removeprefix(prefix).partition("#")
-        entry = entries[(path, int(index) if index else None)]
-        customer_mail = entry["sender_kind"] == "customer" and entry["filter"] == "keep"
-        if customer_mail and "duplicate_of" not in entry:
-            by_thread[entry["thread"]].append(item)
-
-    threads = []
-    for key, messages in sorted(by_thread.items()):
-        messages.sort(key=lambda m: m.internal_date)
-        inputs = []
-        for m in messages:
-            cleaned = clean_body(m.body_text, m.body_html, rules)
-            inputs.append(
-                MessageInput(
-                    sender_name=m.from_name,
-                    sender_address=m.from_address or "unknown@unknown",
-                    sent_at=m.internal_date,
-                    text=cleaned.text,
-                    signature=cleaned.signature,
-                    attachments=m.attachment_names,
-                )
-            )
-        req = ClassificationRequest(
-            subject=messages[0].subject, messages=tuple(inputs), categories=ALL_CATEGORIES
-        )
-        threads.append((key, CategoryCode(manifest["threads"][key]["category"]), req))
-    return threads
 
 
 SYNTHETIC = synthetic_threads()
@@ -204,7 +160,3 @@ class TestOtherFields:
 class TestFactory:
     def test_fake(self) -> None:
         assert isinstance(create_llm_client(Settings(_env_file=None, llm_provider="fake")), FakeLLM)
-
-    def test_openai_is_not_available_yet(self) -> None:
-        with pytest.raises(NotImplementedError, match="LLM_PROVIDER=openai"):
-            create_llm_client(Settings(_env_file=None, llm_provider="openai"))

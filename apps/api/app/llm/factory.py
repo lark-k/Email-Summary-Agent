@@ -1,11 +1,34 @@
 """Pick the `LLMClient` implementation from `LLM_PROVIDER`."""
 
+from sqlalchemy.orm import Session, sessionmaker
+
 from app.core.config import Settings
 from app.llm.base import LLMClient
+from app.llm.budget import DbTokenBudget
 from app.llm.fake import FakeLLM
+from app.llm.openai_compat import OpenAICompatClient
+from app.llm.prompt import load_prompt_rules
 
 
-def create_llm_client(settings: Settings) -> LLMClient:
+def create_llm_client(
+    settings: Settings, session_factory: sessionmaker[Session] | None = None
+) -> LLMClient:
+    """`session_factory` keeps the daily token count of the real client; FakeLLM needs none."""
     if settings.llm_provider == "fake":
         return FakeLLM()
-    raise NotImplementedError(f"LLM_PROVIDER={settings.llm_provider} is not available yet")
+    if settings.llm_api_key is None:
+        raise ValueError("LLM_API_KEY is required when LLM_PROVIDER=openai")
+    if session_factory is None:
+        raise ValueError("LLM_PROVIDER=openai needs a database session for the token budget")
+    return OpenAICompatClient(
+        base_url=settings.llm_base_url,
+        api_key=settings.llm_api_key.get_secret_value(),
+        model=settings.llm_model,
+        rules=load_prompt_rules(settings.llm_prompt_file),
+        budget=DbTokenBudget(session_factory, settings.llm_daily_token_limit, settings.tz),
+        timeout=settings.llm_timeout_seconds,
+        max_retries=settings.llm_max_retries,
+        temperature=settings.llm_temperature,
+        max_output_tokens=settings.llm_max_output_tokens,
+        region=settings.llm_region,
+    )

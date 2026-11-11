@@ -39,6 +39,15 @@ def test_level_filters_lower_records(capsys: pytest.CaptureFixture[str]) -> None
     assert [r["event"] for r in json_lines(capsys.readouterr().out)] == ["kept"]
 
 
+def test_http_client_requests_are_not_logged(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging("INFO", "json")
+
+    logging.getLogger("httpx2").info("HTTP Request: POST https://api.example/chat/completions")
+    logging.getLogger("httpx2").warning("kept")
+
+    assert [r["event"] for r in json_lines(capsys.readouterr().out)] == ["kept"]
+
+
 def test_exception_is_rendered_into_json(capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging("INFO", "json")
 

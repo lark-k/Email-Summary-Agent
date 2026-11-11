@@ -6,6 +6,7 @@ from app.models.classification import Classification
 from app.models.digest import Delivery, Digest
 from app.models.exclusion import Exclusion
 from app.models.job_run import JobRun
+from app.models.llm_usage import LLMUsage
 from app.models.mail_group import MailGroup, MessageGroup, in_unknown_group
 from app.models.message import Message
 from app.models.recipient_rule import RecipientRule
@@ -20,6 +21,7 @@ __all__ = [
     "Digest",
     "Exclusion",
     "JobRun",
+    "LLMUsage",
     "MailGroup",
     "Message",
     "MessageGroup",

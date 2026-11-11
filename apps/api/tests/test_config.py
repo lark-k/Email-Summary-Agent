@@ -22,6 +22,16 @@ ENV_VARS = (
     "BLOCKED_SENDERS",
     "BLOCKED_KEYWORDS",
     "CLEANING_RULES_FILE",
+    "LLM_BASE_URL",
+    "LLM_API_KEY",
+    "LLM_MODEL",
+    "LLM_REGION",
+    "LLM_TIMEOUT_SECONDS",
+    "LLM_MAX_RETRIES",
+    "LLM_TEMPERATURE",
+    "LLM_MAX_OUTPUT_TOKENS",
+    "LLM_DAILY_TOKEN_LIMIT",
+    "LLM_PROMPT_FILE",
     "LOG_LEVEL",
     "LOG_FORMAT",
 )
@@ -56,6 +66,16 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.allowed_senders == settings.blocked_senders == []
     assert settings.blocked_keywords == []
     assert settings.cleaning_rules_file is None
+    assert settings.llm_base_url == "https://api.deepseek.com"
+    assert settings.llm_api_key is None
+    assert settings.llm_model == "deepseek-chat"
+    assert settings.llm_region == ""
+    assert settings.llm_timeout_seconds == 30.0
+    assert settings.llm_max_retries == 2
+    assert settings.llm_temperature == 0.0
+    assert settings.llm_max_output_tokens == 1024
+    assert settings.llm_daily_token_limit == 2_000_000
+    assert settings.llm_prompt_file is None
     assert settings.log_level == "INFO"
     assert settings.log_format == "json"
 
@@ -168,6 +188,58 @@ def test_digest_sender_is_normalized(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize("value", ["", "digest", "@example.com", "digest@"])
 def test_digest_sender_must_be_an_address(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     monkeypatch.setenv("DIGEST_SENDER", value)
+
+    with pytest.raises(ValidationError):
+        make_settings()
+
+
+def test_llm_settings_read_from_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("LLM_BASE_URL", " https://api.openai.com/v1/ ")
+    monkeypatch.setenv("LLM_API_KEY", "sk-secret")
+    monkeypatch.setenv("LLM_MODEL", " gpt-4o-mini ")
+    monkeypatch.setenv("LLM_DAILY_TOKEN_LIMIT", "5000")
+    monkeypatch.setenv("LLM_PROMPT_FILE", str(tmp_path / "prompt.toml"))
+
+    settings = make_settings()
+
+    assert settings.llm_base_url == "https://api.openai.com/v1"
+    assert settings.llm_api_key is not None
+    assert settings.llm_api_key.get_secret_value() == "sk-secret"
+    assert "sk-secret" not in repr(settings)
+    assert settings.llm_model == "gpt-4o-mini"
+    assert settings.llm_daily_token_limit == 5000
+    assert settings.llm_prompt_file == tmp_path / "prompt.toml"
+
+
+def test_empty_llm_api_key_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_API_KEY", " ")
+    monkeypatch.setenv("LLM_PROMPT_FILE", "")
+
+    settings = make_settings()
+
+    assert settings.llm_api_key is None
+    assert settings.llm_prompt_file is None
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("LLM_BASE_URL", "api.deepseek.com"),
+        ("LLM_MODEL", " "),
+        ("LLM_TIMEOUT_SECONDS", "0"),
+        ("LLM_MAX_RETRIES", "-1"),
+        ("LLM_MAX_RETRIES", "6"),
+        ("LLM_TEMPERATURE", "2.5"),
+        ("LLM_MAX_OUTPUT_TOKENS", "0"),
+        ("LLM_DAILY_TOKEN_LIMIT", "0"),
+    ],
+)
+def test_invalid_llm_setting_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
 
     with pytest.raises(ValidationError):
         make_settings()
