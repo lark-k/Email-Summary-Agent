@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings, get_settings
+from app.models.enums import CategoryCode
 
 ENV_VARS = (
     "MAIL_SOURCE",
@@ -15,6 +16,8 @@ ENV_VARS = (
     "COMPANY_DOMAINS",
     "TIMEZONE",
     "LOW_CONFIDENCE_THRESHOLD",
+    "LOW_CONFIDENCE_OVERRIDES",
+    "CLASSIFICATION_MAX_MESSAGES",
     "DIGEST_SENDER",
     "ALLOWED_DOMAINS",
     "ALLOWED_SENDERS",
@@ -61,6 +64,8 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.timezone == "Asia/Shanghai"
     assert settings.tz == ZoneInfo("Asia/Shanghai")
     assert settings.low_confidence_threshold == 0.70
+    assert settings.low_confidence_overrides == {}
+    assert settings.classification_max_messages == 10
     assert settings.digest_sender == "digest-agent@example.com"
     assert settings.allowed_domains == settings.blocked_domains == []
     assert settings.allowed_senders == settings.blocked_senders == []
@@ -174,6 +179,35 @@ def test_confidence_threshold_must_be_within_unit_range(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
     monkeypatch.setenv("LOW_CONFIDENCE_THRESHOLD", value)
+
+    with pytest.raises(ValidationError):
+        make_settings()
+
+
+def test_confidence_overrides_are_parsed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOW_CONFIDENCE_OVERRIDES", " Quote_New : 0.8 ,, invoice_new:0.75 ")
+
+    assert make_settings().low_confidence_overrides == {
+        CategoryCode.QUOTE_NEW: 0.8,
+        CategoryCode.INVOICE_NEW: 0.75,
+    }
+
+
+@pytest.mark.parametrize("value", ["quote_new", "quote:0.8", "quote_new:high", "quote_new:1.2"])
+def test_invalid_confidence_override_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("LOW_CONFIDENCE_OVERRIDES", value)
+
+    with pytest.raises(ValidationError):
+        make_settings()
+
+
+@pytest.mark.parametrize("value", ["0", "51"])
+def test_classification_max_messages_is_bounded(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("CLASSIFICATION_MAX_MESSAGES", value)
 
     with pytest.raises(ValidationError):
         make_settings()

@@ -1,0 +1,247 @@
+"""Classification step: one model call per thread that has new customer mail.
+
+Results are cached per thread. `classification.classified_message_id` is the latest kept
+customer message the result covers; only a newer one triggers another call. Internal
+replies and excluded mail never do: their effect is the thread status, which threading
+replays. The request holds the thread's most recent kept customer messages, cleaned, so
+the summary covers the whole conversation. Fields locked by an annotation are kept.
+"""
+
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+import structlog
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.config import Settings
+from app.llm import (
+    CategoryInput,
+    ClassificationRequest,
+    ClassificationResult,
+    LLMClient,
+    LLMError,
+    MessageInput,
+    TokenLimitExceeded,
+    TokenUsage,
+    classify,
+)
+from app.models import Category, Classification, Message, Thread
+from app.models.enums import CategoryCode, ResultSource, ReviewReason, SenderKind
+
+logger = structlog.get_logger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class ClassificationPolicy:
+    default_threshold: float = 0.70
+    thresholds: Mapping[CategoryCode, float] = field(default_factory=dict)
+    max_messages: int = 10
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> "ClassificationPolicy":
+        return cls(
+            default_threshold=settings.low_confidence_threshold,
+            thresholds=dict(settings.low_confidence_overrides),
+            max_messages=settings.classification_max_messages,
+        )
+
+    def threshold(self, category: CategoryCode) -> float:
+        return self.thresholds.get(category, self.default_threshold)
+
+
+@dataclass(slots=True)
+class ClassificationReport:
+    checked: int = 0
+    classified: int = 0
+    # Threads whose latest kept customer message is already classified.
+    cached: int = 0
+    # Threads with only internal or excluded mail; there is nothing to classify.
+    no_customer_mail: int = 0
+    # Threads with customer mail that has not been cleaned yet; left for a later run.
+    uncleaned: int = 0
+    needs_review: int = 0
+    by_review_reason: Counter[str] = field(default_factory=Counter)
+    # Model service errors; the thread is tried again on the next run.
+    failed: int = 0
+    # The daily token limit was reached; the remaining threads were not tried.
+    budget_exhausted: bool = False
+    usage: TokenUsage = field(default_factory=TokenUsage)
+    # Threads classified in this run, for the steps that follow.
+    thread_ids: list[int] = field(default_factory=list)
+
+
+def classify_threads(
+    session: Session,
+    thread_ids: Iterable[int],
+    *,
+    client: LLMClient,
+    policy: ClassificationPolicy,
+) -> ClassificationReport:
+    """Classify the given threads that have new customer mail. The caller owns the transaction."""
+    report = ClassificationReport()
+    ids = list(dict.fromkeys(thread_ids))
+    if not ids:
+        return report
+    categories = session.scalars(select(Category).order_by(Category.sort_order)).all()
+    offered = tuple(
+        CategoryInput(code=CategoryCode(c.code), name=c.name, description=c.description_en)
+        for c in categories
+    )
+    category_ids = {CategoryCode(c.code): c.id for c in categories}
+    threads = session.scalars(
+        select(Thread)
+        .where(Thread.id.in_(ids))
+        .options(
+            selectinload(Thread.messages).selectinload(Message.exclusion),
+            selectinload(Thread.classification),
+        )
+        .order_by(Thread.id)
+        .execution_options(populate_existing=True)
+    ).all()
+
+    for thread in threads:
+        report.checked += 1
+        customer = customer_messages(thread.messages)
+        if not customer:
+            report.no_customer_mail += 1
+            continue
+        if is_cached(thread.classification, thread.messages, customer):
+            report.cached += 1
+            continue
+        recent = customer[-policy.max_messages :]
+        if any(m.cleaned_body is None for m in recent):
+            report.uncleaned += 1
+            continue
+
+        request = ClassificationRequest(
+            subject=thread.subject,
+            messages=tuple(_message_input(m) for m in recent),
+            categories=offered,
+        )
+        try:
+            result = classify(client, request)
+        except TokenLimitExceeded:
+            report.budget_exhausted = True
+            break
+        except LLMError:
+            report.failed += 1
+            logger.warning("classification_failed", thread_id=thread.id)
+            continue
+
+        report.usage += result.usage
+        row = thread.classification
+        if row is None:
+            row = Classification(thread_id=thread.id)
+            session.add(row)
+            thread.classification = row
+        reasons = _store(row, result, customer[-1], category_ids, policy)
+        report.classified += 1
+        report.thread_ids.append(thread.id)
+        if reasons:
+            report.needs_review += 1
+            report.by_review_reason.update(reasons)
+        logger.info(
+            "thread_classified",
+            thread_id=thread.id,
+            category=result.output.category.value if result.output else None,
+            confidence=result.output.confidence if result.output else None,
+            attempts=result.attempts,
+            messages=len(recent),
+            review_reasons=reasons,
+        )
+    session.flush()
+    return report
+
+
+def customer_messages(messages: Iterable[Message]) -> list[Message]:
+    """Kept customer mail in time order."""
+    kept = [m for m in messages if m.sender_kind == SenderKind.CUSTOMER and m.exclusion is None]
+    return sorted(kept, key=_order)
+
+
+def is_cached(
+    row: Classification | None, messages: Iterable[Message], customer: list[Message]
+) -> bool:
+    """True when the classification already covers the latest kept customer message.
+
+    A covered message that was excluded later still counts, so excluding mail never
+    triggers a call by itself.
+    """
+    if row is None or row.classified_message_id is None:
+        return False
+    covered = next((m for m in messages if m.id == row.classified_message_id), None)
+    return covered is not None and _order(customer[-1]) <= _order(covered)
+
+
+def _order(message: Message) -> tuple[Any, int]:
+    return (message.internal_date, message.id)
+
+
+def _message_input(message: Message) -> MessageInput:
+    return MessageInput(
+        sender_name=message.from_name,
+        sender_address=message.from_address or "unknown@unknown",
+        sent_at=message.internal_date,
+        text=message.cleaned_body or "",
+        signature=message.signature,
+        attachments=tuple(message.attachment_names),
+    )
+
+
+def _store(
+    row: Classification,
+    result: ClassificationResult,
+    latest: Message,
+    category_ids: Mapping[CategoryCode, int],
+    policy: ClassificationPolicy,
+) -> list[str]:
+    """Write the result except locked fields and return the review reason codes."""
+    locked = frozenset(row.locked_fields or ())
+    output = result.output
+    values: dict[str, Any]
+    if output is None:
+        values = {
+            "category_id": category_ids[CategoryCode.UNCLASSIFIED],
+            "confidence": None,
+            "is_marketing": None,
+            "summary_en": None,
+            "summary_zh": None,
+            "customer": None,
+            "ask": None,
+            "signals": [],
+        }
+    else:
+        values = {
+            "category_id": category_ids[output.category],
+            "confidence": output.confidence,
+            "is_marketing": output.is_marketing,
+            "summary_en": output.summary_en,
+            "summary_zh": output.summary_zh,
+            "customer": output.customer,
+            "ask": output.ask,
+            "signals": [s.value for s in output.signals],
+        }
+    for name, value in values.items():
+        if _field_name(name) not in locked:
+            setattr(row, name, value)
+
+    reasons = [r.value for r in result.review_reasons]
+    if output is not None:
+        if "category" not in locked and output.confidence < policy.threshold(output.category):
+            reasons.append(ReviewReason.LOW_CONFIDENCE.value)
+        if "is_marketing" not in locked and output.is_marketing:
+            reasons.append(ReviewReason.POSSIBLE_MARKETING.value)
+    row.classified_message_id = latest.id
+    row.needs_review = bool(reasons)
+    row.review_reasons = reasons
+    if not locked:
+        row.source = ResultSource.LIVE
+    return reasons
+
+
+def _field_name(column: str) -> str:
+    """The annotation field a column belongs to; the category and its confidence go together."""
+    return "category" if column in ("category_id", "confidence") else column

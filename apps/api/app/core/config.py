@@ -9,6 +9,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from app.models.enums import CategoryCode
+
 MailSourceKind = Literal["file", "gmail"]
 LLMProviderKind = Literal["fake", "openai"]
 EmailSenderKind = Literal["file", "gmail"]
@@ -36,6 +38,12 @@ class Settings(BaseSettings):
     company_domains: Annotated[list[str], NoDecode] = Field(default_factory=list)
     timezone: str = "Asia/Shanghai"
     low_confidence_threshold: float = Field(default=0.70, ge=0.0, le=1.0)
+    # Per-category thresholds, e.g. `LOW_CONFIDENCE_OVERRIDES=quote_new:0.8,invoice_new:0.75`.
+    low_confidence_overrides: Annotated[dict[CategoryCode, float], NoDecode] = Field(
+        default_factory=dict
+    )
+    # Most recent kept customer messages of a thread that are sent to the model.
+    classification_max_messages: int = Field(default=10, ge=1, le=50)
     # Fixed From address of sent digests; incoming mail from it is dropped as a loop.
     digest_sender: str = "digest-agent@example.com"
 
@@ -90,6 +98,29 @@ class Settings(BaseSettings):
     def _split_list(cls, value: object) -> object:
         if isinstance(value, str):
             return value.split(",")
+        return value
+
+    @field_validator("low_confidence_overrides", mode="before")
+    @classmethod
+    def _split_overrides(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        overrides: dict[str, str] = {}
+        for item in value.split(","):
+            if not item.strip():
+                continue
+            code, sep, threshold = item.partition(":")
+            if not sep:
+                raise ValueError(f"expected category:threshold, got {item.strip()!r}")
+            overrides[code.strip().lower()] = threshold.strip()
+        return overrides
+
+    @field_validator("low_confidence_overrides")
+    @classmethod
+    def _check_overrides(cls, value: dict[CategoryCode, float]) -> dict[CategoryCode, float]:
+        for code, threshold in value.items():
+            if not 0.0 <= threshold <= 1.0:
+                raise ValueError(f"threshold of {code.value} must be between 0 and 1")
         return value
 
     @field_validator("company_domains", "allowed_domains", "blocked_domains")

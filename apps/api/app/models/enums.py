@@ -103,6 +103,8 @@ class Signal(StrEnum):
 class ReviewReason(StrEnum):
     LOW_CONFIDENCE = "low_confidence"
     INVALID_OUTPUT = "invalid_output"
+    # The rules kept the mail but the model says it is marketing; an admin decides.
+    POSSIBLE_MARKETING = "possible_marketing"
 
 
 class ResultSource(StrEnum):
