@@ -3,11 +3,13 @@
 A thread is in the digest of every day it received kept customer mail, judged by each
 message's `internal_date`, so regenerating a past day gives the same threads. Sections go
 high, medium, low; categories follow their sort order; inside a category the thread with
-the latest customer mail of the day comes first, ties broken by thread id. The content is
+the latest customer mail of the day comes first, ties broken by thread id. A thread shows
+once with every group it reached, even in a digest scoped to one of them. The content is
 language neutral: it carries both summaries and codes that the templates translate.
 """
 
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -71,11 +73,35 @@ class ExcludedCounts(_Content):
     system_notifications: int = 0
 
 
+class ScopeRef(_Content):
+    """What the digest covers; a null side means all."""
+
+    group: GroupRef | None = None
+    category: CategoryCode | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DigestScope:
+    """The intersection of one group and one category; None on a side means all.
+
+    A thread is in a group's scope when any of its mail reached the group. Pending threads
+    count as unclassified. Excluded mail has no category, so only the group narrows its
+    counts.
+    """
+
+    mail_group_id: int | None = None
+    category_id: int | None = None
+
+
+EVERYTHING = DigestScope()
+
+
 class DailyDigestContent(_Content):
     business_date: date
     timezone: str
     period_start: AwareDatetime
     period_end: AwareDatetime
+    scope: ScopeRef = ScopeRef()
     # Non-empty priorities only, high first.
     sections: tuple[PrioritySection, ...]
     # Every category in sort order, including those without threads.
@@ -88,21 +114,37 @@ class DailyDigestContent(_Content):
         return [i for s in self.sections for c in s.categories for i in c.items]
 
 
-def build_daily_digest(session: Session, day: date, *, tz: ZoneInfo) -> DailyDigestContent:
+def build_daily_digest(
+    session: Session, day: date, *, tz: ZoneInfo, scope: DigestScope = EVERYTHING
+) -> DailyDigestContent:
     start, end = daily_window(day, tz)
-    in_window = (Message.internal_date >= start, Message.internal_date < end)
+    in_window = [Message.internal_date >= start, Message.internal_date < end]
+    customer_mail = select(Message.thread_id, func.max(Message.internal_date)).where(
+        *in_window,
+        Message.thread_id.is_not(None),
+        Message.sender_kind == SenderKind.CUSTOMER,
+        ~Message.exclusion.has(),
+    )
+    excluded_mail = (
+        select(Exclusion.kind, func.count())
+        .join(Message, Message.id == Exclusion.message_id)
+        .where(*in_window)
+    )
+    group = None
+    if scope.mail_group_id is not None:
+        group = session.get_one(MailGroup, scope.mail_group_id)
+        group_threads = (
+            select(Message.thread_id)
+            .join(MessageGroup, MessageGroup.message_id == Message.id)
+            .where(MessageGroup.mail_group_id == group.id)
+        )
+        customer_mail = customer_mail.where(Message.thread_id.in_(group_threads))
+        excluded_mail = excluded_mail.join(
+            MessageGroup, MessageGroup.message_id == Message.id
+        ).where(MessageGroup.mail_group_id == group.id)
     latest: dict[int, datetime] = {
         thread_id: last
-        for thread_id, last in session.execute(
-            select(Message.thread_id, func.max(Message.internal_date))
-            .where(
-                *in_window,
-                Message.thread_id.is_not(None),
-                Message.sender_kind == SenderKind.CUSTOMER,
-                ~Message.exclusion.has(),
-            )
-            .group_by(Message.thread_id)
-        )
+        for thread_id, last in session.execute(customer_mail.group_by(Message.thread_id))
     }
     categories = session.scalars(select(Category).order_by(Category.sort_order)).all()
     by_id = {c.id: c for c in categories}
@@ -124,6 +166,8 @@ def build_daily_digest(session: Session, day: date, *, tz: ZoneInfo) -> DailyDig
         row = thread.classification
         pending = row is None or row.category_id is None
         category = unclassified if pending else by_id[row.category_id]
+        if scope.category_id is not None and category.id != scope.category_id:
+            continue
         priority = (row.priority if row is not None else None) or DEFAULT_PRIORITY
         item = DigestItem(
             thread_id=thread.id,
@@ -158,19 +202,22 @@ def build_daily_digest(session: Session, day: date, *, tz: ZoneInfo) -> DailyDig
     counts: dict[int, int] = defaultdict(int)
     for (_, category_id), items in buckets.items():
         counts[category_id] += len(items)
-    excluded: dict[ExclusionKind, int] = dict(
-        session.execute(
-            select(Exclusion.kind, func.count())
-            .join(Message, Message.id == Exclusion.message_id)
-            .where(*in_window)
-            .group_by(Exclusion.kind)
-        ).all()
-    )
+    excluded: dict[ExclusionKind, int] = {
+        kind: n for kind, n in session.execute(excluded_mail.group_by(Exclusion.kind))
+    }
     return DailyDigestContent(
         business_date=day,
         timezone=tz.key,
         period_start=start,
         period_end=end,
+        scope=ScopeRef(
+            group=GroupRef(address=group.address, name=group.name) if group else None,
+            category=(
+                CategoryCode(by_id[scope.category_id].code)
+                if scope.category_id is not None
+                else None
+            ),
+        ),
         sections=tuple(sections),
         category_counts=tuple(
             CategoryCount(category=CategoryCode(c.code), name=c.name, count=counts[c.id])
@@ -180,7 +227,7 @@ def build_daily_digest(session: Session, day: date, *, tz: ZoneInfo) -> DailyDig
             marketing=excluded.get(ExclusionKind.MARKETING, 0),
             system_notifications=excluded.get(ExclusionKind.SYSTEM_NOTIFICATION, 0),
         ),
-        total=len(threads),
+        total=sum(counts.values()),
     )
 
 
