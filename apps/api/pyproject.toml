@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14",
+    "apscheduler>=3.11,<4",
     "fastapi>=0.115",
     "httpx2>=2.16",
     "jinja2>=3.1",
@@ -19,6 +20,7 @@ dependencies = [
 
 [project.scripts]
 email-digest = "app.cli:main"
+email-digest-worker = "app.worker.main:main"
 
 [project.optional-dependencies]
 dev = [

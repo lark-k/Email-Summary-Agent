@@ -76,6 +76,14 @@ email-digest send weekly                                # the previous week
 
 It prints one line per rule with the digest status and how many recipients it was delivered to, then the failed deliveries; it exits with 1 while a digest is not fully sent.
 
+Scheduled jobs run only in the worker, a separate process (from `apps/api`):
+
+```bash
+email-digest-worker                                     # or: python -m app.worker
+```
+
+Each job takes a Postgres advisory lock named after it, so starting several workers never runs the same job twice at once; a run that finds the lock taken is skipped. Every run is recorded in `job_run` with start and end time, attempt, processed count, per-step details and an error code. A run left `running` by a worker that died is marked failed with `interrupted` by the next run of that job. The worker stops on Ctrl+C or SIGTERM after its running jobs finish, and exits with 2 when the database is unreachable at start.
+
 Start the API and check it:
 
 ```bash
