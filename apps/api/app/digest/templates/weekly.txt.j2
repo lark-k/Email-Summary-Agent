@@ -1,0 +1,27 @@
+{% from "_item.txt.j2" import item_lines with context %}
+{{ title }}
+{{ period }}
+{{ scope }}
+
+{{ t("digest.weekly.counts") }}
+{% if counted %}
+{{ t("digest.weekly.category") }} | {{ t("digest.weekly.thisWeek") }} | {{ t("digest.weekly.lastWeek") }} | {{ t("digest.weekly.change") }}
+{% for row in counted %}
+  {{ row.name }} | {{ row.count }} | {{ row.previous }} | {{ signed(row.change) }}
+{% endfor %}
+  {{ t("digest.weekly.total") }} | {{ content.total }} | {{ content.previous_total }} | {{ signed(content.total - content.previous_total) }}
+{% else %}
+{{ t("digest.weekly.noCounts") }}
+{% endif %}
+
+{{ t("digest.weekly.unreplied") }} ({{ content.unreplied_high | length }})
+{% for item in content.unreplied_high %}
+{{ item_lines(item, show_category=true) }}
+{%- else %}
+{{ t("digest.weekly.noUnreplied") }}
+{% endfor %}
+
+{{ excluded }}
+{{ t("digest.reviewExcluded") }}: {{ excluded_url }}
+
+{{ t("digest.footer") }}

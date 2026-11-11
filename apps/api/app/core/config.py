@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     priority_boost_signals: Annotated[list[Signal], NoDecode] = Field(default_factory=list)
     # Fixed From address of sent digests; incoming mail from it is dropped as a loop.
     digest_sender: str = "digest-agent@example.com"
+    # Admin console address used for the links in digests.
+    console_base_url: str = "http://localhost:5173"
 
     # Ad filter lists, comma-separated. Domains also match their subdomains; keywords
     # match the subject case-insensitively. The allow lists override ad rules only.
@@ -162,7 +164,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("llm_base_url")
+    @field_validator("llm_base_url", "console_base_url")
     @classmethod
     def _check_base_url(cls, value: str) -> str:
         url = value.strip().rstrip("/")

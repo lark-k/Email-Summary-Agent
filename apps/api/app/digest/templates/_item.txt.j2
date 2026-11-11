@@ -1,0 +1,6 @@
+{% macro item_lines(item, show_category=false) %}
+- {{ item.subject or t("digest.item.noSubject") }}
+  {{ category_name(item.category) ~ " | " if show_category else "" }}{{ item.customer or t("digest.item.unknownCustomer") }} | {{ t("digest.status." ~ item.status.value) }} | {{ group_names(item) }} | {{ t("digest.item.lastMail", time=when(item.last_customer_message_at)) }}
+  {{ "[" ~ t("digest.item.pending") ~ "] " if item.pending else "" }}{{ summary(item) or t("digest.item.noSummary") }}
+  {{ thread_url(item) }}
+{% endmacro %}

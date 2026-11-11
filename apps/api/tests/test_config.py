@@ -22,6 +22,7 @@ ENV_VARS = (
     "PRIORITY_BOOST_DOMAINS",
     "PRIORITY_BOOST_SIGNALS",
     "DIGEST_SENDER",
+    "CONSOLE_BASE_URL",
     "ALLOWED_DOMAINS",
     "ALLOWED_SENDERS",
     "BLOCKED_DOMAINS",
@@ -72,6 +73,7 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.priority_boost_enabled is False
     assert settings.priority_boost_domains == settings.priority_boost_signals == []
     assert settings.digest_sender == "digest-agent@example.com"
+    assert settings.console_base_url == "http://localhost:5173"
     assert settings.allowed_domains == settings.blocked_domains == []
     assert settings.allowed_senders == settings.blocked_senders == []
     assert settings.blocked_keywords == []
@@ -251,6 +253,12 @@ def test_digest_sender_must_be_an_address(monkeypatch: pytest.MonkeyPatch, value
         make_settings()
 
 
+def test_console_base_url_drops_the_trailing_slash(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CONSOLE_BASE_URL", " https://digest.example.com/ ")
+
+    assert make_settings().console_base_url == "https://digest.example.com"
+
+
 def test_llm_settings_read_from_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -285,6 +293,7 @@ def test_empty_llm_api_key_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     ("name", "value"),
     [
         ("LLM_BASE_URL", "api.deepseek.com"),
+        ("CONSOLE_BASE_URL", "console.example.com"),
         ("LLM_MODEL", " "),
         ("LLM_TIMEOUT_SECONDS", "0"),
         ("LLM_MAX_RETRIES", "-1"),

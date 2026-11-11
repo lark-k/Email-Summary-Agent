@@ -60,6 +60,13 @@ email-digest run                                        # only what is still pen
 
 It prints one line per step with the count and duration. A thread whose classification fails is rolled back alone and tried again on the next run; the run then exits with 1, as it does when the daily token limit stops it early.
 
+`preview` renders the daily or weekly digest of everything into `digest-preview/` (or `--out DIR`) as `.html` and `.txt`, for checking content and layout by hand. Without `--date` it covers the previous day, or the previous Monday-to-Sunday week, in `TIMEZONE`. Links in the digest point to `CONSOLE_BASE_URL`.
+
+```bash
+email-digest preview daily --date 2026-11-02 --language zh-CN
+email-digest preview weekly --date 2026-11-02            # a week starts on a Monday
+```
+
 Start the API and check it:
 
 ```bash

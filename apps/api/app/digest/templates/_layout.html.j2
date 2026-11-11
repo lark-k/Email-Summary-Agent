@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ subject }}</title>
+</head>
+<body style="margin:0;padding:0;background:#f5f6f8;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f6f8;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#ffffff;border-radius:8px;font-family:Arial,'Microsoft YaHei','PingFang SC',sans-serif;color:#1f2329;font-size:14px;line-height:1.5;">
+<tr><td style="padding:24px 28px 8px;">
+<h1 style="margin:0 0 4px;font-size:20px;">{{ title }}</h1>
+<p style="margin:0;color:#646a73;">{{ period }}</p>
+<p style="margin:4px 0 0;color:#646a73;">{{ scope }}</p>
+</td></tr>
+{% block body %}{% endblock %}
+<tr><td style="padding:16px 28px 24px;border-top:1px solid #e5e6eb;color:#8f959e;font-size:12px;">
+<p style="margin:0 0 8px;">{{ excluded }} <a href="{{ excluded_url }}" style="color:#3370ff;">{{ t("digest.reviewExcluded") }}</a></p>
+<p style="margin:0;">{{ t("digest.footer") }}</p>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>

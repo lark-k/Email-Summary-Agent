@@ -1,0 +1,32 @@
+{% from "_item.txt.j2" import item_lines with context %}
+{{ title }}
+{{ period }}
+{{ scope }}
+
+{{ t("digest.daily.total", count=content.total) }}
+{% if not content.sections %}
+{{ t("digest.daily.empty") }}
+{% endif %}
+{% for section in content.sections %}
+
+== {{ t("digest.priority." ~ section.priority.value) }} ==
+{% for part in section.categories %}
+
+{{ part.name }} ({{ part.items | length }})
+{% for item in part.items %}
+{{ item_lines(item) }}
+{%- endfor %}
+{% endfor %}
+{% endfor %}
+{% if counted %}
+
+{{ t("digest.daily.counts") }}
+{% for row in counted %}
+  {{ row.name }}: {{ row.count }}
+{% endfor %}
+{% endif %}
+
+{{ excluded }}
+{{ t("digest.reviewExcluded") }}: {{ excluded_url }}
+
+{{ t("digest.footer") }}

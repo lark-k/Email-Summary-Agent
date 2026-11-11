@@ -2,6 +2,7 @@ import io
 import json
 import re
 import shutil
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -171,6 +172,57 @@ class TestRun:
 
         assert run(factory, "run", settings=settings)[0] == EXIT_ERROR
         assert "LLM_API_KEY is required" in capsys.readouterr().err
+
+
+class TestPreview:
+    def test_writes_html_and_text(self, factory: sessionmaker[Session], tmp_path: Path) -> None:
+        register_synthetic_groups(factory)
+        run(factory, "run", str(SYNTHETIC_DIR / "customer" / "demo_1.eml"))
+        with factory() as session:
+            day = session.scalars(select(Message.internal_date)).one().date()
+        settings = Settings(_env_file=None, timezone="UTC", console_base_url="https://c.test/")
+
+        code, out = run(
+            factory,
+            "preview",
+            "daily",
+            "--date",
+            day.isoformat(),
+            "--language",
+            "zh-CN",
+            "--out",
+            str(tmp_path),
+            settings=settings,
+        )
+
+        assert code == EXIT_OK
+        assert out.splitlines()[0] == f"subject: 每日邮件摘要 {day.isoformat()}：1 个会话"
+        stem = tmp_path / f"daily-{day.isoformat()}-zh-CN"
+        html = stem.with_suffix(".html").read_text(encoding="utf-8")
+        text = stem.with_suffix(".txt").read_text(encoding="utf-8")
+        assert html.startswith("<!DOCTYPE html>")
+        assert "https://c.test/threads/" in html
+        assert "会话数：1" in text
+
+    def test_weekly_defaults_to_last_week(
+        self, factory: sessionmaker[Session], tmp_path: Path
+    ) -> None:
+        code, out = run(factory, "preview", "weekly", "--out", str(tmp_path))
+
+        assert code == EXIT_OK
+        (html,) = tmp_path.glob("weekly-*-en.html")
+        week_start = date.fromisoformat(html.name.removeprefix("weekly-").removesuffix("-en.html"))
+        assert week_start.weekday() == 0
+        assert out.startswith(f"subject: Weekly email digest {week_start.isoformat()} to ")
+
+    def test_weekly_needs_a_monday(
+        self, factory: sessionmaker[Session], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code, _ = run(factory, "preview", "weekly", "--date", "2026-11-04", "--out", str(tmp_path))
+
+        assert code == EXIT_ERROR
+        assert "a week starts on a Monday" in capsys.readouterr().err
+        assert not list(tmp_path.iterdir())
 
 
 def test_database_unavailable(capsys: pytest.CaptureFixture[str]) -> None:

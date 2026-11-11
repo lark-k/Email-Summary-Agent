@@ -1,0 +1,41 @@
+{% extends "_layout.html.j2" %}
+{% from "_item.html.j2" import item_block with context %}
+{% block body %}
+<tr><td style="padding:8px 28px 16px;">
+<h2 style="margin:0 0 8px;font-size:16px;">{{ t("digest.weekly.counts") }}</h2>
+{% if counted %}
+<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:13px;">
+<tr style="color:#646a73;">
+<th align="left" style="padding:4px 0;border-bottom:1px solid #e5e6eb;font-weight:normal;">{{ t("digest.weekly.category") }}</th>
+<th align="right" style="padding:4px 0;border-bottom:1px solid #e5e6eb;font-weight:normal;">{{ t("digest.weekly.thisWeek") }}</th>
+<th align="right" style="padding:4px 0;border-bottom:1px solid #e5e6eb;font-weight:normal;">{{ t("digest.weekly.lastWeek") }}</th>
+<th align="right" style="padding:4px 0;border-bottom:1px solid #e5e6eb;font-weight:normal;">{{ t("digest.weekly.change") }}</th>
+</tr>
+{% for row in counted %}
+<tr>
+<td style="padding:4px 0;border-bottom:1px solid #f0f1f2;">{{ row.name }}</td>
+<td align="right" style="padding:4px 0;border-bottom:1px solid #f0f1f2;">{{ row.count }}</td>
+<td align="right" style="padding:4px 0;border-bottom:1px solid #f0f1f2;">{{ row.previous }}</td>
+<td align="right" style="padding:4px 0;border-bottom:1px solid #f0f1f2;">{{ signed(row.change) }}</td>
+</tr>
+{% endfor %}
+<tr style="font-weight:bold;">
+<td style="padding:4px 0;">{{ t("digest.weekly.total") }}</td>
+<td align="right" style="padding:4px 0;">{{ content.total }}</td>
+<td align="right" style="padding:4px 0;">{{ content.previous_total }}</td>
+<td align="right" style="padding:4px 0;">{{ signed(content.total - content.previous_total) }}</td>
+</tr>
+</table>
+{% else %}
+<p style="margin:0;color:#646a73;">{{ t("digest.weekly.noCounts") }}</p>
+{% endif %}
+</td></tr>
+<tr><td style="padding:8px 28px 16px;">
+<h2 style="margin:0 0 4px;font-size:16px;color:{{ priority_color("high") }};">{{ t("digest.weekly.unreplied") }} ({{ content.unreplied_high | length }})</h2>
+{% for item in content.unreplied_high %}
+{{ item_block(item, show_category=true) }}
+{% else %}
+<p style="margin:0;color:#646a73;">{{ t("digest.weekly.noUnreplied") }}</p>
+{% endfor %}
+</td></tr>
+{% endblock %}

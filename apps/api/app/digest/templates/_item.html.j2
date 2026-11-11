@@ -1,0 +1,12 @@
+{% macro item_block(item, show_category=false) %}
+<div style="padding:10px 0;border-bottom:1px solid #f0f1f2;">
+<a href="{{ thread_url(item) }}" style="color:#1f2329;font-weight:bold;text-decoration:none;">{{ item.subject or t("digest.item.noSubject") }}</a>
+<div style="margin-top:2px;color:#646a73;font-size:12px;">
+{% if show_category %}{{ category_name(item.category) }} · {% endif %}{{ item.customer or t("digest.item.unknownCustomer") }} · {{ t("digest.status." ~ item.status.value) }} · {{ group_names(item) }} · {{ t("digest.item.lastMail", time=when(item.last_customer_message_at)) }}
+</div>
+<div style="margin-top:4px;">
+{% if item.pending %}<span style="color:#de7802;">[{{ t("digest.item.pending") }}]</span> {% endif %}{{ summary(item) or t("digest.item.noSummary") }}
+</div>
+<div style="margin-top:2px;font-size:12px;"><a href="{{ thread_url(item) }}" style="color:#3370ff;">{{ t("digest.item.open") }}</a></div>
+</div>
+{% endmacro %}

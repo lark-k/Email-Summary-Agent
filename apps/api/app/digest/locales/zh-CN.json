@@ -1,0 +1,59 @@
+{
+  "digest": {
+    "subject": {
+      "daily": "每日邮件摘要 {{date}}：{{count}} 个会话",
+      "weekly": "每周邮件摘要 {{start}} 至 {{end}}：{{count}} 个会话",
+      "scoped": "{{subject}}（{{scope}}）"
+    },
+    "scope": {
+      "all": "全部 Group 和类别",
+      "group": "Group：{{name}}",
+      "category": "类别：{{name}}",
+      "separator": "，"
+    },
+    "daily": {
+      "title": "每日邮件摘要",
+      "period": "{{date}} 收到的客户邮件（{{timezone}}）",
+      "total": "会话数：{{count}}",
+      "empty": "当天没有客户来信。",
+      "counts": "各类别会话数",
+      "excluded": "当天已排除 {{marketing}} 封广告、{{system}} 封系统通知。"
+    },
+    "weekly": {
+      "title": "每周邮件摘要",
+      "period": "{{start}} 至 {{end}} 收到的客户邮件（{{timezone}}）",
+      "counts": "各类别会话数",
+      "category": "类别",
+      "thisWeek": "本周",
+      "lastWeek": "上周",
+      "change": "变化",
+      "total": "合计",
+      "noCounts": "这两周都没有客户来信。",
+      "unreplied": "仍未回复的高优先级会话",
+      "noUnreplied": "无，高优先级会话都已回复。",
+      "excluded": "本周已排除 {{marketing}} 封广告、{{system}} 封系统通知。"
+    },
+    "priority": {
+      "high": "高优先级",
+      "medium": "中优先级",
+      "low": "低优先级"
+    },
+    "status": {
+      "new": "新",
+      "in_progress": "跟进中",
+      "replied": "已回复",
+      "reopened": "客户再次来信"
+    },
+    "item": {
+      "noSubject": "（无主题）",
+      "noSummary": "暂无摘要。",
+      "pending": "尚未分类",
+      "unknownCustomer": "未知发件人",
+      "unknownGroup": "未登记的 Group",
+      "lastMail": "最后客户来信 {{time}}",
+      "open": "在管理界面查看"
+    },
+    "reviewExcluded": "查看已排除邮件",
+    "footer": "由邮件总结智能体发送。摘要为自动生成，原邮件请在管理界面查看。"
+  }
+}

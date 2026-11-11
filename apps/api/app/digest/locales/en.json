@@ -1,0 +1,59 @@
+{
+  "digest": {
+    "subject": {
+      "daily": "Daily email digest {{date}}: {{count}} conversations",
+      "weekly": "Weekly email digest {{start}} to {{end}}: {{count}} conversations",
+      "scoped": "{{subject}} ({{scope}})"
+    },
+    "scope": {
+      "all": "All groups and categories",
+      "group": "Group: {{name}}",
+      "category": "Category: {{name}}",
+      "separator": ", "
+    },
+    "daily": {
+      "title": "Daily email digest",
+      "period": "Customer mail received on {{date}} ({{timezone}})",
+      "total": "Conversations: {{count}}",
+      "empty": "No customer mail on this day.",
+      "counts": "Conversations by category",
+      "excluded": "Excluded on this day: {{marketing}} ads and {{system}} system notifications."
+    },
+    "weekly": {
+      "title": "Weekly email digest",
+      "period": "Customer mail received from {{start}} to {{end}} ({{timezone}})",
+      "counts": "Conversations by category",
+      "category": "Category",
+      "thisWeek": "This week",
+      "lastWeek": "Last week",
+      "change": "Change",
+      "total": "Total",
+      "noCounts": "No customer mail in either week.",
+      "unreplied": "High-priority conversations still waiting for a reply",
+      "noUnreplied": "None. Every high-priority conversation has been answered.",
+      "excluded": "Excluded this week: {{marketing}} ads and {{system}} system notifications."
+    },
+    "priority": {
+      "high": "High priority",
+      "medium": "Medium priority",
+      "low": "Low priority"
+    },
+    "status": {
+      "new": "New",
+      "in_progress": "In progress",
+      "replied": "Replied",
+      "reopened": "Reopened"
+    },
+    "item": {
+      "noSubject": "(no subject)",
+      "noSummary": "No summary yet.",
+      "pending": "Not classified yet",
+      "unknownCustomer": "Unknown sender",
+      "unknownGroup": "No registered group",
+      "lastMail": "Last customer mail {{time}}",
+      "open": "Open in console"
+    },
+    "reviewExcluded": "Review excluded mail",
+    "footer": "Sent by the Email Summary Agent. Summaries are generated automatically; open the console for the original mail."
+  }
+}

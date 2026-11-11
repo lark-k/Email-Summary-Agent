@@ -1,0 +1,29 @@
+{% extends "_layout.html.j2" %}
+{% from "_item.html.j2" import item_block with context %}
+{% block body %}
+<tr><td style="padding:8px 28px 16px;">
+<p style="margin:0 0 8px;font-weight:bold;">{{ t("digest.daily.total", count=content.total) }}</p>
+{% if not content.sections %}
+<p style="margin:0;color:#646a73;">{{ t("digest.daily.empty") }}</p>
+{% endif %}
+{% for section in content.sections %}
+<h2 style="margin:20px 0 4px;font-size:16px;color:{{ priority_color(section.priority) }};">{{ t("digest.priority." ~ section.priority.value) }}</h2>
+{% for part in section.categories %}
+<h3 style="margin:12px 0 0;font-size:14px;color:#3b3f46;">{{ part.name }} ({{ part.items | length }})</h3>
+{% for item in part.items %}
+{{ item_block(item) }}
+{% endfor %}
+{% endfor %}
+{% endfor %}
+</td></tr>
+{% if counted %}
+<tr><td style="padding:8px 28px 16px;">
+<h2 style="margin:0 0 8px;font-size:16px;">{{ t("digest.daily.counts") }}</h2>
+<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:13px;">
+{% for row in counted %}
+<tr><td style="padding:4px 0;border-bottom:1px solid #f0f1f2;">{{ row.name }}</td><td align="right" style="padding:4px 0;border-bottom:1px solid #f0f1f2;">{{ row.count }}</td></tr>
+{% endfor %}
+</table>
+</td></tr>
+{% endif %}
+{% endblock %}

@@ -1,5 +1,5 @@
-"""Command line tools: `email-digest import PATH...`, `email-digest run [PATH...]` and
-`email-digest groups ...`.
+"""Command line tools: `email-digest import PATH...`, `email-digest run [PATH...]`,
+`email-digest preview daily|weekly` and `email-digest groups ...`.
 
 Exit codes: 0 success, 1 some items failed (the rest is committed), 2 usage or
 database errors.
@@ -8,8 +8,10 @@ database errors.
 import argparse
 import sys
 from collections.abc import Callable, Sequence
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TextIO
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
@@ -19,8 +21,14 @@ from app.connectors import FileSource
 from app.core.config import Settings, get_settings
 from app.core.db import create_db_engine, create_session_factory, session_scope
 from app.core.logging import configure_logging
+from app.digest.daily import build_daily_digest
+from app.digest.periods import previous_business_day, previous_week_start
+from app.digest.render import render_digest
+from app.digest.rules import Content
+from app.digest.weekly import build_weekly_digest
 from app.llm import create_llm_client
 from app.models import MailGroup
+from app.models.enums import DigestLanguage
 from app.pipeline.ingest import ingest_messages, parse_list_id
 from app.pipeline.run import PipelineConfig, run_pipeline
 
@@ -74,6 +82,32 @@ def run_command(
     return EXIT_OK if report.complete else EXIT_PARTIAL
 
 
+def preview_command(
+    args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
+) -> int:
+    tz = ZoneInfo(settings.timezone)
+    now = datetime.now(UTC)
+    try:
+        with session_scope(factory) as session:
+            if args.period == "daily":
+                day = args.date or previous_business_day(now, tz)
+                content: Content = build_daily_digest(session, day, tz=tz)
+            else:
+                day = args.date or previous_week_start(now, tz)
+                content = build_weekly_digest(session, day, tz=tz)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    rendered = render_digest(content, args.language, console_url=settings.console_base_url)
+    args.out.mkdir(parents=True, exist_ok=True)
+    stem = f"{args.period}-{day.isoformat()}-{args.language.value}"
+    for suffix, body in ((".html", rendered.html), (".txt", rendered.text)):
+        (args.out / f"{stem}{suffix}").write_text(body, encoding="utf-8", newline="\n")
+    print(f"subject: {rendered.subject}", file=out)
+    print(f"wrote {args.out / stem}.html and .txt", file=out)
+    return EXIT_OK
+
+
 def groups_add_command(
     args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
 ) -> int:
@@ -117,6 +151,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     runner.add_argument("paths", nargs="*", type=Path, metavar="PATH")
     runner.set_defaults(handler=run_command)
+
+    preview = commands.add_parser(
+        "preview", help="render a daily or weekly digest of everything into local files"
+    )
+    preview.add_argument("period", choices=("daily", "weekly"))
+    preview.add_argument(
+        "--date",
+        type=date.fromisoformat,
+        help="business day, or the Monday of the week (YYYY-MM-DD); defaults to the last one",
+    )
+    preview.add_argument(
+        "--language", type=DigestLanguage, choices=list(DigestLanguage), default=DigestLanguage.EN
+    )
+    preview.add_argument("--out", type=Path, default=Path("digest-preview"), metavar="DIR")
+    preview.set_defaults(handler=preview_command)
 
     groups = commands.add_parser("groups", help="register the groups mail is attributed to")
     group_commands = groups.add_subparsers(dest="group_command", required=True)
