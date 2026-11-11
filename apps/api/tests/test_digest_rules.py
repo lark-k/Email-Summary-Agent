@@ -6,7 +6,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.digest.daily import DailyDigestContent, DigestScope, build_daily_digest
+from app.digest.content import DigestScope
+from app.digest.daily import DailyDigestContent, build_daily_digest
 from app.digest.rules import daily_rule_digests
 from app.models import Category, MailGroup, RecipientRule
 from app.models.enums import CategoryCode, DigestLanguage, DigestPeriod

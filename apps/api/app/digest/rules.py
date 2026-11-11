@@ -4,6 +4,7 @@ Rules are never merged, even when their recipients overlap; each delivery stays 
 to the rule that produced it.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -12,9 +13,13 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.digest.daily import DailyDigestContent, DigestScope, build_daily_digest
+from app.digest.content import DigestScope
+from app.digest.daily import DailyDigestContent, build_daily_digest
+from app.digest.weekly import WeeklyDigestContent, build_weekly_digest
 from app.models import RecipientRule
 from app.models.enums import DigestLanguage, DigestPeriod
+
+Content = DailyDigestContent | WeeklyDigestContent
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,8 +29,8 @@ class RuleDigest:
     recipients: tuple[str, ...]
     # The rule as it was when the content was built; kept with the digest.
     snapshot: dict[str, Any]
-    content: DailyDigestContent
-    # False when the rule skips empty digests and no thread is in scope.
+    content: Content
+    # False when the rule skips empty digests and the digest has nothing to report.
     send: bool
 
 
@@ -55,15 +60,34 @@ def rule_snapshot(rule: RecipientRule) -> dict[str, Any]:
 
 def daily_rule_digests(session: Session, day: date, *, tz: ZoneInfo) -> list[RuleDigest]:
     """The daily digest of `day` for every enabled daily rule, in rule order."""
+    return _rule_digests(
+        session,
+        DigestPeriod.DAILY,
+        lambda scope: build_daily_digest(session, day, tz=tz, scope=scope),
+    )
+
+
+def weekly_rule_digests(session: Session, week_start: date, *, tz: ZoneInfo) -> list[RuleDigest]:
+    """The weekly digest of the week from Monday `week_start` for every enabled weekly rule."""
+    return _rule_digests(
+        session,
+        DigestPeriod.WEEKLY,
+        lambda scope: build_weekly_digest(session, week_start, tz=tz, scope=scope),
+    )
+
+
+def _rule_digests(
+    session: Session, period: DigestPeriod, build: Callable[[DigestScope], Content]
+) -> list[RuleDigest]:
     rules = session.scalars(
         select(RecipientRule)
-        .where(RecipientRule.enabled, RecipientRule.period == DigestPeriod.DAILY)
+        .where(RecipientRule.enabled, RecipientRule.period == period)
         .options(selectinload(RecipientRule.mail_group), selectinload(RecipientRule.category))
         .order_by(RecipientRule.id)
     ).all()
     digests = []
     for rule in rules:
-        content = build_daily_digest(session, day, tz=tz, scope=rule_scope(rule))
+        content = build(rule_scope(rule))
         digests.append(
             RuleDigest(
                 rule_id=rule.id,
@@ -71,7 +95,7 @@ def daily_rule_digests(session: Session, day: date, *, tz: ZoneInfo) -> list[Rul
                 recipients=rule_recipients(rule),
                 snapshot=rule_snapshot(rule),
                 content=content,
-                send=content.total > 0 or not rule.skip_if_empty,
+                send=not (content.is_empty and rule.skip_if_empty),
             )
         )
     return digests
