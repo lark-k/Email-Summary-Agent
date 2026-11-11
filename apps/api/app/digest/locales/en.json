@@ -53,6 +53,10 @@
       "lastMail": "Last customer mail {{time}}",
       "open": "Open in console"
     },
+    "late": {
+      "title": "Late additions",
+      "note": "This mail was synced after the digest of its own period was sent. Times are when the customer wrote."
+    },
     "reviewExcluded": "Review excluded mail",
     "footer": "Sent by the Email Summary Agent. Summaries are generated automatically; open the console for the original mail."
   }

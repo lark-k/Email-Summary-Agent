@@ -1,5 +1,6 @@
 """Command line tools: `email-digest import PATH...`, `email-digest run [PATH...]`,
-`email-digest preview daily|weekly` and `email-digest groups ...`.
+`email-digest preview daily|weekly`, `email-digest send daily|weekly` and
+`email-digest groups ...`.
 
 Exit codes: 0 success, 1 some items failed (the rest is committed), 2 usage or
 database errors.
@@ -15,20 +16,22 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.connectors import FileSource
 from app.core.config import Settings, get_settings
 from app.core.db import create_db_engine, create_session_factory, session_scope
 from app.core.logging import configure_logging
+from app.delivery import create_email_sender
 from app.digest.daily import build_daily_digest
+from app.digest.issue import issue_digests, send_pending
 from app.digest.periods import previous_business_day, previous_week_start
 from app.digest.render import render_digest
 from app.digest.rules import Content
 from app.digest.weekly import build_weekly_digest
 from app.llm import create_llm_client
-from app.models import MailGroup
-from app.models.enums import DigestLanguage
+from app.models import Digest, MailGroup
+from app.models.enums import DeliveryStatus, DigestLanguage, DigestPeriod, DigestStatus
 from app.pipeline.ingest import ingest_messages, parse_list_id
 from app.pipeline.run import PipelineConfig, run_pipeline
 
@@ -108,6 +111,70 @@ def preview_command(
     return EXIT_OK
 
 
+def send_command(
+    args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
+) -> int:
+    tz = settings.tz
+    now = datetime.now(UTC)
+    period = DigestPeriod(args.period)
+    if period == DigestPeriod.DAILY:
+        day = args.date or previous_business_day(now, tz)
+    else:
+        day = args.date or previous_week_start(now, tz)
+    try:
+        sender = create_email_sender(settings)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    try:
+        with session_scope(factory) as session:
+            ids = [
+                d.id
+                for d in issue_digests(
+                    session,
+                    period,
+                    day,
+                    tz=tz,
+                    console_url=settings.console_base_url,
+                    now=now,
+                )
+            ]
+        send_pending(factory, sender, sender_address=settings.digest_sender)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    finally:
+        sender.close()
+
+    with session_scope(factory) as session:
+        digests = session.scalars(
+            select(Digest)
+            .where(Digest.id.in_(ids))
+            .options(selectinload(Digest.recipient_rule), selectinload(Digest.deliveries))
+            .order_by(Digest.recipient_rule_id)
+        ).all()
+        if not digests:
+            print(f"no enabled {period.value} rules", file=out)
+        for d in digests:
+            sent = sum(x.status == DeliveryStatus.SENT for x in d.deliveries)
+            delivered = (
+                f"{sent}/{len(d.deliveries)} delivered" if d.deliveries else "nothing to deliver"
+            )
+            print(
+                f"rule {d.recipient_rule_id} ({d.recipient_rule.name}), {day.isoformat()} "
+                f"revision {d.revision}: {d.status.value}, {delivered}",
+                file=out,
+            )
+            for x in d.deliveries:
+                if x.status != DeliveryStatus.SENT and x.error_code:
+                    print(
+                        f"  failed {x.recipient}: {x.error_code} (attempt {x.attempts})",
+                        file=out,
+                    )
+        unfinished = [d for d in digests if d.status != DigestStatus.SENT]
+    return EXIT_PARTIAL if unfinished else EXIT_OK
+
+
 def groups_add_command(
     args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
 ) -> int:
@@ -166,6 +233,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     preview.add_argument("--out", type=Path, default=Path("digest-preview"), metavar="DIR")
     preview.set_defaults(handler=preview_command)
+
+    send = commands.add_parser(
+        "send",
+        help="finalize the period's digest of every enabled rule and deliver it with "
+        "EMAIL_SENDER; finalized digests are kept and only unsent deliveries are retried",
+    )
+    send.add_argument("period", choices=("daily", "weekly"))
+    send.add_argument(
+        "--date",
+        type=date.fromisoformat,
+        help="business day, or the Monday of the week (YYYY-MM-DD); defaults to the last one",
+    )
+    send.set_defaults(handler=send_command)
 
     groups = commands.add_parser("groups", help="register the groups mail is attributed to")
     group_commands = groups.add_subparsers(dest="group_command", required=True)

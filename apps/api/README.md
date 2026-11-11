@@ -67,6 +67,15 @@ email-digest preview daily --date 2026-11-02 --language zh-CN
 email-digest preview weekly --date 2026-11-02            # a week starts on a Monday
 ```
 
+`send` issues the period's digest for every enabled recipient rule and delivers it with `EMAIL_SENDER`. `file` writes one `.eml` and one `.html` per recipient into `OUTBOX_DIR` (default `outbox/`). Running it again is safe: a finalized digest never changes, and only deliveries that have not gone out are retried, after 2, 4 and 8 minutes, at most four attempts in total. Mail synced after its period was finalized appears in the next digest under late additions. Sending a period again needs a new revision.
+
+```bash
+email-digest send daily --date 2026-11-02
+email-digest send weekly                                # the previous week
+```
+
+It prints one line per rule with the digest status and how many recipients it was delivered to, then the failed deliveries; it exits with 1 while a digest is not fully sent.
+
 Start the API and check it:
 
 ```bash

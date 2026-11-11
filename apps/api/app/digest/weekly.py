@@ -57,10 +57,12 @@ class WeeklyDigestContent(ContentModel):
     excluded: ExcludedCounts
     # Latest customer mail first, then thread id.
     unreplied_high: tuple[DigestItem, ...]
+    # Mail of earlier weeks synced after their digest was finalized; not in `total`.
+    late: tuple[DigestItem, ...] = ()
 
     @property
     def is_empty(self) -> bool:
-        return self.total == 0 and not self.unreplied_high
+        return self.total == 0 and not self.unreplied_high and not self.late
 
 
 def build_weekly_digest(

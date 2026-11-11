@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.cli import EXIT_ERROR, EXIT_OK, EXIT_PARTIAL, main
 from app.core.config import Settings
-from app.models import Classification, MailGroup, Message, MessageGroup
+from app.models import Classification, Digest, MailGroup, Message, MessageGroup, RecipientRule
+from app.models.enums import DigestPeriod
 
 SYNTHETIC_DIR = Path(__file__).resolve().parents[3] / "evals" / "samples" / "synthetic"
 SETTINGS = Settings(_env_file=None)
@@ -223,6 +224,101 @@ class TestPreview:
         assert code == EXIT_ERROR
         assert "a week starts on a Monday" in capsys.readouterr().err
         assert not list(tmp_path.iterdir())
+
+
+class TestSend:
+    def settings(self, outbox: Path, **fields: Any) -> Settings:
+        return Settings(_env_file=None, timezone="UTC", outbox_dir=outbox, **fields)
+
+    def add_rule(self, factory: sessionmaker[Session], **fields: Any) -> None:
+        values: dict[str, Any] = {
+            "name": "Everyone",
+            "period": DigestPeriod.DAILY,
+            "recipients": ["alice@example.com", "bob@example.com"],
+        }
+        with factory.begin() as session:
+            session.add(RecipientRule(**(values | fields)))
+
+    def test_finalizes_and_delivers_once(
+        self, factory: sessionmaker[Session], tmp_path: Path
+    ) -> None:
+        self.add_rule(factory)
+        run(factory, "run", str(SYNTHETIC_DIR / "customer" / "demo_1.eml"))
+        with factory() as session:
+            day = session.scalars(select(Message.internal_date)).one().date()
+        settings = self.settings(tmp_path)
+
+        code, out = run(factory, "send", "daily", "--date", day.isoformat(), settings=settings)
+
+        assert code == EXIT_OK
+        assert re.fullmatch(
+            rf"rule \d+ \(Everyone\), {day.isoformat()} revision 1: sent, 2/2 delivered\n", out
+        )
+        emls = sorted(p.name for p in tmp_path.glob("*.eml"))
+        assert [name.partition("--")[2] for name in emls] == [
+            "alice@example.com.eml",
+            "bob@example.com.eml",
+        ]
+        before = {p: p.stat().st_mtime_ns for p in tmp_path.iterdir()}
+
+        code, again = run(factory, "send", "daily", "--date", day.isoformat(), settings=settings)
+
+        assert (code, again) == (EXIT_OK, out)
+        assert {p: p.stat().st_mtime_ns for p in tmp_path.iterdir()} == before
+
+    def test_skipped_empty_digest(self, factory: sessionmaker[Session], tmp_path: Path) -> None:
+        self.add_rule(factory, skip_if_empty=True)
+
+        code, out = run(
+            factory, "send", "daily", "--date", "2026-11-02", settings=self.settings(tmp_path)
+        )
+
+        assert code == EXIT_OK
+        assert out.endswith("2026-11-02 revision 1: sent, nothing to deliver\n")
+        assert not tmp_path.exists() or not list(tmp_path.iterdir())
+
+    def test_failed_deliveries_are_listed(
+        self, factory: sessionmaker[Session], tmp_path: Path
+    ) -> None:
+        self.add_rule(factory, recipients=["alice@example.com"])
+        blocked = tmp_path / "outbox"
+        blocked.write_text("", encoding="utf-8")
+
+        code, out = run(
+            factory, "send", "daily", "--date", "2026-11-02", settings=self.settings(blocked)
+        )
+
+        assert code == EXIT_PARTIAL
+        assert "revision 1: finalized, 0/1 delivered" in out
+        assert "  failed alice@example.com: outbox_write_failed (attempt 1)" in out
+
+    def test_without_rules(self, factory: sessionmaker[Session], tmp_path: Path) -> None:
+        code, out = run(
+            factory, "send", "weekly", "--date", "2026-11-02", settings=self.settings(tmp_path)
+        )
+
+        assert (code, out) == (EXIT_OK, "no enabled weekly rules\n")
+
+    def test_gmail_is_not_available_yet(
+        self, factory: sessionmaker[Session], capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        settings = Settings(_env_file=None, email_sender="gmail")
+
+        assert run(factory, "send", "daily", settings=settings)[0] == EXIT_ERROR
+        assert "EMAIL_SENDER=gmail" in capsys.readouterr().err
+
+    def test_weekly_needs_a_monday(
+        self, factory: sessionmaker[Session], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self.add_rule(factory, period=DigestPeriod.WEEKLY)
+        settings = self.settings(tmp_path)
+
+        code, _ = run(factory, "send", "weekly", "--date", "2026-11-04", settings=settings)
+
+        assert code == EXIT_ERROR
+        assert "a week starts on a Monday" in capsys.readouterr().err
+        with factory() as session:
+            assert count(session, Digest) == 0
 
 
 def test_database_unavailable(capsys: pytest.CaptureFixture[str]) -> None:

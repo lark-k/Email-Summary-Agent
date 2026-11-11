@@ -13,7 +13,8 @@ class Digest(TimestampMixin, Base):
     """One issue of a digest for one recipient rule.
 
     Covers the half-open period `[period_start, period_end)`. Content, rule snapshot and
-    configuration are immutable once finalized; resending creates a new revision.
+    configuration are immutable once finalized, which a database trigger enforces;
+    resending creates a new revision.
     """
 
     __tablename__ = "digest"
@@ -21,6 +22,13 @@ class Digest(TimestampMixin, Base):
         UniqueConstraint("period_start", "period_end", "recipient_rule_id", "revision"),
         CheckConstraint("period_end > period_start", name="period_order"),
         CheckConstraint("revision >= 1", name="revision_positive"),
+        CheckConstraint(
+            "status = 'draft' OR (finalized_at IS NOT NULL AND rule_snapshot IS NOT NULL"
+            " AND content IS NOT NULL AND subject IS NOT NULL AND body_html IS NOT NULL"
+            " AND body_text IS NOT NULL)",
+            name="finalized_is_complete",
+        ),
+        CheckConstraint("status <> 'sent' OR sent_at IS NOT NULL", name="sent_has_time"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -63,6 +71,7 @@ class Delivery(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("digest_id", "recipient"),
         CheckConstraint("attempts >= 0", name="attempts_non_negative"),
+        CheckConstraint("status <> 'sent' OR sent_at IS NOT NULL", name="sent_has_time"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

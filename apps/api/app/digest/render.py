@@ -81,6 +81,9 @@ def render_digest(
         def when(moment: datetime) -> str:
             return moment.astimezone(tz).strftime("%Y-%m-%d %H:%M")
 
+    def when_full(moment: datetime) -> str:
+        return moment.astimezone(tz).strftime("%Y-%m-%d %H:%M")
+
     if content.scope != ScopeRef():
         subject = t("digest.subject.scoped", subject=subject, scope=scope)
     excluded = t(
@@ -111,6 +114,7 @@ def render_digest(
         "excluded": excluded,
         "excluded_url": excluded_url(console_url, first, last, content.scope),
         "when": when,
+        "when_full": when_full,
         "summary": summary,
         "group_names": group_names,
         "category_name": lambda code: names.get(code, code),

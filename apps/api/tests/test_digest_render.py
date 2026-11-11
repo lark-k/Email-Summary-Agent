@@ -312,6 +312,51 @@ class TestWeekly:
             assert "None. Every high-priority conversation has been answered." in part
 
 
+class TestLate:
+    LATE = item(
+        9,
+        subject="Late <quote>",
+        category=CategoryCode.DEMO,
+        last_customer_message_at=datetime(2026, 11, 1, 12, 0, tzinfo=UTC),
+    )
+
+    def test_daily(self) -> None:
+        content = daily(item()).model_copy(update={"late": (self.LATE,)})
+
+        rendered = render(content)
+
+        for part in (rendered.html, rendered.text):
+            assert "Late additions (1)" in part
+            assert "after the digest of its own period was sent" in part
+            assert "Last customer mail 2026-11-01 20:00" in part
+            assert f"{CONSOLE}/threads/9" in part
+        assert "Late &lt;quote&gt;" in rendered.html
+        assert "\n  Demo | Acme Buyer | New | " in rendered.text
+        assert rendered.text.index("Late additions") < rendered.text.index(
+            "Conversations by category"
+        )
+        assert rendered.subject == "Daily email digest 2026-11-02: 1 conversations"
+
+    def test_weekly_in_chinese(self) -> None:
+        content = weekly().model_copy(update={"late": (self.LATE,)})
+
+        text = render(content, ZH).text
+
+        assert "迟到补充 (1)" in text
+        assert "最后客户来信 2026-11-01 20:00" in text
+        assert text.index("仍未回复的高优先级会话") < text.index("迟到补充")
+
+    def test_without_late_mail_there_is_no_section(self) -> None:
+        rendered = render(daily(item()))
+
+        assert "Late additions" not in rendered.html + rendered.text
+
+    def test_late_mail_alone_is_not_empty(self) -> None:
+        assert daily().is_empty
+        assert not daily().model_copy(update={"late": (self.LATE,)}).is_empty
+        assert not weekly().model_copy(update={"total": 0, "late": (self.LATE,)}).is_empty
+
+
 def test_excluded_url_encodes_the_group() -> None:
     url = excluded_url(CONSOLE, DAY, DAY, ScopeRef(group=GroupRef(address="a+b@x.com", name="A")))
 

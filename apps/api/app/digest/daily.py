@@ -53,6 +53,8 @@ class DailyDigestContent(ContentModel):
     category_counts: tuple[CategoryCount, ...]
     excluded: ExcludedCounts
     total: int
+    # Mail of earlier days synced after their digest was finalized; not in `total`.
+    late: tuple[DigestItem, ...] = ()
 
     @property
     def items(self) -> list[DigestItem]:
@@ -60,7 +62,7 @@ class DailyDigestContent(ContentModel):
 
     @property
     def is_empty(self) -> bool:
-        return self.total == 0
+        return self.total == 0 and not self.late
 
 
 def build_daily_digest(

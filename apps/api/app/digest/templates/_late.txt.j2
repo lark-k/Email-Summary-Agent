@@ -1,0 +1,9 @@
+{% from "_item.txt.j2" import item_lines with context %}
+{% if content.late %}
+
+{{ t("digest.late.title") }} ({{ content.late | length }})
+{{ t("digest.late.note") }}
+{% for item in content.late %}
+{{ item_lines(item, show_category=true, full=true) }}
+{%- endfor %}
+{% endif %}

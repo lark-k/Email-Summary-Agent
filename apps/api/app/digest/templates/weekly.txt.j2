@@ -20,6 +20,7 @@
 {%- else %}
 {{ t("digest.weekly.noUnreplied") }}
 {% endfor %}
+{% include "_late.txt.j2" %}
 
 {{ excluded }}
 {{ t("digest.reviewExcluded") }}: {{ excluded_url }}
