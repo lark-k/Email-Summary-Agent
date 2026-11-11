@@ -48,7 +48,11 @@ class Flaky(FakeLLM):
 
 @pytest.fixture
 def factory(db_session: Session) -> sessionmaker[Session]:
-    """Sessions on the test connection, so pipeline commits are rolled back after the test."""
+    return synthetic_factory(db_session)
+
+
+def synthetic_factory(db_session: Session) -> sessionmaker[Session]:
+    """Registers the sample groups; sessions on the test connection are rolled back after."""
     for g in MANIFEST["config"]["groups"]:
         db_session.add(MailGroup(address=g["address"], list_id=g["list_id"], name=g["name"]))
     db_session.flush()

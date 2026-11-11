@@ -30,7 +30,7 @@ class Thread(TimestampMixin, Base):
     claimed_at: Mapped[datetime | None]
     first_message_at: Mapped[datetime | None]
     last_message_at: Mapped[datetime | None]
-    # Drives digest windows and ordering.
+    # Latest kept customer mail; threads newer than their classification are classified.
     last_customer_message_at: Mapped[datetime | None] = mapped_column(index=True)
 
     messages: Mapped[list["Message"]] = relationship(
