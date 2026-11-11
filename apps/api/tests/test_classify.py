@@ -18,7 +18,7 @@ from app.llm import (
 )
 from app.models import Category, Classification, Exclusion, Message, Thread
 from app.models.enums import CategoryCode, ExclusionKind, ResultSource, ThreadStatus
-from app.pipeline.classify import ClassificationPolicy, classify_threads
+from app.pipeline.classify import ClassificationPolicy, classify_threads, threads_to_classify
 from app.pipeline.cleaning import clean_messages, load_cleaning_rules
 from app.pipeline.filters import FilterRules, apply_filters
 from tests.test_threads import COMPANY_DOMAINS, at, internal, msg, reply
@@ -249,6 +249,38 @@ class TestCache:
         report = run(db_session, client)
 
         assert report.uncleaned == 1 and client.requests == []
+
+
+class TestThreadsToClassify:
+    def test_new_customer_mail(self, db_session: Session) -> None:
+        prepare(db_session, quote(), msg("<d@x>", at(2, 9), subject="Demo please", body_text="Hi"))
+        subjects = [
+            db_session.get_one(Thread, thread_id).subject
+            for thread_id in threads_to_classify(db_session)
+        ]
+        assert subjects == ["Demo please", "Quote request"]
+
+    def test_classified_threads_wait_for_newer_customer_mail(self, db_session: Session) -> None:
+        (thread_id,) = prepare(db_session, quote())
+        run(db_session, Recorder())
+        prepare(db_session, internal("<r@example.com>", at(2, 11), "<q@x>"))
+        assert threads_to_classify(db_session) == []
+
+        prepare(db_session, reply("<f@x>", at(2, 12), "<q@x>", body_text="Any news?"))
+        assert threads_to_classify(db_session) == [thread_id]
+
+    def test_threads_without_kept_customer_mail(self, db_session: Session) -> None:
+        prepare(
+            db_session,
+            msg("<n@example.com>", at(2, 9), from_address="alice@example.com"),
+            msg("<a@x>", at(2, 10), subject="Automatic reply: away"),
+        )
+        assert threads_to_classify(db_session) == []
+
+    def test_failed_threads_are_tried_again(self, db_session: Session) -> None:
+        (thread_id,) = prepare(db_session, quote())
+        run(db_session, Recorder(LLMError("timeout")))
+        assert threads_to_classify(db_session) == [thread_id]
 
 
 class TestReview:

@@ -91,3 +91,6 @@ class LLMClient(ABC):
         self, request: ClassificationRequest, *, errors: Sequence[str] = ()
     ) -> LLMResponse:
         """Make one call. `errors` says what was wrong with the previous answer, if any."""
+
+    def close(self) -> None:  # noqa: B027
+        """Release network connections; clients without any have nothing to do."""

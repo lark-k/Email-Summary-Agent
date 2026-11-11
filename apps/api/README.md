@@ -51,6 +51,15 @@ email-digest import ../../evals/samples/synthetic       # files, .mbox files or 
 
 The import prints how many messages were stored, deduplicated, dropped as digest loops and left in the unknown group, then one line per failed item. It exits with 1 when some items failed (the rest is still committed) and 2 when the database is unreachable.
 
+`import` only stores mail. `run` imports the given paths, if any, and then threads, filters, cleans, classifies and prioritizes everything still pending, including mail an earlier `import` stored and threads a previous run could not classify. Set `COMPANY_DOMAINS` and the filter lists first; the model comes from `LLM_PROVIDER`.
+
+```bash
+email-digest run ../../evals/samples/synthetic
+email-digest run                                        # only what is still pending
+```
+
+It prints one line per step with the count and duration. A thread whose classification fails is rolled back alone and tried again on the next run; the run then exits with 1, as it does when the daily token limit stops it early.
+
 Start the API and check it:
 
 ```bash

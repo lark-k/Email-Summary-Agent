@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
-from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.core.config import Settings
 from app.llm import (
@@ -71,6 +71,43 @@ class ClassificationReport:
     usage: TokenUsage = field(default_factory=TokenUsage)
     # Threads classified in this run, for the steps that follow.
     thread_ids: list[int] = field(default_factory=list)
+
+    def merge(self, other: "ClassificationReport") -> None:
+        self.checked += other.checked
+        self.classified += other.classified
+        self.cached += other.cached
+        self.no_customer_mail += other.no_customer_mail
+        self.uncleaned += other.uncleaned
+        self.needs_review += other.needs_review
+        self.by_review_reason.update(other.by_review_reason)
+        self.failed += other.failed
+        self.budget_exhausted = self.budget_exhausted or other.budget_exhausted
+        self.usage += other.usage
+        self.thread_ids.extend(other.thread_ids)
+
+
+def threads_to_classify(session: Session) -> list[int]:
+    """Threads with customer mail newer than their classification, oldest activity first.
+
+    This includes threads a previous run left behind after a service error or when the
+    token budget ran out. `classify_threads` makes the exact check.
+    """
+    covered = aliased(Message)
+    return list(
+        session.scalars(
+            select(Thread.id)
+            .outerjoin(Classification, Classification.thread_id == Thread.id)
+            .outerjoin(covered, covered.id == Classification.classified_message_id)
+            .where(
+                Thread.last_customer_message_at.is_not(None),
+                or_(
+                    covered.id.is_(None),
+                    covered.internal_date < Thread.last_customer_message_at,
+                ),
+            )
+            .order_by(Thread.last_customer_message_at, Thread.id)
+        )
+    )
 
 
 def classify_threads(

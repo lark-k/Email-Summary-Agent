@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.cli import EXIT_ERROR, EXIT_OK, EXIT_PARTIAL, main
 from app.core.config import Settings
-from app.models import MailGroup, Message, MessageGroup
+from app.models import Classification, MailGroup, Message, MessageGroup
 
 SYNTHETIC_DIR = Path(__file__).resolve().parents[3] / "evals" / "samples" / "synthetic"
 SETTINGS = Settings(_env_file=None)
@@ -26,9 +27,11 @@ def factory(db_session: Session) -> sessionmaker[Session]:
     )
 
 
-def run(factory: sessionmaker[Session], *argv: str) -> tuple[int, str]:
+def run(
+    factory: sessionmaker[Session], *argv: str, settings: Settings = SETTINGS
+) -> tuple[int, str]:
     out = io.StringIO()
-    code = main(list(argv), settings=SETTINGS, session_factory=factory, out=out)
+    code = main(list(argv), settings=settings, session_factory=factory, out=out)
     return code, out.getvalue()
 
 
@@ -109,6 +112,65 @@ class TestImport:
         with pytest.raises(SystemExit) as exc:
             run(factory, "import")
         assert exc.value.code == EXIT_ERROR
+
+
+class TestRun:
+    def test_synthetic_samples(self, factory: sessionmaker[Session], db_session: Session) -> None:
+        register_synthetic_groups(factory)
+        manifest = json.loads((SYNTHETIC_DIR / "manifest.json").read_text(encoding="utf-8"))
+        settings = Settings(
+            _env_file=None,
+            company_domains=manifest["config"]["company_domains"],
+            **manifest["config"]["filters"],
+        )
+
+        code, out = run(factory, "run", str(SYNTHETIC_DIR), settings=settings)
+
+        assert code == EXIT_OK
+        lines = out.splitlines()
+        assert [line.partition(":")[0] for line in lines] == [
+            "ingest",
+            "threads",
+            "filters",
+            "clean",
+            "classify",
+            "priority",
+        ]
+        assert re.fullmatch(
+            r"ingest: 42 in \d+ ms \(stored 39, duplicates 1, loops dropped 2, "
+            r"unknown group 1, failed 0\)",
+            lines[0],
+        )
+        assert lines[4].startswith("classify: 28 in ")
+        assert "classified 28," in lines[4]
+        assert count(db_session, Classification) == 28
+
+    def test_without_paths_processes_pending_mail(
+        self, factory: sessionmaker[Session], db_session: Session
+    ) -> None:
+        run(factory, "import", str(SYNTHETIC_DIR / "customer" / "demo_1.eml"))
+
+        code, out = run(factory, "run")
+
+        assert code == EXIT_OK
+        assert out.startswith("ingest: 0 in ")
+        assert count(db_session, Classification) == 1
+
+    def test_failures_are_listed(self, factory: sessionmaker[Session], tmp_path: Path) -> None:
+        (tmp_path / "b.eml").write_bytes(b"Subject: no date\r\n\r\nBody\r\n")
+
+        code, out = run(factory, "run", str(tmp_path))
+
+        assert code == EXIT_PARTIAL
+        assert f"failed {(tmp_path / 'b.eml').as_posix()}: parse_failed" in out
+
+    def test_real_model_needs_an_api_key(
+        self, factory: sessionmaker[Session], capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        settings = Settings(_env_file=None, llm_provider="openai")
+
+        assert run(factory, "run", settings=settings)[0] == EXIT_ERROR
+        assert "LLM_API_KEY is required" in capsys.readouterr().err
 
 
 def test_database_unavailable(capsys: pytest.CaptureFixture[str]) -> None:

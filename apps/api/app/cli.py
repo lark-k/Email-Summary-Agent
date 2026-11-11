@@ -1,4 +1,5 @@
-"""Command line tools: `email-digest import PATH...` and `email-digest groups ...`.
+"""Command line tools: `email-digest import PATH...`, `email-digest run [PATH...]` and
+`email-digest groups ...`.
 
 Exit codes: 0 success, 1 some items failed (the rest is committed), 2 usage or
 database errors.
@@ -18,8 +19,10 @@ from app.connectors import FileSource
 from app.core.config import Settings, get_settings
 from app.core.db import create_db_engine, create_session_factory, session_scope
 from app.core.logging import configure_logging
+from app.llm import create_llm_client
 from app.models import MailGroup
 from app.pipeline.ingest import ingest_messages, parse_list_id
+from app.pipeline.run import PipelineConfig, run_pipeline
 
 EXIT_OK = 0
 EXIT_PARTIAL = 1
@@ -44,6 +47,31 @@ def import_command(
     for failure in report.failures:
         print(f"failed {failure.source_ref}: {failure.code} ({failure.detail})", file=out)
     return EXIT_PARTIAL if report.failures else EXIT_OK
+
+
+def run_command(
+    args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
+) -> int:
+    config = PipelineConfig.from_settings(settings)
+    try:
+        client = create_llm_client(settings, factory)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    try:
+        report = run_pipeline(factory, FileSource(args.paths).fetch(), config=config, client=client)
+    finally:
+        client.close()
+    for step in report.steps:
+        counts = ", ".join(f"{name.replace('_', ' ')} {n}" for name, n in step.counts.items())
+        print(f"{step.name}: {step.processed} in {step.duration_ms} ms ({counts})", file=out)
+    for failure in report.ingest.failures:
+        print(f"failed {failure.source_ref}: {failure.code} ({failure.detail})", file=out)
+    for thread_id in report.failed_threads:
+        print(f"failed thread {thread_id}: classification error, retried next run", file=out)
+    if report.classification.budget_exhausted:
+        print("daily token limit reached; the remaining threads wait for the next run", file=out)
+    return EXIT_OK if report.complete else EXIT_PARTIAL
 
 
 def groups_add_command(
@@ -81,6 +109,14 @@ def build_parser() -> argparse.ArgumentParser:
     importer = commands.add_parser("import", help="import .eml / .mbox files or directories")
     importer.add_argument("paths", nargs="+", type=Path, metavar="PATH")
     importer.set_defaults(handler=import_command)
+
+    runner = commands.add_parser(
+        "run",
+        help="import files if given, then thread, filter, clean, classify and prioritize "
+        "everything still pending",
+    )
+    runner.add_argument("paths", nargs="*", type=Path, metavar="PATH")
+    runner.set_defaults(handler=run_command)
 
     groups = commands.add_parser("groups", help="register the groups mail is attributed to")
     group_commands = groups.add_subparsers(dest="group_command", required=True)
