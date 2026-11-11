@@ -23,6 +23,7 @@ ENV_VARS = (
     "PRIORITY_BOOST_SIGNALS",
     "DIGEST_SENDER",
     "CONSOLE_BASE_URL",
+    "OUTBOX_DIR",
     "ALLOWED_DOMAINS",
     "ALLOWED_SENDERS",
     "BLOCKED_DOMAINS",
@@ -74,6 +75,7 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.priority_boost_domains == settings.priority_boost_signals == []
     assert settings.digest_sender == "digest-agent@example.com"
     assert settings.console_base_url == "http://localhost:5173"
+    assert settings.outbox_dir == Path("outbox")
     assert settings.allowed_domains == settings.blocked_domains == []
     assert settings.allowed_senders == settings.blocked_senders == []
     assert settings.blocked_keywords == []

@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     digest_sender: str = "digest-agent@example.com"
     # Admin console address used for the links in digests.
     console_base_url: str = "http://localhost:5173"
+    # Where `EMAIL_SENDER=file` writes digests, relative to the working directory.
+    outbox_dir: Path = Path("outbox")
 
     # Ad filter lists, comma-separated. Domains also match their subdomains; keywords
     # match the subject case-insensitively. The allow lists override ad rules only.

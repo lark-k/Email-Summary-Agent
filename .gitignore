@@ -25,6 +25,7 @@ venv/
 .coverage.*
 htmlcov/
 digest-preview/
+outbox/
 
 # Node
 node_modules/
