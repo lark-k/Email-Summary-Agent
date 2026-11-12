@@ -1,0 +1,264 @@
+"""The worker's scheduled jobs: sync, classify, and the daily and weekly digests.
+
+A digest job first runs a sync of its own, waiting while a scheduled sync holds the lock,
+then runs classification until no thread is pending, then finalizes the period's digests
+under the sync lock and sends them. Sync and classification share `DIGEST_WAIT_MINUTES`;
+past it nothing is sent and the job fails without retry, for an admin to run again.
+Deliveries that fail are retried with the job; a digest that ran out of attempts needs a
+new revision.
+"""
+
+import time
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.connectors import MailSource, create_mail_source
+from app.core.config import Settings
+from app.core.db import session_scope
+from app.delivery import EmailSender, create_email_sender
+from app.digest.issue import DELIVERY_FAILED, issue_digests, send_digest
+from app.digest.periods import previous_business_day, previous_week_start
+from app.llm import LLMClient, create_llm_client
+from app.models.enums import DigestPeriod, DigestStatus, JobStatus
+from app.pipeline.classify import threads_to_classify
+from app.pipeline.run import PipelineConfig, PipelineReport, classify_pending, prepare_messages
+from app.worker.jobs import Job, JobContext, JobError, JobResult, job_lock, run_job
+from app.worker.scheduler import ScheduledJob
+
+SYNC = "sync"
+CLASSIFY = "classify"
+DAILY_DIGEST = "daily_digest"
+WEEKLY_DIGEST = "weekly_digest"
+DIGEST_RETRIES = 3
+POLL_SECONDS = 30.0
+
+TOKEN_BUDGET_EXHAUSTED = "token_budget_exhausted"
+CLASSIFICATION_FAILED = "classification_failed"
+SYNC_FAILED = "sync_failed"
+DIGEST_WAIT_TIMEOUT = "digest_wait_timeout"
+DELIVERY_INCOMPLETE = "delivery_incomplete"
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+@dataclass(slots=True)
+class WorkerServices:
+    settings: Settings
+    engine: Engine
+    factory: sessionmaker[Session]
+    source: MailSource
+    client: LLMClient
+    sender: EmailSender
+    config: PipelineConfig
+    clock: Callable[[], datetime] = field(default=_utcnow)
+    sleep: Callable[[float], None] = field(default=time.sleep)
+    poll_seconds: float = POLL_SECONDS
+
+    @classmethod
+    def from_settings(
+        cls, settings: Settings, engine: Engine, factory: sessionmaker[Session]
+    ) -> "WorkerServices":
+        """Raises ValueError for a configuration the worker cannot run with."""
+        source = create_mail_source(settings)
+        config = PipelineConfig.from_settings(settings)
+        sender = create_email_sender(settings)
+        try:
+            client = create_llm_client(settings, factory)
+        except ValueError:
+            sender.close()
+            raise
+        return cls(settings, engine, factory, source, client, sender, config)
+
+    def close(self) -> None:
+        self.client.close()
+        self.sender.close()
+
+
+def _steps(report: PipelineReport) -> dict[str, Any]:
+    return {
+        "steps": {
+            s.name: {"processed": s.processed, "duration_ms": s.duration_ms, **s.counts}
+            for s in report.steps
+        }
+    }
+
+
+def sync_job(services: WorkerServices) -> Job:
+    """Fetch new mail, then thread, filter and clean; processed counts new messages."""
+
+    def run(context: JobContext) -> JobResult:
+        report = prepare_messages(services.factory, services.source.fetch(), config=services.config)
+        return JobResult(processed=report.ingest.stored, details=_steps(report))
+
+    return run
+
+
+def classify_job(services: WorkerServices) -> Job:
+    """Classify pending threads and set priorities; processed counts classified threads.
+
+    Fails when the token budget ran out or threads failed, so a lasting problem alerts.
+    """
+
+    def run(context: JobContext) -> JobResult:
+        report = classify_pending(services.factory, config=services.config, client=services.client)
+        c = report.classification
+        result = JobResult(processed=c.classified, details=_steps(report))
+        if c.budget_exhausted:
+            raise JobError(TOKEN_BUDGET_EXHAUSTED, result=result)
+        failed = c.failed + len(report.failed_threads)
+        if failed:
+            raise JobError(CLASSIFICATION_FAILED, f"{failed} threads failed", result=result)
+        return result
+
+    return run
+
+
+def digest_job(services: WorkerServices, period: DigestPeriod) -> Job:
+    def run(context: JobContext) -> JobResult:
+        s = services
+        tz = s.settings.tz
+        day: date = (
+            previous_business_day(context.scheduled_at, tz)
+            if period == DigestPeriod.DAILY
+            else previous_week_start(context.scheduled_at, tz)
+        )
+        deadline = s.clock() + timedelta(minutes=s.settings.digest_wait_minutes)
+        details: dict[str, Any] = {"day": day.isoformat()}
+        _sync_before_digest(s, deadline, details)
+        while True:
+            _wait_for_classification(s, deadline, details)
+            # Late additions rely on no sync running while a digest is finalized.
+            with job_lock(s.engine, SYNC) as held:
+                ids = _issue_if_classified(s, period, day) if held else None
+            if ids is not None:
+                break
+            _check_deadline(s, deadline, details, "sync did not finish in time")
+            if not held:
+                s.sleep(s.poll_seconds)
+
+        statuses = Counter(
+            send_digest(
+                s.factory, i, s.sender, sender_address=s.settings.digest_sender, clock=s.clock
+            )
+            for i in ids
+        )
+        details.update(
+            digests=len(ids),
+            sent=statuses[DigestStatus.SENT],
+            unsent=statuses[DigestStatus.FINALIZED],
+            failed=statuses[DigestStatus.FAILED],
+        )
+        result = JobResult(processed=len(ids), details=details)
+        if statuses[DigestStatus.FAILED]:
+            raise JobError(
+                DELIVERY_FAILED,
+                f"{statuses[DigestStatus.FAILED]} digests failed",
+                retryable=False,
+                result=result,
+            )
+        if statuses[DigestStatus.FINALIZED]:
+            raise JobError(
+                DELIVERY_INCOMPLETE,
+                f"{statuses[DigestStatus.FINALIZED]} digests not fully delivered",
+                result=result,
+            )
+        return result
+
+    return run
+
+
+def _check_deadline(
+    s: WorkerServices, deadline: datetime, details: dict[str, Any], detail: str
+) -> None:
+    if s.clock() >= deadline:
+        raise JobError(
+            DIGEST_WAIT_TIMEOUT, detail, retryable=False, result=JobResult(details=details)
+        )
+
+
+def _issue_if_classified(s: WorkerServices, period: DigestPeriod, day: date) -> list[int] | None:
+    """Finalize the period's digests unless mail synced since is still unclassified."""
+    with session_scope(s.factory) as session:
+        if threads_to_classify(session):
+            return None
+        digests = issue_digests(
+            session,
+            period,
+            day,
+            tz=s.settings.tz,
+            console_url=s.settings.console_base_url,
+            now=s.clock(),
+        )
+        return [d.id for d in digests]
+
+
+def _sync_before_digest(s: WorkerServices, deadline: datetime, details: dict[str, Any]) -> None:
+    job = sync_job(s)
+    while (run := run_job(s.engine, s.factory, SYNC, job)) is None:
+        _check_deadline(s, deadline, details, "sync did not finish in time")
+        s.sleep(s.poll_seconds)
+    details["sync_run_id"] = run.id
+    if run.status == JobStatus.FAILED:
+        raise JobError(SYNC_FAILED, run.error_code, result=JobResult(details=details))
+
+
+def _wait_for_classification(
+    s: WorkerServices, deadline: datetime, details: dict[str, Any]
+) -> None:
+    job = classify_job(s)
+    details["classify_runs"] = 0
+    while True:
+        with session_scope(s.factory) as session:
+            pending = len(threads_to_classify(session))
+        if not pending:
+            details.pop("pending_threads", None)
+            return
+        details["pending_threads"] = pending
+        _check_deadline(s, deadline, details, f"{pending} threads still unclassified")
+        run = run_job(s.engine, s.factory, CLASSIFY, job)
+        if run is not None:
+            details["classify_runs"] += 1
+        if run is None or run.status == JobStatus.FAILED or run.processed_count == 0:
+            s.sleep(s.poll_seconds)
+
+
+def default_jobs(services: WorkerServices) -> list[ScheduledJob]:
+    settings = services.settings
+    tz = settings.tz
+    at = settings.digest_send_time
+    return [
+        ScheduledJob(
+            SYNC,
+            IntervalTrigger(minutes=settings.sync_interval_minutes, timezone=tz),
+            sync_job(services),
+            start_now=True,
+        ),
+        ScheduledJob(
+            CLASSIFY,
+            IntervalTrigger(minutes=settings.classify_interval_minutes, timezone=tz),
+            classify_job(services),
+            start_now=True,
+        ),
+        ScheduledJob(
+            DAILY_DIGEST,
+            CronTrigger(hour=at.hour, minute=at.minute, timezone=tz),
+            digest_job(services, DigestPeriod.DAILY),
+            retries=DIGEST_RETRIES,
+        ),
+        ScheduledJob(
+            WEEKLY_DIGEST,
+            CronTrigger(day_of_week="mon", hour=at.hour, minute=at.minute, timezone=tz),
+            digest_job(services, DigestPeriod.WEEKLY),
+            retries=DIGEST_RETRIES,
+        ),
+    ]

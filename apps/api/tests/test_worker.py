@@ -1,15 +1,21 @@
+from datetime import UTC, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
 from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
+from app.delivery import SendError
 from app.models import JobRun
 from app.models.enums import JobStatus
 from app.worker import (
+    JobAlerts,
+    JobContext,
     JobError,
     JobResult,
     ScheduledJob,
@@ -18,11 +24,15 @@ from app.worker import (
     lock_key,
     run_job,
 )
+from app.worker.alerts import consecutive_failures
 from app.worker.jobs import INTERRUPTED, UNEXPECTED_ERROR
 from app.worker.main import EXIT_ERROR, EXIT_OK, main
-from app.worker.scheduler import MISFIRE_GRACE_SECONDS
+from app.worker.scheduler import MISFIRE_GRACE_SECONDS, JobRunner
+from tests.test_digest_issue import Memory
 
 TZ = ZoneInfo("Asia/Shanghai")
+NOW = datetime(2026, 11, 12, 0, 0, tzinfo=UTC)
+CONSOLE = "https://console.example.com"
 
 
 @pytest.fixture
@@ -42,8 +52,16 @@ def runs(session: Session, job_name: str = "sync") -> list[JobRun]:
     )
 
 
-def succeed() -> JobResult:
+def succeed(context: JobContext) -> JobResult:
     return JobResult(processed=3, details={"stored": 2, "duplicates": 1})
+
+
+def fail(context: JobContext) -> JobResult:
+    raise JobError("boom", "it broke")
+
+
+def fail_for_good(context: JobContext) -> JobResult:
+    raise JobError("delivery_failed", retryable=False)
 
 
 class TestLockKey:
@@ -102,47 +120,89 @@ class TestRunJob:
         assert run.details["stored"] == 2
         assert run.details["duplicates"] == 1
         assert run.details["duration_ms"] >= 0
+        assert "retryable" not in run.details
         assert run.finished_at is not None and run.finished_at >= run.started_at
         assert run.error_code is None and run.error_detail is None
         assert [r.id for r in runs(db_session)] == [run.id]
 
-    def test_records_the_attempt(self, db_engine: Engine, factory: sessionmaker[Session]) -> None:
-        run = run_job(db_engine, factory, "sync", succeed, attempt=2)
-
-        assert run is not None and run.attempt == 2
-
-    def test_job_error_keeps_code_and_detail(
+    def test_passes_the_context_and_records_the_attempt(
         self, db_engine: Engine, factory: sessionmaker[Session]
     ) -> None:
-        def fail() -> JobResult:
-            raise JobError("classification_timeout", "waited 30 minutes")
+        seen: list[JobContext] = []
 
-        run = run_job(db_engine, factory, "daily_digest", fail)
+        def job(context: JobContext) -> JobResult:
+            seen.append(context)
+            return JobResult()
+
+        context = JobContext(attempt=2, scheduled_at=NOW)
+        run = run_job(db_engine, factory, "sync", job, context=context)
+
+        assert run is not None and run.attempt == 2
+        assert seen == [context]
+
+    def test_first_attempt_by_default(
+        self, db_engine: Engine, factory: sessionmaker[Session]
+    ) -> None:
+        seen: list[JobContext] = []
+
+        def job(context: JobContext) -> JobResult:
+            seen.append(context)
+            return JobResult()
+
+        run = run_job(db_engine, factory, "sync", job)
+
+        assert run is not None and run.attempt == 1
+        assert seen[0].attempt == 1
+        assert abs(seen[0].scheduled_at - datetime.now(UTC)) < timedelta(minutes=1)
+
+    def test_job_error_keeps_code_detail_and_partial_counts(
+        self, db_engine: Engine, factory: sessionmaker[Session]
+    ) -> None:
+        def job(context: JobContext) -> JobResult:
+            partial = JobResult(processed=2, details={"sent": 2, "unsent": 1})
+            raise JobError("delivery_incomplete", "1 digest not delivered", result=partial)
+
+        run = run_job(db_engine, factory, "daily_digest", job)
 
         assert run is not None
         assert run.status is JobStatus.FAILED
-        assert (run.error_code, run.error_detail) == ("classification_timeout", "waited 30 minutes")
-        assert run.processed_count == 0
+        assert (run.error_code, run.error_detail) == (
+            "delivery_incomplete",
+            "1 digest not delivered",
+        )
+        assert run.processed_count == 2
+        assert run.details["sent"] == 2
+        assert run.details["retryable"] is True
         assert run.finished_at is not None
+
+    def test_records_a_failure_a_retry_cannot_fix(
+        self, db_engine: Engine, factory: sessionmaker[Session]
+    ) -> None:
+        run = run_job(db_engine, factory, "daily_digest", fail_for_good)
+
+        assert run is not None
+        assert run.processed_count == 0
+        assert run.details["retryable"] is False
 
     def test_unexpected_error_keeps_only_the_exception_type(
         self, db_engine: Engine, factory: sessionmaker[Session]
     ) -> None:
-        def fail() -> JobResult:
+        def job(context: JobContext) -> JobResult:
             raise RuntimeError("Dear support, my license key is ABC-123")
 
-        run = run_job(db_engine, factory, "sync", fail)
+        run = run_job(db_engine, factory, "sync", job)
 
         assert run is not None
         assert run.status is JobStatus.FAILED
         assert (run.error_code, run.error_detail) == (UNEXPECTED_ERROR, "RuntimeError")
+        assert run.details["retryable"] is True
 
     def test_lock_is_held_while_the_job_runs(
         self, db_engine: Engine, factory: sessionmaker[Session]
     ) -> None:
         seen: list[bool] = []
 
-        def probe() -> JobResult:
+        def probe(context: JobContext) -> JobResult:
             with job_lock(db_engine, "sync") as acquired:
                 seen.append(acquired)
             return JobResult()
@@ -158,7 +218,7 @@ class TestRunJob:
     ) -> None:
         called: list[bool] = []
 
-        def job() -> JobResult:
+        def job(context: JobContext) -> JobResult:
             called.append(True)
             return JobResult()
 
@@ -203,6 +263,7 @@ class TestScheduler:
             assert job.max_instances == 1
             assert job.coalesce is True
             assert job.misfire_grace_time == MISFIRE_GRACE_SECONDS
+            assert job.next_run_time > datetime.now(TZ) + timedelta(minutes=4)
             assert scheduler.timezone == TZ
 
             job.func(*job.args, **job.kwargs)
@@ -211,6 +272,22 @@ class TestScheduler:
 
         (run,) = runs(db_session)
         assert run.status is JobStatus.SUCCEEDED
+
+    def test_start_now_runs_first_at_start(
+        self, db_engine: Engine, factory: sessionmaker[Session]
+    ) -> None:
+        scheduled = ScheduledJob(
+            "sync", IntervalTrigger(minutes=5, timezone=TZ), succeed, start_now=True
+        )
+        scheduler = create_scheduler(
+            db_engine, factory, [scheduled], tz=TZ, scheduler_cls=BackgroundScheduler
+        )
+        scheduler.start(paused=True)
+        try:
+            (job,) = scheduler.get_jobs()
+            assert job.next_run_time <= datetime.now(TZ)
+        finally:
+            scheduler.shutdown(wait=False)
 
     def test_rejects_duplicate_job_names(
         self, db_engine: Engine, factory: sessionmaker[Session]
@@ -223,6 +300,174 @@ class TestScheduler:
                 [ScheduledJob("sync", trigger, succeed), ScheduledJob("sync", trigger, succeed)],
                 tz=TZ,
             )
+
+
+class TestRetries:
+    @pytest.fixture
+    def scheduler(self) -> BackgroundScheduler:
+        return BackgroundScheduler(timezone=TZ)
+
+    @pytest.fixture
+    def runner(
+        self,
+        scheduler: BackgroundScheduler,
+        db_engine: Engine,
+        factory: sessionmaker[Session],
+    ) -> JobRunner:
+        return JobRunner(scheduler, db_engine, factory, clock=lambda: NOW)
+
+    def scheduled(self, job: Any, retries: int = 3) -> ScheduledJob:
+        return ScheduledJob("daily_digest", IntervalTrigger(days=1), job, retries=retries)
+
+    def test_retries_after_2_4_then_8_minutes_keeping_the_schedule_time(
+        self, runner: JobRunner, scheduler: BackgroundScheduler
+    ) -> None:
+        scheduled = self.scheduled(fail)
+        first = NOW - timedelta(hours=1)
+
+        for attempt, minutes in ((1, 2), (2, 4), (3, 8)):
+            runner(scheduled, JobContext(attempt, first))
+
+            retry = scheduler.get_jobs()[-1]
+            assert retry.id == "daily_digest-retry"
+            assert isinstance(retry.trigger, DateTrigger)
+            assert retry.trigger.run_date == NOW + timedelta(minutes=minutes)
+            assert retry.args == (scheduled, JobContext(attempt + 1, first))
+
+    def test_stops_after_the_last_retry(
+        self, runner: JobRunner, scheduler: BackgroundScheduler, db_session: Session
+    ) -> None:
+        runner(self.scheduled(fail), JobContext(4, NOW))
+
+        assert scheduler.get_jobs() == []
+        assert runs(db_session, "daily_digest")[0].attempt == 4
+
+    def test_first_run_starts_at_attempt_one(
+        self, runner: JobRunner, scheduler: BackgroundScheduler
+    ) -> None:
+        scheduled = self.scheduled(fail)
+
+        runner(scheduled)
+
+        assert scheduler.get_jobs()[0].args == (scheduled, JobContext(2, NOW))
+
+    @pytest.mark.parametrize(("job", "retries"), [(succeed, 3), (fail_for_good, 3), (fail, 0)])
+    def test_no_retry(
+        self, runner: JobRunner, scheduler: BackgroundScheduler, job: Any, retries: int
+    ) -> None:
+        runner(self.scheduled(job, retries))
+
+        assert scheduler.get_jobs() == []
+
+    def test_no_retry_when_skipped(
+        self, runner: JobRunner, scheduler: BackgroundScheduler, db_engine: Engine
+    ) -> None:
+        with job_lock(db_engine, "daily_digest"):
+            runner(self.scheduled(fail))
+
+        assert scheduler.get_jobs() == []
+
+
+class TestAlerts:
+    @pytest.fixture
+    def sender(self) -> Memory:
+        return Memory()
+
+    def alerts(
+        self,
+        factory: sessionmaker[Session],
+        sender: Memory,
+        recipients: tuple[str, ...] = ("ops@example.com", "lead@example.com"),
+    ) -> JobAlerts:
+        return JobAlerts(
+            factory,
+            sender,
+            sender_address="digest-agent@example.com",
+            recipients=list(recipients),
+            after_failures=3,
+            console_url=CONSOLE,
+            tz=TZ,
+        )
+
+    def run(self, db_engine: Engine, factory: sessionmaker[Session], job: Any) -> JobRun:
+        run = run_job(db_engine, factory, "sync", job)
+        assert run is not None
+        return run
+
+    def test_alerts_once_when_failures_reach_the_threshold(
+        self, db_engine: Engine, factory: sessionmaker[Session], sender: Memory
+    ) -> None:
+        alerts = self.alerts(factory, sender)
+
+        due = [alerts.notify(self.run(db_engine, factory, fail)) for _ in range(5)]
+
+        assert due == [False, False, True, False, False]
+        assert [m.recipient for m in sender.sent] == ["ops@example.com", "lead@example.com"]
+
+    def test_a_success_resets_the_count(
+        self, db_engine: Engine, factory: sessionmaker[Session], sender: Memory
+    ) -> None:
+        alerts = self.alerts(factory, sender)
+        for job in (fail, fail, succeed, fail, fail):
+            assert not alerts.notify(self.run(db_engine, factory, job))
+
+        assert alerts.notify(self.run(db_engine, factory, fail))
+
+    def test_a_failure_a_retry_cannot_fix_alerts_at_once(
+        self, db_engine: Engine, factory: sessionmaker[Session], sender: Memory
+    ) -> None:
+        assert self.alerts(factory, sender).notify(self.run(db_engine, factory, fail_for_good))
+        assert len(sender.sent) == 2
+
+    def test_successful_run_never_alerts(
+        self, db_engine: Engine, factory: sessionmaker[Session], sender: Memory
+    ) -> None:
+        assert not self.alerts(factory, sender).notify(self.run(db_engine, factory, succeed))
+
+    def test_message_names_the_job_and_error(
+        self, db_engine: Engine, factory: sessionmaker[Session], sender: Memory
+    ) -> None:
+        run = self.run(db_engine, factory, fail_for_good)
+        self.alerts(factory, sender, ("ops@example.com",)).notify(run)
+
+        (email,) = sender.sent
+        assert email.reference == f"job-alert-{run.id}"
+        assert email.sender == "digest-agent@example.com"
+        assert email.subject == "Job sync failed: delivery_failed"
+        assert "Job: sync\n" in email.text
+        assert f"Run: {run.id} (attempt 1)\n" in email.text
+        assert "Consecutive failures: 1\n" in email.text
+        assert "Error: delivery_failed\n" in email.text
+        assert "+08:00" in email.text
+        assert f"Job log: {CONSOLE}/jobs" in email.text
+        assert "Job: sync" in email.html
+
+    def test_without_recipients_only_logs(
+        self, db_engine: Engine, factory: sessionmaker[Session], sender: Memory
+    ) -> None:
+        alerts = self.alerts(factory, sender, ())
+
+        assert alerts.notify(self.run(db_engine, factory, fail_for_good))
+        assert sender.sent == []
+
+    def test_send_errors_are_swallowed(
+        self, db_engine: Engine, factory: sessionmaker[Session], sender: Memory
+    ) -> None:
+        sender.failures["ops@example.com"] = [SendError("outbox_write_failed")]
+
+        assert self.alerts(factory, sender).notify(self.run(db_engine, factory, fail_for_good))
+        assert [m.recipient for m in sender.sent] == ["lead@example.com"]
+
+    def test_a_run_in_progress_does_not_break_the_streak(
+        self, db_engine: Engine, factory: sessionmaker[Session], db_session: Session
+    ) -> None:
+        self.run(db_engine, factory, fail)
+        self.run(db_engine, factory, fail)
+        db_session.add(JobRun(job_name="sync"))
+        db_session.flush()
+
+        with factory() as session:
+            assert consecutive_failures(session, "sync", limit=10) == 2
 
 
 class TestMain:
@@ -238,5 +483,10 @@ class TestMain:
         settings = Settings(
             _env_file=None, database_url="postgresql+psycopg://u:p@127.0.0.1:1/missing"
         )
+
+        assert main(settings=settings) == EXIT_ERROR
+
+    def test_exits_with_error_for_an_unusable_configuration(self, database_url: str) -> None:
+        settings = Settings(_env_file=None, database_url=database_url, mail_source="gmail")
 
         assert main(settings=settings) == EXIT_ERROR

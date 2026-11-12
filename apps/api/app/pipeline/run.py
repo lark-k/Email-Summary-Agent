@@ -5,6 +5,9 @@ unfiltered. They pick up every message without a thread, including mail stored b
 earlier `import`. Classification commits per thread: a thread that fails is rolled back
 and logged, the others keep their results, and the next run tries it again together with
 threads a service error or the token budget left behind.
+
+The worker runs the two halves as separate jobs: `prepare_messages` on every sync and
+`classify_pending` for the model and priority steps.
 """
 
 from collections.abc import Iterable
@@ -92,10 +95,38 @@ def run_pipeline(
     config: PipelineConfig,
     client: LLMClient,
 ) -> PipelineReport:
+    report = prepare_messages(factory, items, config=config)
+    classify_pending(factory, config=config, client=client, report=report)
+    logger.info(
+        "pipeline_finished",
+        complete=report.complete,
+        duration_ms=sum(s.duration_ms for s in report.steps),
+    )
+    return report
+
+
+def prepare_messages(
+    factory: sessionmaker[Session],
+    items: Iterable[NormalizedMessage | FetchFailure] = (),
+    *,
+    config: PipelineConfig,
+) -> PipelineReport:
+    """Ingest `items`, then thread, filter and clean every message without a thread."""
     report = PipelineReport()
     with session_scope(factory) as session:
         _prepare(session, items, config, report)
+    return report
 
+
+def classify_pending(
+    factory: sessionmaker[Session],
+    *,
+    config: PipelineConfig,
+    client: LLMClient,
+    report: PipelineReport | None = None,
+) -> PipelineReport:
+    """Classify every thread with new customer mail, then set priorities."""
+    report = report if report is not None else PipelineReport()
     started = perf_counter()
     with session_scope(factory) as session:
         pending = threads_to_classify(session)
@@ -137,11 +168,6 @@ def run_pipeline(
         changed=p.changed,
         overridden=p.overridden,
         boosted=p.boosted,
-    )
-    logger.info(
-        "pipeline_finished",
-        complete=report.complete,
-        duration_ms=sum(s.duration_ms for s in report.steps),
     )
     return report
 

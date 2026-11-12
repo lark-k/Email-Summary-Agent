@@ -7,6 +7,7 @@ from app.connectors.base import (
     normalize_message_id,
     parse_message_ids,
 )
+from app.connectors.factory import create_mail_source
 from app.connectors.file_source import FileSource
 from app.connectors.mime import MessageParseError, parse_message
 
@@ -18,6 +19,7 @@ __all__ = [
     "MailSource",
     "MessageParseError",
     "NormalizedMessage",
+    "create_mail_source",
     "normalize_message_id",
     "parse_message",
     "parse_message_ids",

@@ -1,6 +1,7 @@
 """Application settings loaded from environment variables and `.env`."""
 
 from collections.abc import Iterable
+from datetime import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -58,6 +59,21 @@ class Settings(BaseSettings):
     # Where `EMAIL_SENDER=file` writes digests, relative to the working directory.
     outbox_dir: Path = Path("outbox")
 
+    # Worker schedule; times are in `timezone`. With `MAIL_SOURCE=file` each sync imports
+    # this directory again, which changes nothing for mail already stored; unset, a sync
+    # only processes mail that `import` stored.
+    mail_import_dir: Path | None = None
+    sync_interval_minutes: int = Field(default=5, ge=1, le=60)
+    classify_interval_minutes: int = Field(default=1, ge=1, le=60)
+    # Daily digests go out every day at this time, weekly digests on Mondays.
+    digest_send_time: time = time(8, 0)
+    # Longest wait for sync and classification before a digest; then it fails unsent.
+    digest_wait_minutes: int = Field(default=30, ge=1, le=240)
+    # Admins get an email after this many consecutive failed runs of a job, and at once
+    # for a failure a retry cannot fix. Comma-separated addresses.
+    job_alert_after_failures: int = Field(default=3, ge=1, le=100)
+    alert_recipients: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
     # Ad filter lists, comma-separated. Domains also match their subdomains; keywords
     # match the subject case-insensitively. The allow lists override ad rules only.
     allowed_domains: Annotated[list[str], NoDecode] = Field(default_factory=list)
@@ -104,6 +120,7 @@ class Settings(BaseSettings):
         "blocked_senders",
         "blocked_keywords",
         "priority_boost_domains",
+        "alert_recipients",
         mode="before",
     )
     @classmethod
@@ -159,7 +176,26 @@ class Settings(BaseSettings):
     def _normalize_keywords(cls, value: list[str]) -> list[str]:
         return _unique(raw.strip() for raw in value)
 
-    @field_validator("cleaning_rules_file", "llm_prompt_file", "llm_api_key", mode="before")
+    @field_validator("digest_send_time")
+    @classmethod
+    def _check_send_time(cls, value: time) -> time:
+        if value.tzinfo is not None:
+            raise ValueError("give the send time without an offset; TIMEZONE applies")
+        return value.replace(second=0, microsecond=0)
+
+    @field_validator("alert_recipients")
+    @classmethod
+    def _check_alert_recipients(cls, value: list[str]) -> list[str]:
+        addresses = _unique(raw.strip().lower() for raw in value)
+        for address in addresses:
+            local, _, domain = address.partition("@")
+            if not local or not domain:
+                raise ValueError(f"not an email address: {address}")
+        return addresses
+
+    @field_validator(
+        "cleaning_rules_file", "llm_prompt_file", "llm_api_key", "mail_import_dir", mode="before"
+    )
     @classmethod
     def _empty_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():

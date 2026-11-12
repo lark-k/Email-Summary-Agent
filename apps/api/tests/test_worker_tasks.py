@@ -1,0 +1,504 @@
+from collections.abc import Iterator
+from contextlib import AbstractContextManager
+from datetime import UTC, datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pytest
+from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.connectors import FileSource, MailSource, NormalizedMessage, create_mail_source
+from app.core.config import Settings
+from app.delivery import SendError
+from app.digest.issue import DELIVERY_FAILED
+from app.llm import FakeLLM, LLMClient, LLMError, TokenLimitExceeded
+from app.models import Classification, Digest, JobRun, MailGroup, Message
+from app.models.enums import DigestPeriod, DigestStatus, JobStatus, MessageSource
+from app.pipeline.run import PipelineConfig
+from app.worker import JobContext, job_lock, run_job
+from app.worker.tasks import (
+    CLASSIFICATION_FAILED,
+    CLASSIFY,
+    DAILY_DIGEST,
+    DELIVERY_INCOMPLETE,
+    DIGEST_RETRIES,
+    DIGEST_WAIT_TIMEOUT,
+    POLL_SECONDS,
+    SYNC,
+    SYNC_FAILED,
+    TOKEN_BUDGET_EXHAUSTED,
+    WEEKLY_DIGEST,
+    WorkerServices,
+    classify_job,
+    default_jobs,
+    digest_job,
+    sync_job,
+)
+from tests.test_classify import Recorder
+from tests.test_digest_issue import Memory, rule
+from tests.test_threads import at, msg
+
+TZ = ZoneInfo("Asia/Shanghai")
+CONSOLE = "https://console.example.com"
+SENDER = "digest-agent@example.com"
+SALES = "sales@example.com"
+ALICE, BOB = "alice@example.com", "bob@example.com"
+# Digests sent at 08:00 on Tuesday 2026-11-03 cover Monday 2026-11-02, the first day of
+# the week the weekly digest sent on Monday 2026-11-09 covers.
+DAILY_AT = at(3, 8)
+WEEKLY_AT = at(9, 8)
+SETTINGS = Settings(
+    _env_file=None,
+    company_domains=["example.com"],
+    digest_sender=SENDER,
+    console_base_url=CONSOLE,
+    digest_wait_minutes=30,
+)
+
+
+class ListSource(MailSource):
+    kind = MessageSource.FILE
+
+    def __init__(self, *items: NormalizedMessage) -> None:
+        self.items = list(items)
+
+    def fetch(self) -> Iterator[NormalizedMessage]:
+        yield from self.items
+
+
+class BrokenSource(MailSource):
+    kind = MessageSource.FILE
+
+    def fetch(self) -> Iterator[NormalizedMessage]:
+        raise RuntimeError("mailbox unreachable")
+
+
+class Clock:
+    """Starts at the real time, so delivery retry delays match the database clock."""
+
+    def __init__(self) -> None:
+        self.now = datetime.now(UTC)
+        self.sleeps: list[float] = []
+        self.on_sleep: list[Any] = []
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += timedelta(seconds=seconds)
+        if self.on_sleep:
+            self.on_sleep.pop(0)()
+
+
+@pytest.fixture
+def factory(db_session: Session) -> sessionmaker[Session]:
+    return sessionmaker(
+        bind=db_session.connection(),
+        join_transaction_mode="create_savepoint",
+        expire_on_commit=False,
+    )
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def sender() -> Memory:
+    return Memory()
+
+
+@pytest.fixture
+def make(db_engine: Engine, factory: sessionmaker[Session], clock: Clock, sender: Memory) -> Any:
+    def make(
+        *items: NormalizedMessage,
+        source: MailSource | None = None,
+        client: LLMClient | None = None,
+        settings: Settings = SETTINGS,
+    ) -> WorkerServices:
+        return WorkerServices(
+            settings=settings,
+            engine=db_engine,
+            factory=factory,
+            source=source or ListSource(*items),
+            client=client or FakeLLM(),
+            sender=sender,
+            config=PipelineConfig.from_settings(settings),
+            clock=clock,
+            sleep=clock.sleep,
+        )
+
+    return make
+
+
+@pytest.fixture
+def sales(db_session: Session) -> int:
+    group = MailGroup(address=SALES, name="Sales")
+    db_session.add(group)
+    db_session.flush()
+    return group.id
+
+
+def quote(message_id: str = "<q@customer.example>", when: datetime | None = None) -> Any:
+    return msg(message_id, when or at(2, 10), body_text="Please send a quote for 25 seats.")
+
+
+def runs(session: Session, job_name: str) -> list[JobRun]:
+    session.expire_all()
+    return list(
+        session.scalars(select(JobRun).where(JobRun.job_name == job_name).order_by(JobRun.id))
+    )
+
+
+def digests(session: Session) -> list[Digest]:
+    session.expire_all()
+    return list(session.scalars(select(Digest).order_by(Digest.id)))
+
+
+def run_digest(
+    services: WorkerServices,
+    period: DigestPeriod = DigestPeriod.DAILY,
+    *,
+    attempt: int = 1,
+    scheduled_at: datetime = DAILY_AT,
+) -> JobRun:
+    name = DAILY_DIGEST if period == DigestPeriod.DAILY else WEEKLY_DIGEST
+    run = run_job(
+        services.engine,
+        services.factory,
+        name,
+        digest_job(services, period),
+        context=JobContext(attempt, scheduled_at),
+    )
+    assert run is not None
+    return run
+
+
+def hold(engine: Engine, job_name: str) -> AbstractContextManager[bool]:
+    lock = job_lock(engine, job_name)
+    assert lock.__enter__()
+    return lock
+
+
+def release(lock: AbstractContextManager[bool]) -> Any:
+    return lambda: lock.__exit__(None, None, None)
+
+
+class TestSyncJob:
+    def test_stores_and_prepares_new_mail(self, make: Any, db_session: Session) -> None:
+        run = run_job(*_job(make(quote()), sync_job))
+
+        assert run is not None and run.status is JobStatus.SUCCEEDED
+        assert run.processed_count == 1
+        assert set(run.details["steps"]) == {"ingest", "threads", "filters", "clean"}
+        assert run.details["steps"]["ingest"]["stored"] == 1
+        message = db_session.scalars(select(Message)).one()
+        assert message.thread_id is not None
+        assert message.cleaned_body is not None
+
+    def test_mail_already_stored_counts_nothing(self, make: Any) -> None:
+        services = make(quote())
+        run_job(*_job(services, sync_job))
+
+        run = run_job(*_job(services, sync_job))
+
+        assert run is not None and run.processed_count == 0
+        assert run.details["steps"]["ingest"]["duplicates"] == 1
+
+
+class TestClassifyJob:
+    def test_classifies_pending_threads(self, make: Any, db_session: Session) -> None:
+        services = make(quote())
+        run_job(*_job(services, sync_job))
+
+        run = run_job(*_job(services, classify_job))
+
+        assert run is not None and run.status is JobStatus.SUCCEEDED
+        assert run.processed_count == 1
+        assert set(run.details["steps"]) == {"classify", "priority"}
+        assert db_session.scalars(select(Classification)).one().priority is not None
+
+    def test_fails_when_the_token_budget_is_used_up(self, make: Any) -> None:
+        services = make(quote(), client=Recorder(TokenLimitExceeded("limit")))
+        run_job(*_job(services, sync_job))
+
+        run = run_job(*_job(services, classify_job))
+
+        assert run is not None and run.status is JobStatus.FAILED
+        assert run.error_code == TOKEN_BUDGET_EXHAUSTED
+        assert run.details["steps"]["classify"]["budget_exhausted"] == 1
+        assert run.details["retryable"] is True
+
+    def test_fails_when_threads_fail(self, make: Any) -> None:
+        services = make(quote(), client=Recorder(LLMError("down")))
+        run_job(*_job(services, sync_job))
+
+        run = run_job(*_job(services, classify_job))
+
+        assert run is not None
+        assert (run.error_code, run.error_detail) == (CLASSIFICATION_FAILED, "1 threads failed")
+
+
+def _job(services: WorkerServices, build: Any) -> tuple[Any, ...]:
+    name = SYNC if build is sync_job else CLASSIFY
+    return services.engine, services.factory, name, build(services)
+
+
+@pytest.mark.usefixtures("sales")
+class TestDigestJob:
+    def test_syncs_classifies_finalizes_and_sends(
+        self, make: Any, db_session: Session, sender: Memory, sales: int
+    ) -> None:
+        rule(db_session, mail_group_id=sales)
+
+        run = run_digest(make(quote()))
+
+        assert run.status is JobStatus.SUCCEEDED
+        assert run.processed_count == 1
+        assert run.details["day"] == "2026-11-02"
+        assert (run.details["digests"], run.details["sent"]) == (1, 1)
+        assert run.details["classify_runs"] == 1
+        (sync,) = runs(db_session, SYNC)
+        assert run.details["sync_run_id"] == sync.id
+        assert runs(db_session, CLASSIFY)[0].processed_count == 1
+        (digest,) = digests(db_session)
+        assert digest.status is DigestStatus.SENT
+        assert (digest.period, digest.period_start) == (DigestPeriod.DAILY, at(2, 0))
+        assert sorted(m.recipient for m in sender.sent) == [ALICE, BOB]
+
+    def test_weekly_covers_the_previous_week(self, make: Any, db_session: Session) -> None:
+        rule(db_session, period=DigestPeriod.WEEKLY)
+
+        run = run_digest(make(quote()), DigestPeriod.WEEKLY, scheduled_at=WEEKLY_AT)
+
+        assert run.status is JobStatus.SUCCEEDED
+        assert run.details["day"] == "2026-11-02"
+        (digest,) = digests(db_session)
+        assert digest.period is DigestPeriod.WEEKLY
+        assert (digest.period_start, digest.period_end) == (at(2, 0), at(9, 0))
+
+    def test_retry_covers_the_period_of_the_first_attempt(
+        self, make: Any, db_session: Session
+    ) -> None:
+        rule(db_session)
+
+        run = run_digest(make(quote()), attempt=3, scheduled_at=at(3, 23) + timedelta(minutes=59))
+
+        assert run.details["day"] == "2026-11-02"
+
+    def test_without_rules_there_is_nothing_to_send(self, make: Any, sender: Memory) -> None:
+        run = run_digest(make(quote()))
+
+        assert run.status is JobStatus.SUCCEEDED
+        assert (run.processed_count, run.details["digests"]) == (0, 0)
+        assert sender.sent == []
+
+    def test_waits_while_a_scheduled_sync_runs(
+        self, make: Any, db_session: Session, db_engine: Engine, clock: Clock
+    ) -> None:
+        rule(db_session)
+        clock.on_sleep.append(release(hold(db_engine, SYNC)))
+
+        run = run_digest(make(quote()))
+
+        assert run.status is JobStatus.SUCCEEDED
+        assert clock.sleeps == [POLL_SECONDS]
+        assert len(runs(db_session, SYNC)) == 1
+
+    def test_fails_unsent_when_the_sync_never_frees(
+        self, make: Any, db_session: Session, db_engine: Engine, clock: Clock, sender: Memory
+    ) -> None:
+        rule(db_session)
+        lock = hold(db_engine, SYNC)
+        try:
+            run = run_digest(make(quote()))
+        finally:
+            release(lock)()
+
+        assert run.status is JobStatus.FAILED
+        assert run.error_code == DIGEST_WAIT_TIMEOUT
+        assert run.details["retryable"] is False
+        assert len(clock.sleeps) == 30 * 60 / POLL_SECONDS
+        assert digests(db_session) == [] and sender.sent == []
+
+    def test_fails_when_its_sync_fails(self, make: Any, db_session: Session) -> None:
+        rule(db_session)
+
+        run = run_digest(make(source=BrokenSource()))
+
+        assert (run.error_code, run.error_detail) == (SYNC_FAILED, "unexpected_error")
+        assert run.details["retryable"] is True
+        assert runs(db_session, SYNC)[0].status is JobStatus.FAILED
+        assert digests(db_session) == []
+
+    def test_waits_until_classification_succeeds(
+        self, make: Any, db_session: Session, clock: Clock
+    ) -> None:
+        rule(db_session)
+
+        run = run_digest(make(quote(), client=Recorder(LLMError("down"))))
+
+        assert run.status is JobStatus.SUCCEEDED
+        assert run.details["classify_runs"] == 2
+        assert "pending_threads" not in run.details
+        assert clock.sleeps == [POLL_SECONDS]
+        first, second = runs(db_session, CLASSIFY)
+        assert (first.status, second.status) == (JobStatus.FAILED, JobStatus.SUCCEEDED)
+
+    def test_fails_unsent_when_classification_does_not_finish_in_time(
+        self, make: Any, db_session: Session, sender: Memory
+    ) -> None:
+        rule(db_session)
+        client = Recorder(*[LLMError("down")] * 100)
+
+        run = run_digest(make(quote(), client=client))
+
+        assert run.status is JobStatus.FAILED
+        assert (run.error_code, run.error_detail) == (
+            DIGEST_WAIT_TIMEOUT,
+            "1 threads still unclassified",
+        )
+        assert run.details["pending_threads"] == 1
+        assert run.details["retryable"] is False
+        assert digests(db_session) == [] and sender.sent == []
+
+    def test_finalizes_only_while_no_sync_runs(
+        self, make: Any, db_session: Session, db_engine: Engine, clock: Clock
+    ) -> None:
+        rule(db_session)
+        locks: list[AbstractContextManager[bool]] = []
+
+        def classify_while_a_sync_starts(request: Any) -> dict[str, Any]:
+            locks.append(hold(db_engine, SYNC))
+            clock.on_sleep.append(release(locks[0]))
+            return FakeLLM().classify(request).content  # type: ignore[return-value]
+
+        run = run_digest(make(quote(), client=Recorder(classify_while_a_sync_starts)))
+
+        assert run.status is JobStatus.SUCCEEDED
+        assert clock.sleeps == [POLL_SECONDS]
+        assert digests(db_session)[0].status is DigestStatus.SENT
+
+    def test_a_retry_resends_failed_deliveries(
+        self, make: Any, db_session: Session, sender: Memory, clock: Clock
+    ) -> None:
+        rule(db_session)
+        sender.failures[BOB] = [SendError("outbox_write_failed")]
+        services = make(quote())
+
+        first = run_digest(services)
+
+        assert first.status is JobStatus.FAILED
+        assert first.error_code == DELIVERY_INCOMPLETE
+        assert first.details["retryable"] is True
+        assert (first.details["sent"], first.details["unsent"]) == (0, 1)
+        assert [m.recipient for m in sender.sent] == [ALICE]
+
+        clock.now += timedelta(minutes=3)
+        second = run_digest(services, attempt=2)
+
+        assert second.status is JobStatus.SUCCEEDED
+        assert [m.recipient for m in sender.sent] == [ALICE, BOB]
+        (digest,) = digests(db_session)
+        assert digest.status is DigestStatus.SENT
+
+    def test_a_digest_out_of_attempts_is_not_retried(
+        self, make: Any, db_session: Session, sender: Memory
+    ) -> None:
+        rule(db_session)
+        sender.failures[BOB] = [SendError("rejected", retryable=False)]
+
+        run = run_digest(make(quote()))
+
+        assert run.error_code == DELIVERY_FAILED
+        assert run.details["retryable"] is False
+        assert run.details["failed"] == 1
+        assert digests(db_session)[0].status is DigestStatus.FAILED
+
+
+class TestDefaultJobs:
+    def test_schedule(self, make: Any) -> None:
+        jobs = {j.name: j for j in default_jobs(make())}
+
+        assert list(jobs) == [SYNC, CLASSIFY, DAILY_DIGEST, WEEKLY_DIGEST]
+        sync, classify = jobs[SYNC], jobs[CLASSIFY]
+        assert isinstance(sync.trigger, IntervalTrigger)
+        assert sync.trigger.interval == timedelta(minutes=5)
+        assert isinstance(classify.trigger, IntervalTrigger)
+        assert classify.trigger.interval == timedelta(minutes=1)
+        assert sync.start_now and classify.start_now
+        assert (sync.retries, classify.retries) == (0, 0)
+
+        wednesday = datetime(2026, 11, 11, 9, 0, tzinfo=TZ)
+        daily, weekly = jobs[DAILY_DIGEST], jobs[WEEKLY_DIGEST]
+        assert isinstance(daily.trigger, CronTrigger)
+        assert daily.trigger.get_next_fire_time(None, wednesday) == datetime(
+            2026, 11, 12, 8, 0, tzinfo=TZ
+        )
+        assert weekly.trigger.get_next_fire_time(None, wednesday) == datetime(
+            2026, 11, 16, 8, 0, tzinfo=TZ
+        )
+        assert (daily.retries, weekly.retries) == (DIGEST_RETRIES, DIGEST_RETRIES)
+        assert not daily.start_now
+
+    def test_follows_the_settings(self, make: Any) -> None:
+        settings = SETTINGS.model_copy(
+            update={
+                "sync_interval_minutes": 10,
+                "digest_send_time": time(7, 30),
+                "timezone": "UTC",
+            }
+        )
+        jobs = {j.name: j for j in default_jobs(make(settings=settings))}
+
+        assert jobs[SYNC].trigger.interval == timedelta(minutes=10)  # type: ignore[attr-defined]
+        after = datetime(2026, 11, 11, 9, 0, tzinfo=UTC)
+        assert jobs[DAILY_DIGEST].trigger.get_next_fire_time(None, after) == datetime(
+            2026, 11, 12, 7, 30, tzinfo=UTC
+        )
+
+
+class TestServices:
+    def test_from_settings_uses_the_local_implementations(
+        self, db_engine: Engine, factory: sessionmaker[Session], tmp_path: Path
+    ) -> None:
+        settings = SETTINGS.model_copy(update={"mail_import_dir": tmp_path})
+
+        services = WorkerServices.from_settings(settings, db_engine, factory)
+        try:
+            assert isinstance(services.source, FileSource)
+            assert services.source.paths == [tmp_path]
+            assert isinstance(services.client, FakeLLM)
+            assert services.sender.kind == "file"
+        finally:
+            services.close()
+
+    def test_rejects_an_unusable_configuration(
+        self, db_engine: Engine, factory: sessionmaker[Session]
+    ) -> None:
+        settings = SETTINGS.model_copy(update={"llm_provider": "openai"})
+
+        with pytest.raises(ValueError, match="LLM_API_KEY"):
+            WorkerServices.from_settings(settings, db_engine, factory)
+
+
+class TestMailSource:
+    def test_file_source_reads_the_import_dir(self, tmp_path: Path) -> None:
+        source = create_mail_source(Settings(_env_file=None, mail_import_dir=tmp_path))
+
+        assert isinstance(source, FileSource) and source.paths == [tmp_path]
+
+    def test_file_source_without_import_dir_is_empty(self) -> None:
+        source = create_mail_source(Settings(_env_file=None))
+
+        assert list(source.fetch()) == []
+
+    def test_gmail_is_not_available_yet(self) -> None:
+        with pytest.raises(ValueError, match="MAIL_SOURCE=gmail"):
+            create_mail_source(Settings(_env_file=None, mail_source="gmail"))

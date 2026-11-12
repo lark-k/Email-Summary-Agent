@@ -11,6 +11,7 @@ import hashlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any
 
@@ -37,16 +38,40 @@ class JobResult:
     details: dict[str, Any] = field(default_factory=dict)
 
 
-class JobError(Exception):
-    """A failure the job reports by code; `detail` must not quote mail content."""
+@dataclass(frozen=True, slots=True)
+class JobContext:
+    attempt: int
+    # When the first attempt started; retries keep it, so they cover the same period.
+    scheduled_at: datetime
 
-    def __init__(self, code: str, detail: str | None = None) -> None:
+
+class JobError(Exception):
+    """A failure the job reports by code; `detail` must not quote mail content.
+
+    `result` keeps the counts of a job that failed part way; a non-retryable failure is
+    not retried and alerts at once.
+    """
+
+    def __init__(
+        self,
+        code: str,
+        detail: str | None = None,
+        *,
+        retryable: bool = True,
+        result: JobResult | None = None,
+    ) -> None:
         super().__init__(code)
         self.code = code
         self.detail = detail
+        self.retryable = retryable
+        self.result = result
 
 
-Job = Callable[[], JobResult]
+Job = Callable[[JobContext], JobResult]
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
 
 
 def lock_key(job_name: str) -> int:
@@ -80,27 +105,32 @@ def run_job(
     job_name: str,
     job: Job,
     *,
-    attempt: int = 1,
+    context: JobContext | None = None,
 ) -> JobRun | None:
-    """Run `job` unless it is already running; the recorded run, or None when skipped."""
+    """Run `job` unless it is already running; the recorded run, or None when skipped.
+
+    A failed run has `details["retryable"]`.
+    """
+    context = context or JobContext(attempt=1, scheduled_at=_utcnow())
     with job_lock(engine, job_name) as acquired:
         if not acquired:
             logger.info("job_skipped", job=job_name, reason="locked")
             return None
         with session_scope(factory) as session:
             _close_interrupted(session, job_name)
-            run = JobRun(job_name=job_name, attempt=attempt)
+            run = JobRun(job_name=job_name, attempt=context.attempt)
             session.add(run)
             session.flush()
         with structlog.contextvars.bound_contextvars(job=job_name, job_run_id=run.id):
-            logger.info("job_started", attempt=attempt)
+            logger.info("job_started", attempt=context.attempt)
             started = perf_counter()
             result = JobResult()
             error: JobError | None = None
             try:
-                result = job()
+                result = job(context)
             except JobError as exc:
                 error = exc
+                result = exc.result or result
             except Exception as exc:
                 # The exception text could quote mail content, so only its type is kept.
                 error = JobError(UNEXPECTED_ERROR, type(exc).__name__)
@@ -141,13 +171,15 @@ def _finish(
     run = session.get_one(JobRun, run_id)
     run.finished_at = _finished_now()
     run.processed_count = result.processed
-    run.details = {**result.details, "duration_ms": duration_ms}
+    details = {**result.details, "duration_ms": duration_ms}
     if error is None:
         run.status = JobStatus.SUCCEEDED
     else:
         run.status = JobStatus.FAILED
         run.error_code = error.code
         run.error_detail = error.detail
+        details["retryable"] = error.retryable
+    run.details = details
     session.flush()
     session.refresh(run)
     return run

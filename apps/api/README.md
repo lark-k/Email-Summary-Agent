@@ -82,7 +82,22 @@ Scheduled jobs run only in the worker, a separate process (from `apps/api`):
 email-digest-worker                                     # or: python -m app.worker
 ```
 
-Each job takes a Postgres advisory lock named after it, so starting several workers never runs the same job twice at once; a run that finds the lock taken is skipped. Every run is recorded in `job_run` with start and end time, attempt, processed count, per-step details and an error code. A run left `running` by a worker that died is marked failed with `interrupted` by the next run of that job. The worker stops on Ctrl+C or SIGTERM after its running jobs finish, and exits with 2 when the database is unreachable at start.
+It runs these jobs, with times in `TIMEZONE`:
+
+| Job | When | What it does |
+| --- | --- | --- |
+| `sync` | at start, then every `SYNC_INTERVAL_MINUTES` (5) | fetch new mail, then thread, filter and clean it. With `MAIL_SOURCE=file` it imports `MAIL_IMPORT_DIR` each time, skipping mail already stored; without it, only mail `import` stored is processed |
+| `classify` | at start, then every `CLASSIFY_INTERVAL_MINUTES` (1) | classify threads with new customer mail and set priorities; fails while the daily token limit is reached or threads fail |
+| `daily_digest` | daily at `DIGEST_SEND_TIME` (08:00) | sync, run classification until nothing is pending, finalize the previous day's digests while no sync runs, then send them |
+| `weekly_digest` | Mondays at `DIGEST_SEND_TIME` | the same for the previous Monday-to-Sunday week |
+
+A digest job gives sync and classification `DIGEST_WAIT_MINUTES` (30) in total; past that it sends nothing and fails without retry, so an admin can run it again. When a delivery fails, the digest job is retried after 2, 4 and 8 minutes, the delays of the delivery retries; a digest whose deliveries ran out of attempts needs a new revision. Retries are kept in memory, so a worker restart drops them.
+
+Each job takes a Postgres advisory lock named after it, so starting several workers never runs the same job twice at once; a run that finds the lock taken is skipped. Every run is recorded in `job_run` with start and end time, attempt, processed count, per-step details and an error code. A run left `running` by a worker that died is marked failed with `interrupted` by the next run of that job.
+
+After `JOB_ALERT_AFTER_FAILURES` (3) consecutive failed runs of a job, and at once for a failure a retry cannot fix, the worker emails `ALERT_RECIPIENTS` through `EMAIL_SENDER`; a job that stays broken alerts once until it succeeds again. Without recipients the alert is only logged.
+
+The worker stops on Ctrl+C or SIGTERM after its running jobs finish, and exits with 2 when the database is unreachable or the configuration cannot be used at start (for example `MAIL_SOURCE=gmail`, which is not available yet).
 
 Start the API and check it:
 

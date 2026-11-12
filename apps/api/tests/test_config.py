@@ -1,3 +1,4 @@
+from datetime import time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -24,6 +25,13 @@ ENV_VARS = (
     "DIGEST_SENDER",
     "CONSOLE_BASE_URL",
     "OUTBOX_DIR",
+    "MAIL_IMPORT_DIR",
+    "SYNC_INTERVAL_MINUTES",
+    "CLASSIFY_INTERVAL_MINUTES",
+    "DIGEST_SEND_TIME",
+    "DIGEST_WAIT_MINUTES",
+    "JOB_ALERT_AFTER_FAILURES",
+    "ALERT_RECIPIENTS",
     "ALLOWED_DOMAINS",
     "ALLOWED_SENDERS",
     "BLOCKED_DOMAINS",
@@ -76,6 +84,13 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.digest_sender == "digest-agent@example.com"
     assert settings.console_base_url == "http://localhost:5173"
     assert settings.outbox_dir == Path("outbox")
+    assert settings.mail_import_dir is None
+    assert settings.sync_interval_minutes == 5
+    assert settings.classify_interval_minutes == 1
+    assert settings.digest_send_time == time(8, 0)
+    assert settings.digest_wait_minutes == 30
+    assert settings.job_alert_after_failures == 3
+    assert settings.alert_recipients == []
     assert settings.allowed_domains == settings.blocked_domains == []
     assert settings.allowed_senders == settings.blocked_senders == []
     assert settings.blocked_keywords == []
@@ -259,6 +274,51 @@ def test_console_base_url_drops_the_trailing_slash(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("CONSOLE_BASE_URL", " https://digest.example.com/ ")
 
     assert make_settings().console_base_url == "https://digest.example.com"
+
+
+def test_worker_settings_read_from_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("MAIL_IMPORT_DIR", str(tmp_path))
+    monkeypatch.setenv("SYNC_INTERVAL_MINUTES", "10")
+    monkeypatch.setenv("DIGEST_SEND_TIME", "07:30")
+    monkeypatch.setenv("DIGEST_WAIT_MINUTES", "45")
+    monkeypatch.setenv("ALERT_RECIPIENTS", " Ops@Example.com ,, lead@example.com,ops@example.com")
+
+    settings = make_settings()
+
+    assert settings.mail_import_dir == tmp_path
+    assert settings.sync_interval_minutes == 10
+    assert settings.digest_send_time == time(7, 30)
+    assert settings.digest_wait_minutes == 45
+    assert settings.alert_recipients == ["ops@example.com", "lead@example.com"]
+
+
+def test_empty_mail_import_dir_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MAIL_IMPORT_DIR", " ")
+
+    assert make_settings().mail_import_dir is None
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("SYNC_INTERVAL_MINUTES", "0"),
+        ("CLASSIFY_INTERVAL_MINUTES", "61"),
+        ("DIGEST_SEND_TIME", "25:00"),
+        ("DIGEST_SEND_TIME", "08:00+08:00"),
+        ("DIGEST_WAIT_MINUTES", "0"),
+        ("JOB_ALERT_AFTER_FAILURES", "0"),
+        ("ALERT_RECIPIENTS", "ops"),
+    ],
+)
+def test_invalid_worker_setting_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        make_settings()
 
 
 def test_llm_settings_read_from_environment(
