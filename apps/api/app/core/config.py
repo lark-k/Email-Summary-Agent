@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     # Fixed From address of sent digests; incoming mail from it is dropped as a loop.
     digest_sender: str = "digest-agent@example.com"
     # Admin console address used for the links in digests.
-    console_base_url: str = "http://localhost:5173"
+    console_base_url: str = "http://localhost:5180"
     # Where `EMAIL_SENDER=file` writes digests, relative to the working directory.
     outbox_dir: Path = Path("outbox")
 

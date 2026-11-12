@@ -90,7 +90,7 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.priority_boost_enabled is False
     assert settings.priority_boost_domains == settings.priority_boost_signals == []
     assert settings.digest_sender == "digest-agent@example.com"
-    assert settings.console_base_url == "http://localhost:5173"
+    assert settings.console_base_url == "http://localhost:5180"
     assert settings.outbox_dir == Path("outbox")
     assert settings.mail_import_dir is None
     assert settings.sync_interval_minutes == 5

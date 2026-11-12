@@ -1,0 +1,105 @@
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 8px 0 4px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.18s ease;
+}
+
+.trigger:hover {
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.trigger[data-guest] {
+  cursor: default;
+}
+
+.trigger[data-guest]:hover {
+  background: transparent;
+}
+
+.avatar {
+  background: linear-gradient(135deg, #6366f1 0%, #4338ca 100%) !important;
+  font-size: 12.5px !important;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.guestAvatar {
+  background: #e9ecf2 !important;
+  color: var(--color-muted) !important;
+}
+
+.identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--color-ink);
+}
+
+.trigger[data-guest] .name {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+.role {
+  margin: 0 !important;
+  font-size: 11px !important;
+  font-weight: 600;
+  line-height: 18px !important;
+  padding-inline: 7px !important;
+}
+
+.role[data-role='admin'] {
+  background: var(--color-primary-soft) !important;
+  color: var(--color-primary-hover) !important;
+}
+
+.chevron {
+  color: var(--color-subtle);
+}
+
+.profileItem {
+  cursor: default !important;
+}
+
+.profile {
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  line-height: 1.4;
+}
+
+.profileHint {
+  font-size: 12px;
+  color: var(--color-subtle);
+}
+
+.profileEmail {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--color-ink);
+}
+
+@media (max-width: 768px) {
+  .identity {
+    display: none;
+  }
+}

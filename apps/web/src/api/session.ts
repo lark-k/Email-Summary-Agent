@@ -1,0 +1,84 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { api, isApiError } from './client';
+
+export type UserRole = 'admin' | 'viewer';
+export type Language = 'en' | 'zh-CN';
+
+export interface UserProfile {
+  id: number;
+  email: string;
+  name: string | null;
+  role: UserRole;
+  language: Language;
+}
+
+export interface AuthConfig {
+  mode: 'dev' | 'google';
+}
+
+export interface Health {
+  status: 'ok' | 'unavailable';
+  version: string;
+  database: 'ok' | 'unavailable';
+}
+
+export const sessionKeys = {
+  me: ['session', 'me'] as const,
+  authConfig: ['session', 'auth-config'] as const,
+  health: ['health'] as const,
+};
+
+/** The signed-in user, or null without a session. */
+export function useMe() {
+  return useQuery({
+    queryKey: sessionKeys.me,
+    queryFn: async ({ signal }) => {
+      try {
+        return await api.get<UserProfile>('/api/me', { signal });
+      } catch (error) {
+        if (isApiError(error) && error.isUnauthorized) return null;
+        throw error;
+      }
+    },
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useAuthConfig() {
+  return useQuery({
+    queryKey: sessionKeys.authConfig,
+    queryFn: ({ signal }) => api.get<AuthConfig>('/api/auth/config', { signal }),
+    staleTime: Infinity,
+  });
+}
+
+/** API and database health; a 503 still carries the body, so it is read, not thrown. */
+export function useHealth() {
+  return useQuery({
+    queryKey: sessionKeys.health,
+    queryFn: async ({ signal }) => {
+      try {
+        return await api.get<Health>('/health', { signal });
+      } catch (error) {
+        if (isApiError(error) && error.status === 503) {
+          return { status: 'unavailable', version: '', database: 'unavailable' } satisfies Health;
+        }
+        throw error;
+      }
+    },
+    refetchInterval: 30_000,
+    retry: false,
+    meta: { silent: true },
+  });
+}
+
+export function useSignOut() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<void>('/api/auth/logout'),
+    onSuccess: () => {
+      client.setQueryData(sessionKeys.me, null);
+    },
+  });
+}

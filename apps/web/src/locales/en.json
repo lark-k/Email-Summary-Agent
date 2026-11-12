@@ -1,0 +1,165 @@
+{
+  "app": {
+    "name": "Email Digest",
+    "tagline": "Operations console"
+  },
+  "nav": {
+    "sections": {
+      "monitor": "Monitor",
+      "digests": "Digests",
+      "operations": "Operations",
+      "configure": "Configure"
+    },
+    "overview": "Overview",
+    "threads": "Threads",
+    "review": "Review queue",
+    "dailyDigest": "Daily digest",
+    "weeklyDigest": "Weekly digest",
+    "deliveries": "Deliveries",
+    "excluded": "Excluded mail",
+    "jobs": "Job log",
+    "settings": "Settings",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar",
+    "main": "Main navigation",
+    "breadcrumb": "Breadcrumb"
+  },
+  "environment": {
+    "title": "Environment",
+    "dev": "Local · developer sign-in",
+    "google": "Google Workspace sign-in",
+    "version": "API {{version}}"
+  },
+  "status": {
+    "ok": "All systems operational",
+    "database": "Database unavailable",
+    "offline": "API unreachable",
+    "checking": "Checking status…",
+    "details": "API {{api}} · Database {{database}}",
+    "up": "up",
+    "down": "down"
+  },
+  "user": {
+    "guest": "Not signed in",
+    "guestHint": "Sign in to manage the console",
+    "signedInAs": "Signed in as",
+    "signOut": "Sign out",
+    "roles": {
+      "admin": "Admin",
+      "viewer": "Viewer"
+    }
+  },
+  "planned": {
+    "badge": "In development",
+    "heading": "What this page will show",
+    "note": "The preview shows where the content will go.",
+    "preview": "Preview"
+  },
+  "pages": {
+    "overview": {
+      "title": "Overview",
+      "description": "How much customer mail came in, how it was classified, and what was filtered out.",
+      "features": [
+        "Threads per category and priority for the selected day and group",
+        "Excluded ads and system notifications",
+        "A 14-day trend that matches the daily digests"
+      ]
+    },
+    "threads": {
+      "title": "Threads",
+      "description": "Every customer conversation with its category, priority and status.",
+      "features": [
+        "Filter by group, category, priority, status and date",
+        "Latest customer mail first, paged",
+        "Open a thread to see each message and the model output"
+      ]
+    },
+    "threadDetail": {
+      "title": "Thread",
+      "description": "One conversation, message by message.",
+      "features": [
+        "Original and cleaned body side by side",
+        "Category, confidence, summary and signals from the model",
+        "The configuration that produced the result"
+      ]
+    },
+    "review": {
+      "title": "Review queue",
+      "description": "Threads most likely to be wrong, ranked for a human check.",
+      "features": [
+        "Low-confidence and unclassified threads",
+        "Borderline ads and mail from unknown groups",
+        "Annotate and confirm in place"
+      ]
+    },
+    "dailyDigest": {
+      "title": "Daily digest",
+      "description": "The content of a day's digest, exactly as it is sent.",
+      "features": [
+        "Pick a business day, group, category and priority",
+        "Sections by priority, then by category",
+        "Counts per category and excluded mail"
+      ]
+    },
+    "weeklyDigest": {
+      "title": "Weekly digest",
+      "description": "The Monday-to-Sunday summary with week-over-week comparison.",
+      "features": [
+        "Threads per category against the previous week",
+        "High-priority threads still unanswered",
+        "Filter by group and category"
+      ]
+    },
+    "deliveries": {
+      "title": "Deliveries",
+      "description": "Who received each digest and whether it went out.",
+      "features": [
+        "Every issued digest with its recipients and delivery status",
+        "Errors and retry attempts per recipient",
+        "Resend a period as a new revision"
+      ]
+    },
+    "excluded": {
+      "title": "Excluded mail",
+      "description": "Ads and system notifications kept out of classification.",
+      "features": [
+        "The rule that excluded each message",
+        "Restore a message with one click",
+        "Allow a sender or domain from now on"
+      ]
+    },
+    "jobs": {
+      "title": "Job log",
+      "description": "Runs of the sync, classify, send and digest jobs.",
+      "features": [
+        "Start, end, duration and processed counts",
+        "Error codes and retry attempts",
+        "Filter by job and status"
+      ]
+    },
+    "settings": {
+      "title": "Settings",
+      "description": "Groups, recipients, filters and the schedule.",
+      "features": [
+        "Register groups and company domains",
+        "Default priorities and recipient rules",
+        "Allow and block lists, send time and retention"
+      ]
+    }
+  },
+  "notFound": {
+    "title": "Page not found",
+    "description": "The address may be mistyped, or the page has moved.",
+    "back": "Back to overview"
+  },
+  "errors": {
+    "title": "Something went wrong",
+    "description": "The page could not be displayed. Try again, and share the reference below if it keeps happening.",
+    "reference": "Reference",
+    "retry": "Reload page",
+    "requestFailed": "Request failed",
+    "network": "The API could not be reached. Check that it is running.",
+    "server": "The server could not complete the request.",
+    "code": "Error code: {{code}}"
+  }
+}

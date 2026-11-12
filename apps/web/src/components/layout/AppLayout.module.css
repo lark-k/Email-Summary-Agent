@@ -1,0 +1,22 @@
+.shell {
+  min-height: 100vh;
+}
+
+.main {
+  min-width: 0;
+}
+
+.content {
+  padding: 28px 32px 48px;
+}
+
+.container {
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+}
+
+@media (max-width: 768px) {
+  .content {
+    padding: 20px 16px 32px;
+  }
+}
