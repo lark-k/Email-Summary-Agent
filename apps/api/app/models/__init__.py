@@ -11,9 +11,11 @@ from app.models.mail_group import MailGroup, MessageGroup, in_unknown_group
 from app.models.message import Message
 from app.models.recipient_rule import RecipientRule
 from app.models.thread import Thread
+from app.models.user import AppUser, UserSession
 
 __all__ = [
     "UNCLASSIFIED_CODE",
+    "AppUser",
     "Base",
     "Category",
     "Classification",
@@ -28,5 +30,6 @@ __all__ = [
     "PriorityRule",
     "RecipientRule",
     "Thread",
+    "UserSession",
     "in_unknown_group",
 ]

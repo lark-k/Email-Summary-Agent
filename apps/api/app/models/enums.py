@@ -66,6 +66,12 @@ class DeliveryStatus(StrEnum):
     BOUNCED = "bounced"
 
 
+class UserRole(StrEnum):
+    ADMIN = "admin"
+    # Read-only member.
+    VIEWER = "viewer"
+
+
 class JobStatus(StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"

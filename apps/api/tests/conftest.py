@@ -9,7 +9,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.db import create_db_engine
+from app.core.db import create_db_engine, get_session
 from app.main import create_app
 from tests.db_utils import ensure_database, migrate, resolve_test_database_url
 
@@ -56,3 +56,22 @@ def app() -> FastAPI:
 @pytest.fixture
 def client(app: FastAPI) -> TestClient:
     return TestClient(app, raise_server_exceptions=False)
+
+
+@pytest.fixture
+def api(app: FastAPI, db_session: Session) -> Iterator[TestClient]:
+    """A client whose requests use the test connection, so their commits are rolled back."""
+
+    def session() -> Iterator[Session]:
+        with Session(
+            bind=db_session.connection(),
+            join_transaction_mode="create_savepoint",
+            expire_on_commit=False,
+        ) as s:
+            yield s
+
+    app.dependency_overrides[get_session] = session
+    try:
+        yield TestClient(app, raise_server_exceptions=False)
+    finally:
+        app.dependency_overrides.clear()

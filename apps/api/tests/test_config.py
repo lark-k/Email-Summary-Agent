@@ -32,6 +32,8 @@ ENV_VARS = (
     "DIGEST_WAIT_MINUTES",
     "JOB_ALERT_AFTER_FAILURES",
     "ALERT_RECIPIENTS",
+    "SESSION_TTL_HOURS",
+    "SESSION_COOKIE_SECURE",
     "ALLOWED_DOMAINS",
     "ALLOWED_SENDERS",
     "BLOCKED_DOMAINS",
@@ -91,6 +93,8 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.digest_wait_minutes == 30
     assert settings.job_alert_after_failures == 3
     assert settings.alert_recipients == []
+    assert settings.session_ttl_hours == 12
+    assert settings.session_cookie_secure is False
     assert settings.allowed_domains == settings.blocked_domains == []
     assert settings.allowed_senders == settings.blocked_senders == []
     assert settings.blocked_keywords == []
@@ -316,6 +320,24 @@ def test_invalid_worker_setting_is_rejected(
     monkeypatch: pytest.MonkeyPatch, name: str, value: str
 ) -> None:
     monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        make_settings()
+
+
+def test_session_settings_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SESSION_TTL_HOURS", "24")
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", "true")
+
+    settings = make_settings()
+
+    assert settings.session_ttl_hours == 24
+    assert settings.session_cookie_secure is True
+
+
+@pytest.mark.parametrize("value", ["0", "721"])
+def test_session_ttl_is_bounded(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("SESSION_TTL_HOURS", value)
 
     with pytest.raises(ValidationError):
         make_settings()

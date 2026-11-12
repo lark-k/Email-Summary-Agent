@@ -108,6 +108,28 @@ curl http://127.0.0.1:8000/health
 
 Set `LOG_FORMAT=console` for human-readable logs during local development.
 
+### Admin console sign-in
+
+Only users registered with the CLI can sign in. An `admin` manages configuration; a `viewer` can read everything but change nothing except their own language. New users are viewers.
+
+```bash
+email-digest users add ada@example.com --role admin --name Ada   # add, or update and re-enable
+email-digest users list
+email-digest users disable ada@example.com                       # also ends their sessions
+```
+
+With `AUTH_MODE=dev`, signing in takes only a registered email address, without a password; use it for local development only. Google sign-in (`AUTH_MODE=google`) comes later. A session lasts `SESSION_TTL_HOURS` (12) and is kept in an HttpOnly cookie; set `SESSION_COOKIE_SECURE=true` when the console is served over HTTPS. Only a hash of the session token is stored.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/auth/config` | the sign-in mode, `dev` or `google` |
+| `POST /api/auth/login` `{"email": ...}` | dev sign-in; `401 login_failed` for an unknown or disabled user |
+| `POST /api/auth/logout` | end the current session |
+| `GET /api/me` | the signed-in user: id, email, name, role, language |
+| `PATCH /api/me` `{"language": "en" \| "zh-CN"}` | save the user's language |
+
+Other `/api` endpoints answer `401 unauthorized` without a session and `403 forbidden` when a viewer tries to change something.
+
 ## Conventions
 
 - Logs are structured (JSON by default). Each request is logged once with `request_id`, method, path, status, and duration; the id is returned in the `X-Request-ID` header.

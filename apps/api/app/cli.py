@@ -1,6 +1,6 @@
 """Command line tools: `email-digest import PATH...`, `email-digest run [PATH...]`,
-`email-digest preview daily|weekly`, `email-digest send daily|weekly` and
-`email-digest groups ...`.
+`email-digest preview daily|weekly`, `email-digest send daily|weekly`,
+`email-digest groups ...` and `email-digest users ...`.
 
 Exit codes: 0 success, 1 some items failed (the rest is committed), 2 usage or
 database errors.
@@ -14,10 +14,11 @@ from pathlib import Path
 from typing import TextIO
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
+from app.admin.auth import normalize_email
 from app.connectors import FileSource
 from app.core.config import Settings, get_settings
 from app.core.db import create_db_engine, create_session_factory, session_scope
@@ -30,8 +31,14 @@ from app.digest.render import render_digest
 from app.digest.rules import Content
 from app.digest.weekly import build_weekly_digest
 from app.llm import create_llm_client
-from app.models import Digest, MailGroup
-from app.models.enums import DeliveryStatus, DigestLanguage, DigestPeriod, DigestStatus
+from app.models import AppUser, Digest, MailGroup, UserSession
+from app.models.enums import (
+    DeliveryStatus,
+    DigestLanguage,
+    DigestPeriod,
+    DigestStatus,
+    UserRole,
+)
 from app.pipeline.ingest import ingest_messages, parse_list_id
 from app.pipeline.run import PipelineConfig, run_pipeline
 
@@ -203,6 +210,57 @@ def groups_list_command(
     return EXIT_OK
 
 
+def users_add_command(
+    args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
+) -> int:
+    try:
+        email = normalize_email(args.email)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    with session_scope(factory) as session:
+        user = session.scalar(select(AppUser).where(AppUser.email == email))
+        action = "updated" if user else "added"
+        if user is None:
+            user = AppUser(email=email, role=UserRole.VIEWER)
+            session.add(user)
+        if args.role:
+            user.role = UserRole(args.role)
+        if args.name:
+            user.name = args.name
+        user.enabled = True
+        print(f"{action} {email} ({user.role.value}, enabled)", file=out)
+    return EXIT_OK
+
+
+def users_list_command(
+    args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
+) -> int:
+    with session_scope(factory) as session:
+        for u in session.scalars(select(AppUser).order_by(AppUser.email)):
+            state = "enabled" if u.enabled else "disabled"
+            print(
+                f"{u.email}\t{u.role.value}\t{u.language.value}\t{state}\t{u.name or '-'}",
+                file=out,
+            )
+    return EXIT_OK
+
+
+def users_disable_command(
+    args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
+) -> int:
+    email = args.email.strip().lower()
+    with session_scope(factory) as session:
+        user = session.scalar(select(AppUser).where(AppUser.email == email))
+        if user is None:
+            print(f"error: no user {email}", file=sys.stderr)
+            return EXIT_ERROR
+        user.enabled = False
+        ended = session.execute(delete(UserSession).where(UserSession.user_id == user.id))
+        print(f"disabled {email}, ended {ended.rowcount} sessions", file=out)
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="email-digest")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -256,6 +314,27 @@ def build_parser() -> argparse.ArgumentParser:
     add.set_defaults(handler=groups_add_command)
     listing = group_commands.add_parser("list", help="list registered groups")
     listing.set_defaults(handler=groups_list_command)
+
+    users = commands.add_parser("users", help="manage who may sign in to the admin console")
+    user_commands = users.add_subparsers(dest="user_command", required=True)
+    user_add = user_commands.add_parser(
+        "add", help="allow a user, or update and re-enable an existing one"
+    )
+    user_add.add_argument("email")
+    user_add.add_argument(
+        "--role",
+        choices=[r.value for r in UserRole],
+        help="admin or viewer (read-only); new users default to viewer",
+    )
+    user_add.add_argument("--name", help="display name")
+    user_add.set_defaults(handler=users_add_command)
+    user_list = user_commands.add_parser("list", help="list users")
+    user_list.set_defaults(handler=users_list_command)
+    user_disable = user_commands.add_parser(
+        "disable", help="stop a user from signing in and end their sessions"
+    )
+    user_disable.add_argument("email")
+    user_disable.set_defaults(handler=users_disable_command)
     return parser
 
 

@@ -102,6 +102,10 @@ class Settings(BaseSettings):
     # when unset.
     llm_prompt_file: Path | None = None
 
+    # Admin console sessions. Send the cookie over HTTPS only outside local development.
+    session_ttl_hours: int = Field(default=12, ge=1, le=720)
+    session_cookie_secure: bool = False
+
     log_level: LogLevel = "INFO"
     log_format: LogFormat = "json"
 

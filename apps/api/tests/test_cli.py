@@ -2,7 +2,7 @@ import io
 import json
 import re
 import shutil
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -10,10 +10,20 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.admin.auth import start_session
 from app.cli import EXIT_ERROR, EXIT_OK, EXIT_PARTIAL, main
 from app.core.config import Settings
-from app.models import Classification, Digest, MailGroup, Message, MessageGroup, RecipientRule
-from app.models.enums import DigestPeriod
+from app.models import (
+    AppUser,
+    Classification,
+    Digest,
+    MailGroup,
+    Message,
+    MessageGroup,
+    RecipientRule,
+    UserSession,
+)
+from app.models.enums import DigestPeriod, UserRole
 
 SYNTHETIC_DIR = Path(__file__).resolve().parents[3] / "evals" / "samples" / "synthetic"
 SETTINGS = Settings(_env_file=None)
@@ -69,6 +79,82 @@ class TestGroups:
         assert out.startswith("updated sales@example.com")
         group = db_session.scalars(select(MailGroup)).one()
         assert (group.list_id, group.name) == ("sales.ex", "Sales")
+
+
+class TestUsers:
+    def test_add_and_list(self, factory: sessionmaker[Session]) -> None:
+        code, out = run(factory, "users", "add", " Ada@Example.com", "--role", "admin")
+        assert (code, out) == (EXIT_OK, "added ada@example.com (admin, enabled)\n")
+        code, out = run(factory, "users", "add", "bob@example.com", "--name", "Bob")
+        assert out == "added bob@example.com (viewer, enabled)\n"
+
+        code, out = run(factory, "users", "list")
+
+        assert code == EXIT_OK
+        assert out == (
+            "ada@example.com\tadmin\ten\tenabled\t-\nbob@example.com\tviewer\ten\tenabled\tBob\n"
+        )
+
+    def test_add_updates_and_re_enables(
+        self, factory: sessionmaker[Session], db_session: Session
+    ) -> None:
+        run(factory, "users", "add", "ada@example.com", "--name", "Ada")
+        run(factory, "users", "disable", "ada@example.com")
+
+        code, out = run(factory, "users", "add", "ada@example.com", "--role", "admin")
+
+        assert (code, out) == (EXIT_OK, "updated ada@example.com (admin, enabled)\n")
+        user = db_session.scalars(select(AppUser)).one()
+        assert (user.name, user.role, user.enabled) == ("Ada", UserRole.ADMIN, True)
+
+    def test_add_keeps_role_unless_given(
+        self, factory: sessionmaker[Session], db_session: Session
+    ) -> None:
+        run(factory, "users", "add", "ada@example.com", "--role", "admin")
+        run(factory, "users", "add", "ada@example.com", "--name", "Ada")
+
+        assert db_session.scalars(select(AppUser)).one().role is UserRole.ADMIN
+
+    def test_add_rejects_invalid_email(
+        self,
+        factory: sessionmaker[Session],
+        db_session: Session,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert run(factory, "users", "add", "ada")[0] == EXIT_ERROR
+        assert "error:" in capsys.readouterr().err
+        assert count(db_session, AppUser) == 0
+
+    def test_disable_ends_sessions(
+        self, factory: sessionmaker[Session], db_session: Session
+    ) -> None:
+        run(factory, "users", "add", "ada@example.com")
+        user = db_session.scalars(select(AppUser)).one()
+        with factory.begin() as session:
+            start_session(
+                session,
+                session.get(AppUser, user.id),
+                ttl=timedelta(hours=1),
+                now=datetime.now(UTC),
+            )
+
+        code, out = run(factory, "users", "disable", "Ada@example.com")
+
+        assert (code, out) == (EXIT_OK, "disabled ada@example.com, ended 1 sessions\n")
+        assert count(db_session, UserSession) == 0
+        db_session.refresh(user)
+        assert user.enabled is False
+        assert run(factory, "users", "list")[1].split("\t")[3] == "disabled"
+
+    def test_disable_unknown_user(
+        self, factory: sessionmaker[Session], capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert run(factory, "users", "disable", "nobody@example.com")[0] == EXIT_ERROR
+        assert "no user nobody@example.com" in capsys.readouterr().err
+
+    def test_role_must_be_known(self, factory: sessionmaker[Session]) -> None:
+        with pytest.raises(SystemExit):
+            run(factory, "users", "add", "ada@example.com", "--role", "owner")
 
 
 class TestImport:

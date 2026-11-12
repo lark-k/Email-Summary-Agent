@@ -19,6 +19,8 @@ logger = structlog.get_logger(__name__)
 class ErrorCode(StrEnum):
     BAD_REQUEST = "bad_request"
     UNAUTHORIZED = "unauthorized"
+    # Sign-in refused: unknown or disabled account.
+    LOGIN_FAILED = "login_failed"
     FORBIDDEN = "forbidden"
     NOT_FOUND = "not_found"
     METHOD_NOT_ALLOWED = "method_not_allowed"
