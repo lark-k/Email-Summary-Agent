@@ -1,6 +1,9 @@
 import { Layout } from 'antd';
-import { useState } from 'react';
-import { Outlet } from 'react-router';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Outlet, useLocation } from 'react-router';
+
+import { findNav } from '@/app/navigation';
 
 import styles from './AppLayout.module.css';
 import { SideNav } from './SideNav';
@@ -18,6 +21,14 @@ function storedCollapsed(): boolean {
 
 export function AppLayout() {
   const [collapsed, setCollapsed] = useState(storedCollapsed);
+  const { t } = useTranslation();
+  const { pathname } = useLocation();
+  const current = findNav(pathname);
+  const title = current ? `${t(`nav.${current.item.key}`)} · ${t('app.name')}` : t('app.name');
+
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
 
   const update = (next: boolean) => {
     setCollapsed(next);

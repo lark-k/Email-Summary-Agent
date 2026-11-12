@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import type { Language } from '@/i18n';
+
 import { api, isApiError } from './client';
 
 export type UserRole = 'admin' | 'viewer';
-export type Language = 'en' | 'zh-CN';
 
 export interface UserProfile {
   id: number;
@@ -70,6 +71,17 @@ export function useHealth() {
     refetchInterval: 30_000,
     retry: false,
     meta: { silent: true },
+  });
+}
+
+/** Saves the console language in the signed-in user's profile. */
+export function useSaveLanguage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (language: Language) => api.patch<UserProfile>('/api/me', { language }),
+    onSuccess: (profile) => {
+      client.setQueryData(sessionKeys.me, profile);
+    },
   });
 }
 

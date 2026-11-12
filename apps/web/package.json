@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "lint": "eslint .",
+    "check:locales": "node scripts/check-locales.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run"

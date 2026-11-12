@@ -5,6 +5,7 @@ import { useLocation } from 'react-router';
 
 import { findNav } from '@/app/navigation';
 
+import { LanguageSwitch } from './LanguageSwitch';
 import { StatusPill } from './StatusPill';
 import styles from './TopBar.module.css';
 import { UserMenu } from './UserMenu';
@@ -46,6 +47,7 @@ export function TopBar({ collapsed, onToggle }: TopBarProps) {
       </div>
       <div className={styles.end}>
         <StatusPill />
+        <LanguageSwitch />
         <span className={styles.divider} aria-hidden="true" />
         <UserMenu />
       </div>

@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
-import '@/i18n';
+import i18n from '@/i18n';
 
 // jsdom lacks the layout APIs Ant Design reads for responsive behaviour.
 Object.defineProperty(window, 'matchMedia', {
@@ -26,9 +26,10 @@ class ResizeObserverStub {
 }
 globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   localStorage.clear();
+  await i18n.changeLanguage('en');
 });

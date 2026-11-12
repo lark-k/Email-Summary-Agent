@@ -17,6 +17,7 @@ Checks, the same as CI:
 
 ```bash
 npm run lint
+npm run check:locales  # every locale file has the keys and placeholders of en.json
 npm run format:check   # npm run format to fix
 npm run typecheck
 npm test
@@ -35,3 +36,9 @@ npm run build          # output in dist/
 | `src/styles/global.css` | CSS variables that mirror the theme in `src/app/theme.ts`                                                                               |
 
 Request errors: a first load shows its error on the page; failed actions and failed background refreshes show a notification. A 401 clears the signed-in user.
+
+## Languages
+
+The console is English by default and switches to Chinese with `EN` / `中文` in the top bar, without a reload; Ant Design and dayjs switch with it. The first visit is always English, whatever the browser language. The choice is kept in `localStorage` and, once signed in, saved to the user's profile, which wins when it loads.
+
+Strings live in `src/locales/en.json` and `src/locales/zh-CN.json`. Add a key to both: a key missing from `zh-CN.json` fails the type check, and `npm run check:locales` also catches extra keys, empty text and placeholders that differ. The API returns error codes only; their messages are under `errors.codes` and, for codes in `details`, `errors.details`.
