@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.console_settings import load_company_domains
 from app.core.errors import AppError, ErrorCode
+from app.learning.isolation import invalidate_confirmations, lock_confirmation_changes
 from app.models import (
     Annotation,
     Category,
@@ -306,6 +307,7 @@ def _refresh(
 def create_annotation(
     session: Session, thread_id: int, body: AnnotationRequest, *, user_id: int, settings: Settings
 ) -> Annotation:
+    lock_confirmation_changes(session)
     thread = lock_thread(session, thread_id)
     target = _target(session, thread, body.message_id)
     if body.field == "group_ids":
@@ -349,8 +351,13 @@ def create_annotation(
         effective_config_id=row.effective_config_id if row else None,
     )
     if previous:
+        invalidate_confirmations(
+            session, [thread_id], reason="annotation_replaced", user_id=user_id
+        )
         previous.status = "superseded"
         session.flush()
+    else:
+        invalidate_confirmations(session, [thread_id], reason="annotation_changed", user_id=user_id)
     session.add(annotation)
     _write(session, target, body.field, body.value)
     target.locked_fields = sorted(set(target.locked_fields) | {body.field})
@@ -362,6 +369,7 @@ def create_annotation(
 def revoke_annotation(
     session: Session, annotation_id: int, *, user_id: int, settings: Settings
 ) -> Annotation:
+    lock_confirmation_changes(session)
     annotation = session.get(Annotation, annotation_id)
     if annotation is None:
         raise AppError(ErrorCode.NOT_FOUND, 404)
@@ -369,6 +377,9 @@ def revoke_annotation(
     session.refresh(annotation)
     if annotation.status != "active":
         raise conflict("annotation_not_active")
+    invalidate_confirmations(
+        session, [annotation.thread_id], reason="annotation_revoked", user_id=user_id
+    )
     target = _target(session, thread, annotation.message_id)
     state = annotation.original_state
     _write(session, target, annotation.field, state["value"], baseline=state)

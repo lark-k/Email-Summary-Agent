@@ -209,8 +209,56 @@ is then recalculated using current defaults. Superseded or withdrawn records ans
 
 Late mail can merge local threads. Their annotation history follows the surviving thread;
 when both corrected the same field, the newest annotation wins and the older one becomes
-superseded. New annotations remain `pending`, without a purpose assignment: confirmation
-and example/evaluation isolation are implemented separately.
+superseded. New annotations remain `pending`, without a purpose assignment until an
+administrator explicitly confirms them.
+
+### Annotation confirmation and purpose isolation
+
+Only admins can confirm or change a purpose. Both roles can read the paged decision
+history; it includes the confirmer, time, purpose, category, previous decision id and any
+invalidation reason, without returning input identities or body fingerprints.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/annotations/{id}/confirm` | Confirm an active annotation; omit the body or send `{}` for automatic assignment, or `{"purpose": "example"}` / `{"purpose": "eval_case"}` for an explicit admin choice |
+| `PUT /api/annotations/{id}/purpose` `{"purpose": ...}` | Move **all currently confirmed fields of the same conversation** together to that purpose; returns `confirmations` |
+| `POST /api/annotations/{id}/unconfirm` | Withdraw this field's confirmation, preserving its immediate correction and lock |
+| `GET /api/annotations/{id}/confirmations` | Read its decision history, newest first, with normal pagination |
+
+Automatic assignment hashes the category code and a stable input key into separate
+category buckets: 80% example candidates and 20% held-out cases in expectation. A small
+category need not contain an exact 80/20 count. The key is derived from the original Gmail
+thread id or earliest message dedup key, independent of database ids and request order,
+and reused on reconfirmation. Other confirmed fields of the conversation inherit its
+purpose. Repeating confirmation or a purpose change with unchanged input is idempotent.
+
+Confirmation and purpose changes reject cross-purpose overlap by conversation,
+RFC Message-ID, Gmail threadId, message dedup key, normalized customer-body fingerprint,
+or near-duplicate customer text. Body normalization uses Unicode NFKC, case folding and
+collapsed whitespace; near matching uses character five-gram Jaccard similarity of at
+least 0.85 for bodies of at least 48 characters. Short bodies use exact matching only;
+blank bodies never match by text. The stored features contain hashes, not another body
+copy. Internal reply boilerplate is not compared as customer input.
+
+`409 cross_purpose_duplicate` includes a `match` code, conflicting `annotation_id` and
+its `purpose`. A pending duplicate can be explicitly confirmed on that same side; moving
+an already confirmed conversation requires the purpose endpoint and the same checks.
+Conflicts leave all existing decisions intact. A transaction advisory lock serializes
+duplicate checks and writes across separate threads and API instances.
+
+Replacing/revoking an annotation, correcting another field, new mail, merging threads,
+filtering/restoring mail or recleaning changed input invalidates the conversation's
+previous confirmations and returns its active annotations to `pending`. Old decisions
+remain in history; no input is automatically moved to the other partition. Withdrawing
+only a confirmation leaves the corrected value and field lock intact. Revoked or
+superseded annotations cannot be confirmed. Pending/unconfirmed purpose changes return
+`409 annotation_not_confirmed`; stale input returns `409 confirmation_input_changed` and
+requires reconfirmation. To move a confirmed decision, use the purpose endpoint rather
+than reconfirming it on another side (`409 annotation_already_confirmed`).
+
+This step reserves purposes and fingerprints. Versioned examples and frozen evaluation
+cases come later; consumers must link to the confirmation id and stop using records
+whose confirmation is inactive. Confirmations alone never change global model behavior.
 
 ### Console settings
 

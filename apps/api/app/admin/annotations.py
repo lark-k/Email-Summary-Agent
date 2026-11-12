@@ -12,7 +12,9 @@ from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import Page, PageQuery, count_rows
 from app.core.errors import AppError, ErrorCode
 from app.learning.annotations import AnnotationRequest, create_annotation, revoke_annotation
-from app.models import Annotation, Thread
+from app.learning.confirmations import change_purpose, confirm_annotation, withdraw_confirmation
+from app.learning.isolation import Purpose
+from app.models import Annotation, AnnotationConfirmation, Thread
 
 logger = structlog.get_logger(__name__)
 
@@ -37,6 +39,38 @@ class AnnotationInfo(BaseModel):
     revoked_by_id: int | None
     revoked_at: datetime | None
     effective_config_id: int | None
+
+
+class ConfirmationInfo(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    annotation_id: int
+    purpose: Purpose
+    category: str
+    active: bool
+    confirmed_by_id: int
+    confirmed_at: datetime
+    supersedes_id: int | None
+    invalidated_by_id: int | None
+    invalidated_at: datetime | None
+    invalidated_reason: str | None
+
+
+class ConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    purpose: Purpose | None = None
+
+
+class PurposeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    purpose: Purpose
+
+
+class PurposeResult(BaseModel):
+    confirmations: list[ConfirmationInfo]
 
 
 router = APIRouter(prefix="/api")
@@ -83,3 +117,65 @@ def revoke(
     session.commit()
     logger.info("annotation_revoked", user_id=user.id, annotation_id=annotation.id)
     return AnnotationInfo.model_validate(annotation)
+
+
+@router.post("/annotations/{annotation_id}/confirm", response_model=ConfirmationInfo)
+def confirm(
+    annotation_id: int, user: AdminUser, session: DbSession, body: ConfirmRequest | None = None
+) -> ConfirmationInfo:
+    row = confirm_annotation(
+        session, annotation_id, user_id=user.id, purpose=body.purpose if body else None
+    )
+    session.commit()
+    logger.info(
+        "annotation_confirmed",
+        user_id=user.id,
+        annotation_id=annotation_id,
+        confirmation_id=row.id,
+        purpose=row.purpose,
+    )
+    return ConfirmationInfo.model_validate(row)
+
+
+@router.put("/annotations/{annotation_id}/purpose", response_model=PurposeResult)
+def purpose(
+    annotation_id: int, body: PurposeRequest, user: AdminUser, session: DbSession
+) -> PurposeResult:
+    rows = change_purpose(session, annotation_id, body.purpose, user_id=user.id)
+    session.commit()
+    logger.info(
+        "annotation_purpose_changed",
+        user_id=user.id,
+        annotation_id=annotation_id,
+        confirmation_ids=[r.id for r in rows],
+        purpose=body.purpose,
+    )
+    return PurposeResult(confirmations=[ConfirmationInfo.model_validate(row) for row in rows])
+
+
+@router.post("/annotations/{annotation_id}/unconfirm", response_model=ConfirmationInfo)
+def unconfirm(annotation_id: int, user: AdminUser, session: DbSession) -> ConfirmationInfo:
+    row = withdraw_confirmation(session, annotation_id, user_id=user.id)
+    session.commit()
+    logger.info(
+        "annotation_confirmation_withdrawn",
+        user_id=user.id,
+        annotation_id=annotation_id,
+        confirmation_id=row.id,
+    )
+    return ConfirmationInfo.model_validate(row)
+
+
+@router.get("/annotations/{annotation_id}/confirmations", response_model=Page[ConfirmationInfo])
+def confirmation_history(
+    annotation_id: int, user: CurrentUser, session: DbSession, paging: PageQuery
+) -> Page[ConfirmationInfo]:
+    if session.get(Annotation, annotation_id) is None:
+        raise AppError(ErrorCode.NOT_FOUND, 404)
+    query = select(AnnotationConfirmation).where(
+        AnnotationConfirmation.annotation_id == annotation_id
+    )
+    rows = session.scalars(paging.apply(query.order_by(AnnotationConfirmation.id.desc())))
+    return paging.wrap(
+        [ConfirmationInfo.model_validate(row) for row in rows], count_rows(session, query)
+    )

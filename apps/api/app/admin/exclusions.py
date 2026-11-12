@@ -31,6 +31,7 @@ from app.admin.common import (
 from app.core.config import Settings
 from app.core.console_settings import load_company_domains
 from app.core.errors import AppError, ErrorCode
+from app.learning.isolation import lock_confirmation_changes
 from app.models import Exclusion, FilterEntry, Message, MessageGroup
 from app.models.enums import ExclusionKind, FilterAction, FilterTarget, ResultSource
 from app.pipeline.cleaning import load_cleaning_rules
@@ -111,6 +112,7 @@ def _item(exclusion: Exclusion) -> ExclusionItem:
 
 
 def _get(session: Session, exclusion_id: int) -> Exclusion:
+    lock_confirmation_changes(session)
     found = session.get(
         Exclusion, exclusion_id, with_for_update=True, options=[selectinload(Exclusion.message)]
     )

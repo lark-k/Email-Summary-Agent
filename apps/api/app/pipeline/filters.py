@@ -19,7 +19,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
-from app.models import Exclusion, FilterEntry, Message
+from app.learning.isolation import invalidate_confirmations, lock_confirmation_changes
+from app.models import Exclusion, FilterEntry, Message, Thread
 from app.models.enums import ExclusionKind, FilterAction, FilterTarget
 from app.pipeline.cleaning import CleaningRules, clean_messages
 from app.pipeline.threads import domain_of, refresh_threads
@@ -233,6 +234,7 @@ def apply_filters(
     ids = list(dict.fromkeys(message_ids))
     if not ids:
         return report
+    lock_confirmation_changes(session)
     messages = session.scalars(
         select(Message)
         .where(Message.id.in_(ids), ~Message.exclusion.has())
@@ -269,6 +271,7 @@ def apply_filters(
             touched[message.thread_id] = None
 
     report.thread_ids = list(touched)
+    invalidate_confirmations(session, report.thread_ids, reason="input_changed")
     refresh_threads(session, report.thread_ids, company_domains=company_domains)
     return report
 
@@ -288,11 +291,18 @@ def restore_messages(
     """
     if not exclusions:
         return []
+    lock_confirmation_changes(session)
     # A manual correction must be withdrawn through its audit record.
     if any("exclusion" in e.message.locked_fields for e in exclusions):
         raise AppError(ErrorCode.CONFLICT, 409, [{"code": "annotation_locked"}])
     message_ids = [e.message_id for e in exclusions]
     thread_ids = {e.message.thread_id for e in exclusions if e.message.thread_id is not None}
+    list(
+        session.scalars(
+            select(Thread).where(Thread.id.in_(thread_ids)).order_by(Thread.id).with_for_update()
+        )
+    )
+    invalidate_confirmations(session, thread_ids, reason="input_changed")
     for exclusion in exclusions:
         session.delete(exclusion)
     session.flush()

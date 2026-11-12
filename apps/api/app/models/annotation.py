@@ -18,7 +18,12 @@ class Annotation(TimestampMixin, Base):
             name="stage",
         ),
         CheckConstraint("status IN ('active', 'revoked', 'superseded')", name="status"),
-        CheckConstraint("confirmation_status = 'pending'", name="confirmation_status"),
+        CheckConstraint(
+            "(confirmation_status = 'pending' AND purpose IS NULL) OR "
+            "(confirmation_status = 'confirmed' AND purpose IN ('example', 'eval_case') "
+            "AND purpose IS NOT NULL AND status = 'active')",
+            name="confirmation_status",
+        ),
         CheckConstraint("char_length(reason) <= 1000", name="reason_length"),
         Index(
             "uq_annotation_active_thread_field",
@@ -51,7 +56,7 @@ class Annotation(TimestampMixin, Base):
     confirmation_status: Mapped[str] = mapped_column(
         String(32), default="pending", server_default="pending"
     )
-    # Confirmation and purpose assignment are added by F46, never performed on creation.
+    # Only the confirmation service sets a purpose, never annotation creation.
     purpose: Mapped[str | None] = mapped_column(String(32))
     supersedes_id: Mapped[int | None] = mapped_column(ForeignKey("annotation.id"))
     revoked_by_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))

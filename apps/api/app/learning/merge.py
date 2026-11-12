@@ -3,12 +3,14 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.learning.isolation import invalidate_confirmations
 from app.models import Annotation, Classification
 from app.models.enums import ResultSource, Signal
 
 
 def merge_annotations(session: Session, target_id: int, other_ids: list[int]) -> None:
     ids = [target_id, *other_ids]
+    invalidate_confirmations(session, ids, reason="thread_merged")
     history = list(
         session.scalars(
             select(Annotation).where(Annotation.thread_id.in_(ids)).order_by(Annotation.id)

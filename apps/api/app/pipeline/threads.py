@@ -16,6 +16,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, selectinload
 
+from app.learning.isolation import invalidate_confirmations, lock_confirmation_changes
 from app.learning.merge import merge_annotations
 from app.models import MailGroup, Message, Thread
 from app.models.enums import SenderKind, ThreadStatus
@@ -64,6 +65,7 @@ def assign_threads(
     ids = list(dict.fromkeys(message_ids))
     if not ids:
         return report
+    lock_confirmation_changes(session)
     pending = session.scalars(
         select(Message)
         .where(Message.id.in_(ids), Message.thread_id.is_(None))
@@ -93,6 +95,7 @@ def assign_threads(
 
     session.flush()
     report.thread_ids = list(touched)
+    invalidate_confirmations(session, report.thread_ids, reason="input_changed")
     refresh_threads(session, report.thread_ids, company_domains=domains)
     return report
 

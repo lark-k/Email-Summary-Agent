@@ -20,6 +20,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.learning.isolation import invalidate_confirmations, lock_confirmation_changes
 from app.models import Message
 
 DEFAULT_RULES_FILE = Path(__file__).with_name("cleaning_rules.toml")
@@ -411,6 +412,8 @@ def clean_messages(
     ids = list(dict.fromkeys(message_ids))
     if not ids:
         return report
+    lock_confirmation_changes(session)
+    changed_threads: set[int] = set()
     query = select(Message).where(Message.id.in_(ids), ~Message.exclusion.has())
     if not force:
         query = query.where(Message.cleaned_body.is_(None))
@@ -420,6 +423,8 @@ def clean_messages(
         if "cleaned_body" in message.locked_fields:
             continue
         result = clean_body(message.body_text, message.body_html, rules)
+        if result.text != message.cleaned_body and message.thread_id is not None:
+            changed_threads.add(message.thread_id)
         message.cleaned_body = result.text
         message.signature = result.signature
         report.cleaned += 1
@@ -427,4 +432,5 @@ def clean_messages(
         if not result.text:
             report.empty += 1
     session.flush()
+    invalidate_confirmations(session, changed_threads, reason="input_changed")
     return report
