@@ -166,6 +166,52 @@ Only admins can do these; each is logged with the admin's id.
 
 Allowed senders and domains are stored in the database and apply on top of the allow and block lists in the environment from the next sync.
 
+### Field annotations
+
+Both roles can read the paged history at `GET /api/threads/{id}/annotations`. Only admins
+can create a correction with `POST /api/threads/{id}/annotations`, or withdraw the active
+correction with `POST /api/annotations/{id}/revoke`.
+
+```json
+{"stage": "classification", "field": "category", "value": "quote_extend", "reason": "Customer requests renewal"}
+```
+
+| Stage | Fields |
+| --- | --- |
+| `parsing` | `group_ids`, `sender_kind`, `cleaned_body`, `customer` |
+| `filtering` | `exclusion` (`marketing`, `system_notification`, or null to keep), `is_marketing` |
+| `classification` | `category`, `needs_reply` (the `awaiting_reply` signal only) |
+| `summary` | `summary_en`, `summary_zh`, `ask` |
+| `priority` | `priority` |
+
+`group_ids`, `sender_kind`, `cleaned_body` and `exclusion` require `message_id` from that
+thread; all other fields apply to the thread and reject `message_id`. An empty group list
+means unknown group. `customer` and `ask` accept null; cleaned text and summaries accept
+strings, including empty strings. The model's `is_marketing` flag is separate from a
+message's actual exclusion, as in the classification pipeline: use `exclusion` to change
+what is kept and counted.
+
+Corrections update current data immediately, lock only that field, and mark its result
+source `annotation_override`. Correcting the category clears its model confidence and
+related review reasons and recalculates priority unless priority is manually locked.
+Correcting cleaned text, sender kind or exclusion invalidates the thread's model cache;
+the next worker run recomputes unlocked fields. Already finalized digests stay unchanged.
+
+The audit record includes original/new values, reason, author, time and the original
+classification's `effective_config_id` (null until available; full snapshots come in M2).
+Reasons have a 1,000-character limit, strip control/format characters, and are never
+logged or sent to the model. Creating a second correction of the same field supersedes
+the first and preserves its baseline. Withdrawal restores the field's value before the
+first correction and releases its lock, preserving corrections to other fields; priority
+is then recalculated using current defaults. Superseded or withdrawn records answer
+`409 annotation_not_active`; the regular exclusion restore action answers
+`409 annotation_locked` for an active manual exclusion. History is retained.
+
+Late mail can merge local threads. Their annotation history follows the surviving thread;
+when both corrected the same field, the newest annotation wins and the older one becomes
+superseded. New annotations remain `pending`, without a purpose assignment: confirmation
+and example/evaluation isolation are implemented separately.
+
 ### Console settings
 
 Both roles can read the settings; only admins change them, and each change is logged with the admin's id. Changes apply at once, without a restart; they do not go through a candidate configuration yet.

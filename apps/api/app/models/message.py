@@ -5,7 +5,7 @@ from sqlalchemy import BigInteger, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import EMPTY_ARRAY, EMPTY_JSON_OBJECT, Base, TimestampMixin
-from app.models.enums import MessageSource, SenderKind, enum_type
+from app.models.enums import MessageSource, ResultSource, SenderKind, enum_type
 
 if TYPE_CHECKING:
     from app.models.exclusion import Exclusion
@@ -55,6 +55,12 @@ class Message(TimestampMixin, Base):
     # mail has no text), and the sender's signature block, which can name the customer.
     cleaned_body: Mapped[str | None] = mapped_column(Text)
     signature: Mapped[str | None] = mapped_column(Text)
+    locked_fields: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
+    result_source: Mapped[ResultSource] = mapped_column(
+        enum_type(ResultSource, "message_result_source"),
+        default=ResultSource.LIVE,
+        server_default=ResultSource.LIVE.value,
+    )
     attachment_names: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
 
     # Gmail metadata kept explicitly, never inferred from the body.

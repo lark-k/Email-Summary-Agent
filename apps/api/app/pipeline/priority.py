@@ -101,6 +101,8 @@ def prioritize_threads(
             .selectinload(Message.exclusion)
         )
         .order_by(Classification.thread_id)
+        .with_for_update(of=Classification)
+        .execution_options(populate_existing=True)
     )
     for row in rows:
         report.checked += 1

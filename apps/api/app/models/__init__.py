@@ -1,5 +1,6 @@
 """Table definitions. Import every model module here so Alembic sees all tables."""
 
+from app.models.annotation import Annotation
 from app.models.app_setting import AppSetting
 from app.models.base import Base
 from app.models.category import UNCLASSIFIED_CODE, Category, PriorityRule
@@ -16,6 +17,7 @@ from app.models.thread import Thread
 from app.models.user import AppUser, UserSession
 
 __all__ = [
+    "Annotation",
     "UNCLASSIFIED_CODE",
     "AppSetting",
     "AppUser",

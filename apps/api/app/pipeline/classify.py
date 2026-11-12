@@ -29,7 +29,7 @@ from app.llm import (
     classify,
 )
 from app.models import Category, Classification, Message, Thread
-from app.models.enums import CategoryCode, ResultSource, ReviewReason, SenderKind
+from app.models.enums import CategoryCode, ResultSource, ReviewReason, SenderKind, Signal
 
 logger = structlog.get_logger(__name__)
 
@@ -136,6 +136,7 @@ def classify_threads(
             selectinload(Thread.classification),
         )
         .order_by(Thread.id)
+        .with_for_update(of=Thread)
         .execution_options(populate_existing=True)
     ).all()
 
@@ -262,6 +263,10 @@ def _store(
             "signals": [s.value for s in output.signals],
         }
     for name, value in values.items():
+        if name == "signals" and "needs_reply" in locked:
+            value = [s for s in (value or []) if s != Signal.AWAITING_REPLY]
+            if Signal.AWAITING_REPLY in row.signals:
+                value.append(Signal.AWAITING_REPLY.value)
         if _field_name(name) not in locked:
             setattr(row, name, value)
 
@@ -276,6 +281,8 @@ def _store(
     row.review_reasons = reasons
     if not locked:
         row.source = ResultSource.LIVE
+    else:
+        row.source = ResultSource.ANNOTATION_OVERRIDE
     return reasons
 
 

@@ -16,6 +16,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, selectinload
 
+from app.learning.merge import merge_annotations
 from app.models import MailGroup, Message, Thread
 from app.models.enums import SenderKind, ThreadStatus
 from app.pipeline.thread_status import derive_status, thread_events
@@ -70,7 +71,8 @@ def assign_threads(
     ).all()
     domains = frozenset(d.lower() for d in company_domains)
     for message in pending:
-        message.sender_kind = sender_kind(message.from_address, domains)
+        if "sender_kind" not in message.locked_fields:
+            message.sender_kind = sender_kind(message.from_address, domains)
 
     touched: dict[int, None] = {}
     by_gmail_thread: dict[str, list[Message]] = defaultdict(list)
@@ -228,6 +230,12 @@ def _local_thread(
 
     target, *others = related
     if others:
+        # Serialize merging with classification and annotation changes on either thread.
+        list(
+            session.scalars(
+                select(Thread).where(Thread.id.in_(related)).order_by(Thread.id).with_for_update()
+            )
+        )
         latest_claim = session.scalar(
             select(func.max(Thread.claimed_at)).where(Thread.id.in_(related))
         )
@@ -235,6 +243,7 @@ def _local_thread(
         session.execute(
             update(Message).where(Message.thread_id.in_(others)).values(thread_id=target)
         )
+        merge_annotations(session, target, others)
         session.execute(delete(Thread).where(Thread.id.in_(others)))
         for other in others:
             touched.pop(other, None)

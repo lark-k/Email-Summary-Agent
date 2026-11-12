@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.errors import AppError, ErrorCode
 from app.models import Exclusion, FilterEntry, Message
 from app.models.enums import ExclusionKind, FilterAction, FilterTarget
 from app.pipeline.cleaning import CleaningRules, clean_messages
@@ -236,10 +237,14 @@ def apply_filters(
         select(Message)
         .where(Message.id.in_(ids), ~Message.exclusion.has())
         .order_by(Message.internal_date, Message.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     ).all()
 
     touched: dict[int, None] = {}
     for message in messages:
+        if "exclusion" in message.locked_fields:
+            continue
         report.checked += 1
         hit = evaluate(message, rules)
         if hit is None:
@@ -283,6 +288,9 @@ def restore_messages(
     """
     if not exclusions:
         return []
+    # A manual correction must be withdrawn through its audit record.
+    if any("exclusion" in e.message.locked_fields for e in exclusions):
+        raise AppError(ErrorCode.CONFLICT, 409, [{"code": "annotation_locked"}])
     message_ids = [e.message_id for e in exclusions]
     thread_ids = {e.message.thread_id for e in exclusions if e.message.thread_id is not None}
     for exclusion in exclusions:

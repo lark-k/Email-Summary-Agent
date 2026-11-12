@@ -20,6 +20,7 @@ class GroupMatch(StrEnum):
 
     LIST_ID = "list_id"
     TO_CC = "to_cc"
+    ANNOTATION = "annotation"
 
 
 class ThreadStatus(StrEnum):

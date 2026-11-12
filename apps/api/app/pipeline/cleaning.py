@@ -414,7 +414,11 @@ def clean_messages(
     query = select(Message).where(Message.id.in_(ids), ~Message.exclusion.has())
     if not force:
         query = query.where(Message.cleaned_body.is_(None))
-    for message in session.scalars(query.order_by(Message.id)):
+    for message in session.scalars(
+        query.order_by(Message.id).with_for_update().execution_options(populate_existing=True)
+    ):
+        if "cleaned_body" in message.locked_fields:
+            continue
         result = clean_body(message.body_text, message.body_html, rules)
         message.cleaned_body = result.text
         message.signature = result.signature

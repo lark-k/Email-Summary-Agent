@@ -86,6 +86,8 @@ class MessageDetail(BaseModel):
     body_text: str | None
     cleaned_body: str | None
     signature: str | None
+    locked_fields: list[str]
+    result_source: ResultSource
     attachment_names: list[str]
     groups: list[GroupInfo]
     exclusion: ExclusionInfo | None
@@ -230,6 +232,8 @@ def thread_detail(session: Session, thread_id: int) -> ThreadDetail:
                 body_text=m.body_text,
                 cleaned_body=m.cleaned_body,
                 signature=m.signature,
+                locked_fields=m.locked_fields,
+                result_source=m.result_source,
                 attachment_names=m.attachment_names,
                 groups=message_groups([m]),
                 exclusion=ExclusionInfo.model_validate(m.exclusion) if m.exclusion else None,
