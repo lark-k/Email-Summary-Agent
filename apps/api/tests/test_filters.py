@@ -5,20 +5,30 @@ from typing import Any
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.connectors import FileSource
 from app.core.config import Settings
-from app.models import Exclusion, MailGroup, Message, Thread
-from app.models.enums import ExclusionKind, ResultSource, ThreadStatus
+from app.models import Exclusion, FilterEntry, MailGroup, Message, Thread
+from app.models.enums import (
+    ExclusionKind,
+    FilterAction,
+    FilterTarget,
+    ResultSource,
+    ThreadStatus,
+)
+from app.pipeline.cleaning import load_cleaning_rules
 from app.pipeline.filters import (
     FilterRule,
     FilterRules,
     allow_rule,
     apply_filters,
     evaluate,
+    load_filter_rules,
     marketing,
     matching_domain,
+    restore_messages,
     system_notification,
 )
 from app.pipeline.ingest import ingest_messages
@@ -466,3 +476,111 @@ class TestSyntheticSamples:
             assert row.thread is not None
             assert row.thread.last_customer_message_at is None
             assert row.thread.status == ThreadStatus(manifest["threads"][entry["thread"]]["status"])
+
+
+def entry(action: FilterAction, target: FilterTarget, value: str) -> FilterEntry:
+    return FilterEntry(action=action, target=target, value=value)
+
+
+class TestStoredEntries:
+    def test_add_to_the_environment_lists(self) -> None:
+        allow, block = FilterAction.ALLOW, FilterAction.BLOCK
+        merged = RULES.with_entries(
+            [
+                entry(allow, FilterTarget.DOMAIN, "contoso.example"),
+                entry(allow, FilterTarget.SENDER, "news@promo.example"),
+                entry(block, FilterTarget.DOMAIN, "spam.example"),
+                entry(block, FilterTarget.SENDER, "bulk@x.example"),
+                entry(block, FilterTarget.KEYWORD, "Flash sale"),
+                entry(block, FilterTarget.KEYWORD, "限时特惠"),
+            ]
+        )
+
+        assert merged.allowed_domains == {"northwind.example", "contoso.example"}
+        assert merged.allowed_senders == {"vip@promo-blast.example", "news@promo.example"}
+        assert merged.blocked_domains == {"promo-blast.example", "spam.example"}
+        assert merged.blocked_senders == {"newsletter@deals.example", "bulk@x.example"}
+        assert merged.blocked_keywords == ("限时特惠", "Limited time offer", "Flash sale")
+
+    def test_no_entries_change_nothing(self) -> None:
+        assert RULES.with_entries([]) == RULES
+
+    def test_loaded_for_each_run(self, db_session: Session) -> None:
+        assert load_filter_rules(db_session, RULES) == RULES
+
+        db_session.add(entry(FilterAction.ALLOW, FilterTarget.SENDER, "news@promo.example"))
+        db_session.flush()
+
+        rules = load_filter_rules(db_session, RULES)
+        assert "news@promo.example" in rules.allowed_senders
+        assert evaluate(bulk(sender="news@promo.example"), rules) is None
+
+    @pytest.mark.parametrize(
+        ("action", "target", "value"),
+        [
+            (FilterAction.ALLOW, FilterTarget.KEYWORD, "sale"),
+            (FilterAction.ALLOW, FilterTarget.SENDER, "News@promo.example"),
+            (FilterAction.BLOCK, FilterTarget.DOMAIN, ""),
+        ],
+        ids=["allow_keyword", "uppercase", "empty"],
+    )
+    def test_constraints(
+        self, db_session: Session, action: FilterAction, target: FilterTarget, value: str
+    ) -> None:
+        db_session.add(entry(action, target, value))
+
+        with pytest.raises(IntegrityError):
+            db_session.flush()
+        db_session.rollback()
+
+    def test_keywords_keep_their_case_and_entries_are_unique(self, db_session: Session) -> None:
+        db_session.add(entry(FilterAction.BLOCK, FilterTarget.KEYWORD, "Flash Sale"))
+        db_session.flush()
+        db_session.add(entry(FilterAction.BLOCK, FilterTarget.KEYWORD, "Flash Sale"))
+
+        with pytest.raises(IntegrityError):
+            db_session.flush()
+        db_session.rollback()
+
+
+class TestRestore:
+    def test_deletes_the_exclusion_cleans_and_refreshes(self, db_session: Session) -> None:
+        run(
+            db_session,
+            msg("<q@x>", at(2, 9), subject="Automatic reply: away", body_text="Hi\n\n-- \nBob"),
+        )
+        apply_filters(
+            db_session,
+            [message_id(db_session, "<q@x>")],
+            rules=RULES,
+            company_domains=COMPANY_DOMAINS,
+        )
+        exclusion = db_session.scalars(select(Exclusion)).one()
+        message = exclusion.message
+        assert message.cleaned_body is None
+
+        restored = restore_messages(
+            db_session,
+            [exclusion],
+            company_domains=COMPANY_DOMAINS,
+            cleaning=load_cleaning_rules(),
+        )
+
+        assert restored == [message.id]
+        db_session.expire_all()
+        assert db_session.scalar(select(Exclusion)) is None
+        assert message.cleaned_body == "Hi"
+        assert message.thread is not None
+        assert message.thread.last_customer_message_at == message.internal_date
+
+    def test_nothing_to_restore(self, db_session: Session) -> None:
+        assert (
+            restore_messages(
+                db_session, [], company_domains=COMPANY_DOMAINS, cleaning=load_cleaning_rules()
+            )
+            == []
+        )
+
+
+def message_id(session: Session, rfc_message_id: str) -> int:
+    return session.scalars(select(Message.id).where(Message.rfc_message_id == rfc_message_id)).one()

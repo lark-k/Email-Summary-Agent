@@ -5,6 +5,7 @@ from app.models.category import UNCLASSIFIED_CODE, Category, PriorityRule
 from app.models.classification import Classification
 from app.models.digest import Delivery, Digest
 from app.models.exclusion import Exclusion
+from app.models.filter_entry import FilterEntry
 from app.models.job_run import JobRun
 from app.models.llm_usage import LLMUsage
 from app.models.mail_group import MailGroup, MessageGroup, in_unknown_group
@@ -22,6 +23,7 @@ __all__ = [
     "Delivery",
     "Digest",
     "Exclusion",
+    "FilterEntry",
     "JobRun",
     "LLMUsage",
     "MailGroup",

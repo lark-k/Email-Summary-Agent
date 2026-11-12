@@ -31,7 +31,7 @@ from app.pipeline.classify import (
     threads_to_classify,
 )
 from app.pipeline.cleaning import CleaningReport, CleaningRules, clean_messages, load_cleaning_rules
-from app.pipeline.filters import FilterReport, FilterRules, apply_filters
+from app.pipeline.filters import FilterReport, FilterRules, apply_filters, load_filter_rules
 from app.pipeline.ingest import IngestReport, ingest_messages
 from app.pipeline.priority import BoostRules, PriorityReport, prioritize_threads
 from app.pipeline.threads import ThreadingReport, assign_threads
@@ -43,6 +43,7 @@ logger = structlog.get_logger(__name__)
 class PipelineConfig:
     company_domains: tuple[str, ...]
     digest_sender: str
+    # From the environment; each run adds the entries stored in `filter_entry`.
     filters: FilterRules
     cleaning: CleaningRules
     classification: ClassificationPolicy
@@ -209,7 +210,10 @@ def _prepare(
 
     started = perf_counter()
     report.filters = f = apply_filters(
-        session, batch, rules=config.filters, company_domains=config.company_domains
+        session,
+        batch,
+        rules=load_filter_rules(session, config.filters),
+        company_domains=config.company_domains,
     )
     _record(
         report,

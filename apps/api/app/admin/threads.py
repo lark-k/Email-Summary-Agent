@@ -17,13 +17,17 @@ from sqlalchemy.orm import Session, load_only, selectinload
 from app.admin.auth import AppSettings, CurrentUser, DbSession
 from app.admin.common import (
     GroupInfo,
+    Page,
+    PageQuery,
+    Paging,
+    count_rows,
     get_group,
     kept_customer_mail,
+    local_days,
     message_groups,
     threads_in_group,
 )
 from app.core.errors import AppError, ErrorCode
-from app.digest.periods import daily_window
 from app.models import Category, Classification, Message, MessageGroup, Thread
 from app.models.category import UNCLASSIFIED_CODE
 from app.models.enums import (
@@ -35,8 +39,6 @@ from app.models.enums import (
     ThreadStatus,
 )
 from app.pipeline.priority import DEFAULT_PRIORITY
-
-MAX_PAGE_SIZE = 100
 
 
 class ThreadSummary(BaseModel):
@@ -58,13 +60,6 @@ class ThreadSummary(BaseModel):
     last_customer_message_at: datetime | None
     last_message_at: datetime | None
     message_count: int
-
-
-class ThreadPage(BaseModel):
-    items: list[ThreadSummary]
-    total: int
-    page: int
-    page_size: int
 
 
 class ExclusionInfo(BaseModel):
@@ -171,25 +166,20 @@ def _message_options(*columns: Any) -> Any:
 
 
 def list_threads(
-    session: Session,
-    *,
-    conditions: Sequence[ColumnElement[bool]],
-    page: int,
-    page_size: int,
-) -> ThreadPage:
+    session: Session, *, conditions: Sequence[ColumnElement[bool]], paging: Paging
+) -> Page[ThreadSummary]:
     base = (
         select(Thread.id)
         .outerjoin(Classification, Classification.thread_id == Thread.id)
         .where(Thread.last_customer_message_at.is_not(None), *conditions)
     )
-    total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
-    threads = session.scalars(
+    query = (
         select(Thread)
         .where(Thread.id.in_(base))
         .order_by(Thread.last_customer_message_at.desc(), Thread.id.desc())
-        .limit(page_size)
-        .offset((page - 1) * page_size)
-        .options(
+    )
+    threads = session.scalars(
+        paging.apply(query).options(
             selectinload(Thread.classification).selectinload(Classification.category),
             _message_options(
                 Message.id,
@@ -202,11 +192,9 @@ def list_threads(
         )
     ).all()
     unclassified = _unclassified(session)
-    return ThreadPage(
-        items=[ThreadSummary(**_summary_fields(t, unclassified)) for t in threads],
-        total=total,
-        page=page,
-        page_size=page_size,
+    return paging.wrap(
+        [ThreadSummary(**_summary_fields(t, unclassified)) for t in threads],
+        count_rows(session, base),
     )
 
 
@@ -254,11 +242,12 @@ def thread_detail(session: Session, thread_id: int) -> ThreadDetail:
 router = APIRouter(prefix="/api")
 
 
-@router.get("/threads", response_model=ThreadPage)
+@router.get("/threads", response_model=Page[ThreadSummary])
 def threads(
     user: CurrentUser,
     session: DbSession,
     settings: AppSettings,
+    paging: PageQuery,
     group_id: Annotated[int | None, Query(ge=1)] = None,
     category: Annotated[list[CategoryCode] | None, Query()] = None,
     priority: Annotated[list[Priority] | None, Query()] = None,
@@ -266,9 +255,7 @@ def threads(
     needs_review: bool | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
-    page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 20,
-) -> ThreadPage:
+) -> Page[ThreadSummary]:
     """Repeat `category`, `priority` or `status` to match any of the values.
 
     `date_from` and `date_to` are local business dates, both included and each optional:
@@ -290,18 +277,10 @@ def threads(
     if needs_review is not None:
         conditions.append(func.coalesce(Classification.needs_review, false()) == needs_review)
     if date_from is not None or date_to is not None:
-        if date_from is not None and date_to is not None and date_from > date_to:
-            raise AppError(
-                ErrorCode.VALIDATION_FAILED,
-                422,
-                [{"field": "query.date_to", "code": "before_date_from"}],
-            )
-        tz = settings.tz
-        start = daily_window(date_from, tz)[0] if date_from is not None else None
-        end = daily_window(date_to, tz)[1] if date_to is not None else None
+        start, end = local_days(date_from, date_to, settings.tz)
         active = select(Message.thread_id).where(*kept_customer_mail(start, end))
         conditions.append(Thread.id.in_(active))
-    return list_threads(session, conditions=conditions, page=page, page_size=page_size)
+    return list_threads(session, conditions=conditions, paging=paging)
 
 
 @router.get("/threads/{thread_id}", response_model=ThreadDetail)

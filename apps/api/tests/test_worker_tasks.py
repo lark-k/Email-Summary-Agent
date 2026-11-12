@@ -28,6 +28,7 @@ from app.worker.tasks import (
     DIGEST_RETRIES,
     DIGEST_WAIT_TIMEOUT,
     POLL_SECONDS,
+    SEND,
     SYNC,
     SYNC_FAILED,
     TOKEN_BUDGET_EXHAUSTED,
@@ -36,10 +37,11 @@ from app.worker.tasks import (
     classify_job,
     default_jobs,
     digest_job,
+    send_job,
     sync_job,
 )
 from tests.test_classify import Recorder
-from tests.test_digest_issue import Memory, rule
+from tests.test_digest_issue import Memory, issue, mail, rule
 from tests.test_threads import at, msg
 
 TZ = ZoneInfo("Asia/Shanghai")
@@ -422,18 +424,80 @@ class TestDigestJob:
         assert digests(db_session)[0].status is DigestStatus.FAILED
 
 
+class TestSendJob:
+    def run(self, services: WorkerServices) -> JobRun:
+        run = run_job(services.engine, services.factory, SEND, send_job(services))
+        assert run is not None
+        return run
+
+    def test_delivers_finalized_digests(
+        self, make: Any, db_session: Session, sender: Memory
+    ) -> None:
+        rule(db_session)
+        mail(db_session, quote())
+        issue(db_session, 2)
+
+        run = self.run(make())
+
+        assert run.status is JobStatus.SUCCEEDED
+        assert run.processed_count == 1
+        assert {k: run.details[k] for k in ("digests", "sent", "unsent", "failed")} == {
+            "digests": 1,
+            "sent": 1,
+            "unsent": 0,
+            "failed": 0,
+        }
+        assert sorted(m.recipient for m in sender.sent) == [ALICE, BOB]
+        assert digests(db_session)[0].status is DigestStatus.SENT
+
+    def test_nothing_to_send(self, make: Any, sender: Memory) -> None:
+        run = self.run(make())
+
+        assert (run.status, run.processed_count) == (JobStatus.SUCCEEDED, 0)
+        assert sender.sent == []
+
+    def test_waiting_retries_are_not_a_failure(
+        self, make: Any, db_session: Session, sender: Memory
+    ) -> None:
+        sender.failures[ALICE] = [SendError("delivery_failed", retryable=True)]
+        rule(db_session)
+        mail(db_session, quote())
+        issue(db_session, 2)
+
+        run = self.run(make())
+
+        assert run.status is JobStatus.SUCCEEDED
+        assert (run.details["sent"], run.details["unsent"]) == (0, 1)
+
+    def test_fails_without_retry_when_a_digest_failed(
+        self, make: Any, db_session: Session, sender: Memory
+    ) -> None:
+        sender.failures[ALICE] = [SendError("bad_address", retryable=False)]
+        rule(db_session, recipients=[ALICE])
+        mail(db_session, quote())
+        issue(db_session, 2)
+
+        run = self.run(make())
+
+        assert (run.status, run.error_code) == (JobStatus.FAILED, DELIVERY_FAILED)
+        assert run.details["retryable"] is False
+        assert digests(db_session)[0].status is DigestStatus.FAILED
+
+
 class TestDefaultJobs:
     def test_schedule(self, make: Any) -> None:
         jobs = {j.name: j for j in default_jobs(make())}
 
-        assert list(jobs) == [SYNC, CLASSIFY, DAILY_DIGEST, WEEKLY_DIGEST]
-        sync, classify = jobs[SYNC], jobs[CLASSIFY]
+        assert list(jobs) == [SYNC, CLASSIFY, SEND, DAILY_DIGEST, WEEKLY_DIGEST]
+        sync, classify, send = jobs[SYNC], jobs[CLASSIFY], jobs[SEND]
         assert isinstance(sync.trigger, IntervalTrigger)
         assert sync.trigger.interval == timedelta(minutes=5)
         assert isinstance(classify.trigger, IntervalTrigger)
         assert classify.trigger.interval == timedelta(minutes=1)
-        assert sync.start_now and classify.start_now
-        assert (sync.retries, classify.retries) == (0, 0)
+        assert isinstance(send.trigger, IntervalTrigger)
+        assert send.trigger.interval == timedelta(minutes=1)
+        assert sync.start_now and classify.start_now and send.start_now
+        assert (sync.retries, classify.retries, send.retries) == (0, 0, 0)
 
         wednesday = datetime(2026, 11, 11, 9, 0, tzinfo=TZ)
         daily, weekly = jobs[DAILY_DIGEST], jobs[WEEKLY_DIGEST]
@@ -451,6 +515,7 @@ class TestDefaultJobs:
         settings = SETTINGS.model_copy(
             update={
                 "sync_interval_minutes": 10,
+                "send_interval_minutes": 3,
                 "digest_send_time": time(7, 30),
                 "timezone": "UTC",
             }
@@ -458,6 +523,7 @@ class TestDefaultJobs:
         jobs = {j.name: j for j in default_jobs(make(settings=settings))}
 
         assert jobs[SYNC].trigger.interval == timedelta(minutes=10)  # type: ignore[attr-defined]
+        assert jobs[SEND].trigger.interval == timedelta(minutes=3)  # type: ignore[attr-defined]
         after = datetime(2026, 11, 11, 9, 0, tzinfo=UTC)
         assert jobs[DAILY_DIGEST].trigger.get_next_fire_time(None, after) == datetime(
             2026, 11, 12, 7, 30, tzinfo=UTC

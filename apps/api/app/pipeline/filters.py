@@ -18,8 +18,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.models import Exclusion, Message
-from app.models.enums import ExclusionKind
+from app.models import Exclusion, FilterEntry, Message
+from app.models.enums import ExclusionKind, FilterAction, FilterTarget
+from app.pipeline.cleaning import CleaningRules, clean_messages
 from app.pipeline.threads import domain_of, refresh_threads
 
 
@@ -59,6 +60,31 @@ class FilterRules:
             blocked_senders=frozenset(settings.blocked_senders),
             blocked_keywords=tuple(settings.blocked_keywords),
         )
+
+    def with_entries(self, entries: Iterable[FilterEntry]) -> "FilterRules":
+        """These lists plus the stored entries."""
+        lists: dict[tuple[FilterAction, FilterTarget], list[str]] = {}
+        for entry in entries:
+            lists.setdefault((entry.action, entry.target), []).append(entry.value)
+
+        def more(action: FilterAction, target: FilterTarget) -> list[str]:
+            return lists.get((action, target), [])
+
+        allow, block = FilterAction.ALLOW, FilterAction.BLOCK
+        sender, domain = FilterTarget.SENDER, FilterTarget.DOMAIN
+        keywords = dict.fromkeys([*self.blocked_keywords, *more(block, FilterTarget.KEYWORD)])
+        return FilterRules(
+            allowed_domains=self.allowed_domains | set(more(allow, domain)),
+            allowed_senders=self.allowed_senders | set(more(allow, sender)),
+            blocked_domains=self.blocked_domains | set(more(block, domain)),
+            blocked_senders=self.blocked_senders | set(more(block, sender)),
+            blocked_keywords=tuple(keywords),
+        )
+
+
+def load_filter_rules(session: Session, base: FilterRules) -> FilterRules:
+    """`base`, from the environment, plus the entries stored now; read for every run."""
+    return base.with_entries(session.scalars(select(FilterEntry).order_by(FilterEntry.id)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,3 +266,28 @@ def apply_filters(
     report.thread_ids = list(touched)
     refresh_threads(session, report.thread_ids, company_domains=company_domains)
     return report
+
+
+def restore_messages(
+    session: Session,
+    exclusions: Collection[Exclusion],
+    *,
+    company_domains: Collection[str],
+    cleaning: CleaningRules,
+) -> list[int]:
+    """Keep excluded mail after all; returns the restored message ids.
+
+    The exclusions are deleted and the mail is cleaned, so its threads count it as customer
+    activity and the next classification run picks them up. The filters only check new
+    mail, so restored mail is not excluded again.
+    """
+    if not exclusions:
+        return []
+    message_ids = [e.message_id for e in exclusions]
+    thread_ids = {e.message.thread_id for e in exclusions if e.message.thread_id is not None}
+    for exclusion in exclusions:
+        session.delete(exclusion)
+    session.flush()
+    clean_messages(session, message_ids, rules=cleaning)
+    refresh_threads(session, thread_ids, company_domains=company_domains)
+    return message_ids

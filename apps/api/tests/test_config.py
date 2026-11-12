@@ -28,6 +28,7 @@ ENV_VARS = (
     "MAIL_IMPORT_DIR",
     "SYNC_INTERVAL_MINUTES",
     "CLASSIFY_INTERVAL_MINUTES",
+    "SEND_INTERVAL_MINUTES",
     "DIGEST_SEND_TIME",
     "DIGEST_WAIT_MINUTES",
     "JOB_ALERT_AFTER_FAILURES",
@@ -89,6 +90,7 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.mail_import_dir is None
     assert settings.sync_interval_minutes == 5
     assert settings.classify_interval_minutes == 1
+    assert settings.send_interval_minutes == 1
     assert settings.digest_send_time == time(8, 0)
     assert settings.digest_wait_minutes == 30
     assert settings.job_alert_after_failures == 3
@@ -285,6 +287,7 @@ def test_worker_settings_read_from_environment(
 ) -> None:
     monkeypatch.setenv("MAIL_IMPORT_DIR", str(tmp_path))
     monkeypatch.setenv("SYNC_INTERVAL_MINUTES", "10")
+    monkeypatch.setenv("SEND_INTERVAL_MINUTES", "2")
     monkeypatch.setenv("DIGEST_SEND_TIME", "07:30")
     monkeypatch.setenv("DIGEST_WAIT_MINUTES", "45")
     monkeypatch.setenv("ALERT_RECIPIENTS", " Ops@Example.com ,, lead@example.com,ops@example.com")
@@ -293,6 +296,7 @@ def test_worker_settings_read_from_environment(
 
     assert settings.mail_import_dir == tmp_path
     assert settings.sync_interval_minutes == 10
+    assert settings.send_interval_minutes == 2
     assert settings.digest_send_time == time(7, 30)
     assert settings.digest_wait_minutes == 45
     assert settings.alert_recipients == ["ops@example.com", "lead@example.com"]
@@ -309,6 +313,7 @@ def test_empty_mail_import_dir_is_unset(monkeypatch: pytest.MonkeyPatch) -> None
     [
         ("SYNC_INTERVAL_MINUTES", "0"),
         ("CLASSIFY_INTERVAL_MINUTES", "61"),
+        ("SEND_INTERVAL_MINUTES", "0"),
         ("DIGEST_SEND_TIME", "25:00"),
         ("DIGEST_SEND_TIME", "08:00+08:00"),
         ("DIGEST_WAIT_MINUTES", "0"),

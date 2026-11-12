@@ -88,6 +88,7 @@ It runs these jobs, with times in `TIMEZONE`:
 | --- | --- | --- |
 | `sync` | at start, then every `SYNC_INTERVAL_MINUTES` (5) | fetch new mail, then thread, filter and clean it. With `MAIL_SOURCE=file` it imports `MAIL_IMPORT_DIR` each time, skipping mail already stored; without it, only mail `import` stored is processed |
 | `classify` | at start, then every `CLASSIFY_INTERVAL_MINUTES` (1) | classify threads with new customer mail and set priorities; fails while the daily token limit is reached or threads fail |
+| `send` | at start, then every `SEND_INTERVAL_MINUTES` (1) | deliver finalized digests that have not gone out, such as a revision resent from the console; fails without retry when a digest's deliveries run out of attempts |
 | `daily_digest` | daily at `DIGEST_SEND_TIME` (08:00) | sync, run classification until nothing is pending, finalize the previous day's digests while no sync runs, then send them |
 | `weekly_digest` | Mondays at `DIGEST_SEND_TIME` | the same for the previous Monday-to-Sunday week |
 
@@ -140,7 +141,28 @@ Both roles can read these. They count the way the daily digest does: a thread be
 | `GET /api/threads` | threads with kept customer mail, latest customer mail first, paged by `page` and `page_size` (20, at most 100) |
 | `GET /api/threads/{id}` | one thread: every message with original and cleaned text, groups and exclusion reason, and the stored model output |
 
+| `GET /api/digests/daily?date=&group_id=&category=&priority=` | the daily digest content of `date` (default the previous business day), built from current data; `priority` narrows only the sections |
+| `GET /api/digests/weekly?week=&group_id=&category=` | the weekly digest content of the week starting on Monday `week` (default the previous week); another weekday answers `422 not_monday` |
+| `GET /api/digests` | issued digests with their deliveries, newest period first, paged |
+| `GET /api/digests/{id}` | one issued digest with its rule snapshot, content and rendered HTML and text |
+| `GET /api/jobs` | worker job runs, newest first, paged |
+| `GET /api/exclusions` | excluded mail with the reason, newest mail first, paged |
+
 `/api/threads` filters by `group_id`, `category`, `priority`, `status`, `needs_review` and the local dates `date_from` / `date_to` (both included, each optional). Repeat `category`, `priority` or `status` to match any of the values, e.g. `?priority=high&priority=medium`. Threads with only ads or notifications are left out; the excluded list will show them.
+
+`/api/digests` filters by `period`, `rule_id`, `status` and the local dates `date_from` / `date_to` on the period start; `/api/jobs` by `job_name` and `status`; `/api/exclusions` by `kind`, `group_id` and the local dates of the mail. Paged lists take `page` and `page_size` (20, at most 100) and return `items`, `total`, `page` and `page_size`.
+
+### Console actions
+
+Only admins can do these; each is logged with the admin's id.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/digests/{id}/resend` | issue a new revision of the digest's period for its rule; the worker's `send` job delivers it. Only the latest revision, once sent or failed, can be resent: otherwise `409` with `not_latest_revision` or `digest_in_progress`, and `rule_inactive` when the rule is disabled or now has another period |
+| `POST /api/exclusions/{id}/restore` | bring one excluded message back: it is cleaned, and its thread is classified on the next run when the message is newer than the mail the thread was last classified on |
+| `POST /api/exclusions/{id}/allow` `{"target": "sender" \| "domain"}` | allow the ad's sender, or its domain and subdomains, from now on, and restore its marketing exclusions that came from filtering; `409 not_marketing` for other reasons, `no_sender` without a sender address |
+
+Allowed senders and domains are stored in the database and apply on top of the allow and block lists in the environment from the next sync.
 
 ## Conventions
 

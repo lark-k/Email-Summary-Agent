@@ -5,9 +5,12 @@ received kept customer mail that day, and to a group when any of its mail reache
 """
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
+from fastapi import Depends, Query
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import ColumnElement, Date, Select, cast, func, select
 from sqlalchemy.orm import Session
@@ -16,6 +19,52 @@ from app.core.errors import AppError, ErrorCode
 from app.digest.periods import daily_window
 from app.models import MailGroup, Message, MessageGroup
 from app.models.enums import SenderKind
+
+MAX_PAGE_SIZE = 100
+
+
+class Page[T](BaseModel):
+    items: list[T]
+    total: int
+    page: int
+    page_size: int
+
+
+@dataclass(frozen=True, slots=True)
+class Paging:
+    page: Annotated[int, Query(ge=1)] = 1
+    page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 20
+
+    def apply(self, query: Select[Any]) -> Select[Any]:
+        return query.limit(self.page_size).offset((self.page - 1) * self.page_size)
+
+    def wrap[T](self, items: list[T], total: int) -> Page[T]:
+        return Page[T](items=items, total=total, page=self.page, page_size=self.page_size)
+
+
+PageQuery = Annotated[Paging, Depends()]
+
+
+def count_rows(session: Session, query: Select[Any]) -> int:
+    return session.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
+
+
+def local_days(
+    first: date | None, last: date | None, tz: ZoneInfo
+) -> tuple[datetime | None, datetime | None]:
+    """`[first 00:00, last + 1 00:00)` in UTC; a missing date leaves that side open.
+
+    Raises a validation error when `last` comes before `first`.
+    """
+    if first is not None and last is not None and first > last:
+        raise AppError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            [{"field": "query.date_to", "code": "before_date_from"}],
+        )
+    start = daily_window(first, tz)[0] if first is not None else None
+    end = daily_window(last, tz)[1] if last is not None else None
+    return start, end
 
 
 class GroupInfo(BaseModel):

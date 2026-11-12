@@ -1,4 +1,4 @@
-"""The worker's scheduled jobs: sync, classify, and the daily and weekly digests.
+"""The worker's scheduled jobs: sync, classify, send, and the daily and weekly digests.
 
 A digest job first runs a sync of its own, waiting while a scheduled sync holds the lock,
 then runs classification until no thread is pending, then finalizes the period's digests
@@ -24,7 +24,7 @@ from app.connectors import MailSource, create_mail_source
 from app.core.config import Settings
 from app.core.db import session_scope
 from app.delivery import EmailSender, create_email_sender
-from app.digest.issue import DELIVERY_FAILED, issue_digests, send_digest
+from app.digest.issue import DELIVERY_FAILED, issue_digests, send_digest, send_pending
 from app.digest.periods import previous_business_day, previous_week_start
 from app.llm import LLMClient, create_llm_client
 from app.models.enums import DigestPeriod, DigestStatus, JobStatus
@@ -35,6 +35,7 @@ from app.worker.scheduler import ScheduledJob
 
 SYNC = "sync"
 CLASSIFY = "classify"
+SEND = "send"
 DAILY_DIGEST = "daily_digest"
 WEEKLY_DIGEST = "weekly_digest"
 DIGEST_RETRIES = 3
@@ -177,6 +178,41 @@ def digest_job(services: WorkerServices, period: DigestPeriod) -> Job:
     return run
 
 
+def send_job(services: WorkerServices) -> Job:
+    """Deliver finalized digests not out yet; processed counts the digests attempted.
+
+    This sends revisions an admin resent and picks up deliveries a digest job left, also
+    after a worker restart. Fails without retry when a digest ran out of attempts.
+    """
+
+    def run(context: JobContext) -> JobResult:
+        s = services
+        statuses = Counter(
+            send_pending(
+                s.factory, s.sender, sender_address=s.settings.digest_sender, clock=s.clock
+            ).values()
+        )
+        result = JobResult(
+            processed=statuses.total(),
+            details={
+                "digests": statuses.total(),
+                "sent": statuses[DigestStatus.SENT],
+                "unsent": statuses[DigestStatus.FINALIZED],
+                "failed": statuses[DigestStatus.FAILED],
+            },
+        )
+        if statuses[DigestStatus.FAILED]:
+            raise JobError(
+                DELIVERY_FAILED,
+                f"{statuses[DigestStatus.FAILED]} digests failed",
+                retryable=False,
+                result=result,
+            )
+        return result
+
+    return run
+
+
 def _check_deadline(
     s: WorkerServices, deadline: datetime, details: dict[str, Any], detail: str
 ) -> None:
@@ -247,6 +283,12 @@ def default_jobs(services: WorkerServices) -> list[ScheduledJob]:
             CLASSIFY,
             IntervalTrigger(minutes=settings.classify_interval_minutes, timezone=tz),
             classify_job(services),
+            start_now=True,
+        ),
+        ScheduledJob(
+            SEND,
+            IntervalTrigger(minutes=settings.send_interval_minutes, timezone=tz),
+            send_job(services),
             start_now=True,
         ),
         ScheduledJob(

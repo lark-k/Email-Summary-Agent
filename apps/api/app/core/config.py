@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     mail_import_dir: Path | None = None
     sync_interval_minutes: int = Field(default=5, ge=1, le=60)
     classify_interval_minutes: int = Field(default=1, ge=1, le=60)
+    # Delivers finalized digests that are not out yet, such as a revision an admin resent.
+    send_interval_minutes: int = Field(default=1, ge=1, le=60)
     # Daily digests go out every day at this time, weekly digests on Mondays.
     digest_send_time: time = time(8, 0)
     # Longest wait for sync and classification before a digest; then it fails unsent.

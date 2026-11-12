@@ -40,6 +40,21 @@ class ExclusionKind(StrEnum):
     SYSTEM_NOTIFICATION = "system_notification"
 
 
+class FilterAction(StrEnum):
+    """An allow entry keeps mail out of every ad rule; a block entry marks it as an ad."""
+
+    ALLOW = "allow"
+    BLOCK = "block"
+
+
+class FilterTarget(StrEnum):
+    SENDER = "sender"
+    # Also matches subdomains.
+    DOMAIN = "domain"
+    # Matched against the subject, case-insensitively; block entries only.
+    KEYWORD = "keyword"
+
+
 class DigestPeriod(StrEnum):
     DAILY = "daily"
     WEEKLY = "weekly"
