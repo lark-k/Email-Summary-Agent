@@ -1,9 +1,11 @@
-"""Shared pieces of the console read APIs: groups, local dates and the kept customer mail.
+"""Shared pieces of the console APIs: paging, errors, input checks, groups, local dates and
+the kept customer mail.
 
 The counts and filters follow the digests: a thread belongs to a local business day when it
 received kept customer mail that day, and to a group when any of its mail reached the group.
 """
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -11,10 +13,19 @@ from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+)
+from pydantic_core import PydanticCustomError
 from sqlalchemy import ColumnElement, Date, Select, cast, func, select
 from sqlalchemy.orm import Session
 
+from app.admin.auth import normalize_email
 from app.core.errors import AppError, ErrorCode
 from app.digest.periods import daily_window
 from app.models import MailGroup, Message, MessageGroup
@@ -47,6 +58,55 @@ PageQuery = Annotated[Paging, Depends()]
 
 def count_rows(session: Session, query: Select[Any]) -> int:
     return session.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
+
+
+def conflict(code: str) -> AppError:
+    return AppError(ErrorCode.CONFLICT, 409, [{"code": code}])
+
+
+def invalid(field: str, code: str) -> AppError:
+    return AppError(ErrorCode.VALIDATION_FAILED, 422, [{"field": field, "code": code}])
+
+
+DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}")
+
+
+def clean_domain(value: str) -> str:
+    """Lowercase, without a leading `@`; raises `invalid_domain` for anything else."""
+    domain = value.strip().lstrip("@").lower()
+    if not DOMAIN.fullmatch(domain):
+        raise PydanticCustomError("invalid_domain", "not a domain")
+    return domain
+
+
+def clean_email(value: str) -> str:
+    """Lowercase and trimmed; raises `invalid_email` for something that is not an address."""
+    try:
+        email = normalize_email(value)
+    except ValueError:
+        raise PydanticCustomError("invalid_email", "not an email address") from None
+    if not DOMAIN.fullmatch(email.partition("@")[2]):
+        raise PydanticCustomError("invalid_email", "not an email address")
+    return email
+
+
+def unique[T](values: Iterable[T]) -> list[T]:
+    return list(dict.fromkeys(values))
+
+
+Email = Annotated[str, Field(max_length=320), AfterValidator(clean_email)]
+Domain = Annotated[str, Field(max_length=253), AfterValidator(clean_domain)]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+def _not_null(value: object) -> object:
+    if value is None:
+        raise PydanticCustomError("null_not_allowed", "may be left out but not null")
+    return value
+
+
+# For update fields that may be left out but not cleared, e.g. `Annotated[str | None, NOT_NULL]`.
+NOT_NULL = BeforeValidator(_not_null)
 
 
 def local_days(

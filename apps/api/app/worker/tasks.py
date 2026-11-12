@@ -5,7 +5,7 @@ then runs classification until no thread is pending, then finalizes the period's
 under the sync lock and sends them. Sync and classification share `DIGEST_WAIT_MINUTES`;
 past it nothing is sent and the job fails without retry, for an admin to run again.
 Deliveries that fail are retried with the job; a digest that ran out of attempts needs a
-new revision.
+new revision. The digest jobs move when an admin changes the send time in the console.
 """
 
 import time
@@ -13,8 +13,12 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from datetime import time as dt_time
 from typing import Any
+from zoneinfo import ZoneInfo
 
+import structlog
+from apscheduler.schedulers.base import BaseScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import Engine
@@ -22,6 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.connectors import MailSource, create_mail_source
 from app.core.config import Settings
+from app.core.console_settings import load_send_time
 from app.core.db import session_scope
 from app.delivery import EmailSender, create_email_sender
 from app.digest.issue import DELIVERY_FAILED, issue_digests, send_digest, send_pending
@@ -40,6 +45,11 @@ DAILY_DIGEST = "daily_digest"
 WEEKLY_DIGEST = "weekly_digest"
 DIGEST_RETRIES = 3
 POLL_SECONDS = 30.0
+# Not a job: it never runs through `run_job` or writes `job_run`.
+SEND_TIME_WATCH = "send_time_watch"
+SEND_TIME_CHECK_SECONDS = 60
+
+logger = structlog.get_logger(__name__)
 
 TOKEN_BUDGET_EXHAUSTED = "token_budget_exhausted"
 CLASSIFICATION_FAILED = "classification_failed"
@@ -268,10 +278,24 @@ def _wait_for_classification(
             s.sleep(s.poll_seconds)
 
 
-def default_jobs(services: WorkerServices) -> list[ScheduledJob]:
+def send_time(services: WorkerServices) -> dt_time:
+    """The digest send time saved in the console, else the one from the environment."""
+    with session_scope(services.factory) as session:
+        return load_send_time(session, services.settings.digest_send_time)
+
+
+def digest_triggers(at: dt_time, tz: ZoneInfo) -> dict[str, CronTrigger]:
+    return {
+        DAILY_DIGEST: CronTrigger(hour=at.hour, minute=at.minute, timezone=tz),
+        WEEKLY_DIGEST: CronTrigger(day_of_week="mon", hour=at.hour, minute=at.minute, timezone=tz),
+    }
+
+
+def default_jobs(services: WorkerServices, at: dt_time | None = None) -> list[ScheduledJob]:
+    """The worker's jobs; digests go out at `at`, by default the current send time."""
     settings = services.settings
     tz = settings.tz
-    at = settings.digest_send_time
+    triggers = digest_triggers(at or send_time(services), tz)
     return [
         ScheduledJob(
             SYNC,
@@ -293,14 +317,45 @@ def default_jobs(services: WorkerServices) -> list[ScheduledJob]:
         ),
         ScheduledJob(
             DAILY_DIGEST,
-            CronTrigger(hour=at.hour, minute=at.minute, timezone=tz),
+            triggers[DAILY_DIGEST],
             digest_job(services, DigestPeriod.DAILY),
             retries=DIGEST_RETRIES,
         ),
         ScheduledJob(
             WEEKLY_DIGEST,
-            CronTrigger(day_of_week="mon", hour=at.hour, minute=at.minute, timezone=tz),
+            triggers[WEEKLY_DIGEST],
             digest_job(services, DigestPeriod.WEEKLY),
             retries=DIGEST_RETRIES,
         ),
     ]
+
+
+class SendTimeWatch:
+    """Moves the digest jobs when an admin changes the send time, without a restart."""
+
+    def __init__(self, services: WorkerServices, scheduler: BaseScheduler, at: dt_time) -> None:
+        self.services = services
+        self.scheduler = scheduler
+        # The time the digest jobs are scheduled at.
+        self.at = at
+
+    def __call__(self) -> None:
+        at = send_time(self.services)
+        if at == self.at:
+            return
+        for name, trigger in digest_triggers(at, self.services.settings.tz).items():
+            self.scheduler.reschedule_job(name, trigger=trigger)
+        logger.info(
+            "digest_send_time_changed", previous=self.at.isoformat(), send_time=at.isoformat()
+        )
+        self.at = at
+
+
+def watch_send_time(services: WorkerServices, scheduler: BaseScheduler, at: dt_time) -> None:
+    """Check the send time every minute; `at` is the time `default_jobs` scheduled."""
+    scheduler.add_job(
+        SendTimeWatch(services, scheduler, at),
+        IntervalTrigger(seconds=SEND_TIME_CHECK_SECONDS, timezone=services.settings.tz),
+        id=SEND_TIME_WATCH,
+        name=SEND_TIME_WATCH,
+    )

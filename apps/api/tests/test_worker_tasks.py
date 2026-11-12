@@ -6,6 +6,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import Engine, select
@@ -16,10 +17,11 @@ from app.core.config import Settings
 from app.delivery import SendError
 from app.digest.issue import DELIVERY_FAILED
 from app.llm import FakeLLM, LLMClient, LLMError, TokenLimitExceeded
-from app.models import Classification, Digest, JobRun, MailGroup, Message
+from app.models import AppSetting, Classification, Digest, JobRun, MailGroup, Message
 from app.models.enums import DigestPeriod, DigestStatus, JobStatus, MessageSource
 from app.pipeline.run import PipelineConfig
 from app.worker import JobContext, job_lock, run_job
+from app.worker.scheduler import create_scheduler
 from app.worker.tasks import (
     CLASSIFICATION_FAILED,
     CLASSIFY,
@@ -29,16 +31,20 @@ from app.worker.tasks import (
     DIGEST_WAIT_TIMEOUT,
     POLL_SECONDS,
     SEND,
+    SEND_TIME_WATCH,
     SYNC,
     SYNC_FAILED,
     TOKEN_BUDGET_EXHAUSTED,
     WEEKLY_DIGEST,
+    SendTimeWatch,
     WorkerServices,
     classify_job,
     default_jobs,
     digest_job,
     send_job,
+    send_time,
     sync_job,
+    watch_send_time,
 )
 from tests.test_classify import Recorder
 from tests.test_digest_issue import Memory, issue, mail, rule
@@ -528,6 +534,75 @@ class TestDefaultJobs:
         assert jobs[DAILY_DIGEST].trigger.get_next_fire_time(None, after) == datetime(
             2026, 11, 12, 7, 30, tzinfo=UTC
         )
+
+    def test_uses_the_send_time_saved_in_the_console(self, make: Any, db_session: Session) -> None:
+        db_session.add(AppSetting(id=1, digest_send_time=time(9, 15)))
+        db_session.flush()
+        services = make()
+
+        jobs = {j.name: j for j in default_jobs(services)}
+
+        assert send_time(services) == time(9, 15)
+        assert _next_fire(jobs[DAILY_DIGEST].trigger) == datetime(2026, 11, 11, 9, 15, tzinfo=TZ)
+        assert _next_fire(jobs[WEEKLY_DIGEST].trigger) == datetime(2026, 11, 16, 9, 15, tzinfo=TZ)
+
+    def test_given_send_time(self, make: Any) -> None:
+        jobs = {j.name: j for j in default_jobs(make(), time(6, 45))}
+
+        assert _next_fire(jobs[DAILY_DIGEST].trigger) == datetime(2026, 11, 11, 6, 45, tzinfo=TZ)
+
+
+def _next_fire(trigger: Any, after: datetime = datetime(2026, 11, 11, 6, 0, tzinfo=TZ)) -> Any:
+    return trigger.get_next_fire_time(None, after)
+
+
+class TestSendTimeWatch:
+    @pytest.fixture
+    def scheduler(self, make: Any, db_engine: Engine) -> Iterator[Any]:
+        services = make()
+        scheduler = create_scheduler(
+            db_engine,
+            services.factory,
+            default_jobs(services, time(8, 0)),
+            tz=TZ,
+            scheduler_cls=BackgroundScheduler,
+        )
+        watch_send_time(services, scheduler, time(8, 0))
+        yield scheduler, services
+
+    def watch(self, scheduler: Any) -> SendTimeWatch:
+        watch = scheduler.get_job(SEND_TIME_WATCH).func
+        assert isinstance(watch, SendTimeWatch)
+        return watch
+
+    def test_checks_every_minute(self, scheduler: Any) -> None:
+        sched, _ = scheduler
+        job = sched.get_job(SEND_TIME_WATCH)
+
+        assert job.trigger.interval == timedelta(minutes=1)
+
+    def test_moves_the_digests_to_a_new_send_time(
+        self, scheduler: Any, db_session: Session
+    ) -> None:
+        sched, _ = scheduler
+        db_session.add(AppSetting(id=1, digest_send_time=time(9, 30)))
+        db_session.flush()
+
+        self.watch(sched)()
+
+        daily, weekly = sched.get_job(DAILY_DIGEST), sched.get_job(WEEKLY_DIGEST)
+        assert _next_fire(daily.trigger) == datetime(2026, 11, 11, 9, 30, tzinfo=TZ)
+        assert _next_fire(weekly.trigger) == datetime(2026, 11, 16, 9, 30, tzinfo=TZ)
+        assert self.watch(sched).at == time(9, 30)
+        assert daily.args[0].name == DAILY_DIGEST
+
+    def test_leaves_the_digests_while_the_time_is_unchanged(self, scheduler: Any) -> None:
+        sched, _ = scheduler
+        before = sched.get_job(DAILY_DIGEST).trigger
+
+        self.watch(sched)()
+
+        assert sched.get_job(DAILY_DIGEST).trigger is before
 
 
 class TestServices:

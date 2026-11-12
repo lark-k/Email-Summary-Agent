@@ -1,8 +1,9 @@
 """Excluded mail: list ads and system notifications, restore them or allow-list the sender.
 
 The list counts like the overview: by each message's local business date, and in a group
-when its thread reached the group. Restoring deletes the exclusion and cleans the mail, so
-the thread is classified again on the next run. Allow-listing adds a stored allow entry for
+when its thread reached the group. Restoring deletes the exclusion and cleans the mail; the
+thread is classified on the next run when the mail is newer than its classification.
+Allow-listing adds a stored allow entry for
 the sender or their domain, which also keeps their future mail, and restores the ads from
 them that the rules excluded; it does not apply to system notifications.
 """
@@ -28,6 +29,7 @@ from app.admin.common import (
     threads_in_group,
 )
 from app.core.config import Settings
+from app.core.console_settings import load_company_domains
 from app.core.errors import AppError, ErrorCode
 from app.models import Exclusion, FilterEntry, Message, MessageGroup
 from app.models.enums import ExclusionKind, FilterAction, FilterTarget, ResultSource
@@ -76,7 +78,7 @@ class AllowRequest(BaseModel):
 
 
 class RestoreResult(BaseModel):
-    # Messages kept after all, and their threads, which are classified on the next run.
+    # Messages kept after all, and their threads.
     message_ids: list[int]
     thread_ids: list[int]
 
@@ -128,7 +130,7 @@ def _restore(session: Session, exclusions: list[Exclusion], settings: Settings) 
     message_ids = restore_messages(
         session,
         exclusions,
-        company_domains=settings.company_domains,
+        company_domains=load_company_domains(session, settings.company_domains),
         cleaning=load_cleaning_rules(settings.cleaning_rules_file),
     )
     return RestoreResult(message_ids=sorted(message_ids), thread_ids=thread_ids)

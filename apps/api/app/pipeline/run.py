@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.connectors.base import FetchFailure, NormalizedMessage
 from app.core.config import Settings
+from app.core.console_settings import load_company_domains
 from app.core.db import session_scope
 from app.llm import LLMClient
 from app.models import Classification, Message
@@ -41,6 +42,7 @@ logger = structlog.get_logger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class PipelineConfig:
+    # From the environment; each run uses the domains saved in the console instead, if any.
     company_domains: tuple[str, ...]
     digest_sender: str
     # From the environment; each run adds the entries stored in `filter_entry`.
@@ -194,10 +196,11 @@ def _prepare(
     )
 
     started = perf_counter()
+    domains = load_company_domains(session, config.company_domains)
     batch = list(
         session.scalars(select(Message.id).where(Message.thread_id.is_(None)).order_by(Message.id))
     )
-    report.threading = t = assign_threads(session, batch, company_domains=config.company_domains)
+    report.threading = t = assign_threads(session, batch, company_domains=domains)
     _record(
         report,
         "threads",
@@ -213,7 +216,7 @@ def _prepare(
         session,
         batch,
         rules=load_filter_rules(session, config.filters),
-        company_domains=config.company_domains,
+        company_domains=domains,
     )
     _record(
         report,

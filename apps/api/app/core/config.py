@@ -19,6 +19,8 @@ AuthModeKind = Literal["dev", "google"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 LogFormat = Literal["json", "console"]
 
+MAX_RETENTION_DAYS = 3650
+
 
 class Settings(BaseSettings):
     # The repository-root `.env` is found from both the repo root and `apps/api`.
@@ -36,6 +38,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://email_digest:email_digest@127.0.0.1:5432/email_digest"
 
     # Comma-separated in the environment, e.g. `COMPANY_DOMAINS=example.com,example.cn`.
+    # Company domains, the send time and retention can be changed in the console, which
+    # then takes precedence; these are the defaults until an admin saves a value.
     company_domains: Annotated[list[str], NoDecode] = Field(default_factory=list)
     timezone: str = "Asia/Shanghai"
     low_confidence_threshold: float = Field(default=0.70, ge=0.0, le=1.0)
@@ -85,6 +89,14 @@ class Settings(BaseSettings):
     blocked_keywords: Annotated[list[str], NoDecode] = Field(default_factory=list)
     # Body cleaning rules (TOML); the bundled `app/pipeline/cleaning_rules.toml` when unset.
     cleaning_rules_file: Path | None = None
+
+    # Retention in days: mail bodies, example texts, held-out evaluation snapshots, delivery
+    # and job logs, admin audit records. Stored for the console; cleanup comes later.
+    body_retention_days: int = Field(default=90, ge=1, le=MAX_RETENTION_DAYS)
+    example_retention_days: int = Field(default=90, ge=1, le=MAX_RETENTION_DAYS)
+    eval_retention_days: int = Field(default=180, ge=1, le=MAX_RETENTION_DAYS)
+    log_retention_days: int = Field(default=365, ge=1, le=MAX_RETENTION_DAYS)
+    audit_retention_days: int = Field(default=730, ge=1, le=MAX_RETENTION_DAYS)
 
     # OpenAI-compatible model service, used when `LLM_PROVIDER=openai`. The chat
     # completions endpoint is `<LLM_BASE_URL>/chat/completions`.

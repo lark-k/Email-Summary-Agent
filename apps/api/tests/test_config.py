@@ -41,6 +41,11 @@ ENV_VARS = (
     "BLOCKED_SENDERS",
     "BLOCKED_KEYWORDS",
     "CLEANING_RULES_FILE",
+    "BODY_RETENTION_DAYS",
+    "EXAMPLE_RETENTION_DAYS",
+    "EVAL_RETENTION_DAYS",
+    "LOG_RETENTION_DAYS",
+    "AUDIT_RETENTION_DAYS",
     "LLM_BASE_URL",
     "LLM_API_KEY",
     "LLM_MODEL",
@@ -101,6 +106,9 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.allowed_senders == settings.blocked_senders == []
     assert settings.blocked_keywords == []
     assert settings.cleaning_rules_file is None
+    assert (settings.body_retention_days, settings.example_retention_days) == (90, 90)
+    assert (settings.eval_retention_days, settings.log_retention_days) == (180, 365)
+    assert settings.audit_retention_days == 730
     assert settings.llm_base_url == "https://api.deepseek.com"
     assert settings.llm_api_key is None
     assert settings.llm_model == "deepseek-chat"
@@ -324,6 +332,25 @@ def test_empty_mail_import_dir_is_unset(monkeypatch: pytest.MonkeyPatch) -> None
 def test_invalid_worker_setting_is_rejected(
     monkeypatch: pytest.MonkeyPatch, name: str, value: str
 ) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        make_settings()
+
+
+def test_retention_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BODY_RETENTION_DAYS", "30")
+    monkeypatch.setenv("AUDIT_RETENTION_DAYS", "3650")
+
+    settings = make_settings()
+
+    assert (settings.body_retention_days, settings.audit_retention_days) == (30, 3650)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"), [("BODY_RETENTION_DAYS", "0"), ("LOG_RETENTION_DAYS", "3651")]
+)
+def test_retention_is_bounded(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
     monkeypatch.setenv(name, value)
 
     with pytest.raises(ValidationError):

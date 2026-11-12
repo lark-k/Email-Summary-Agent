@@ -4,8 +4,11 @@ from app.admin.auth import AdminUser, CurrentUser, current_user, require_admin
 from app.admin.auth import router as auth_router
 from app.admin.digests import router as digests_router
 from app.admin.exclusions import router as exclusions_router
+from app.admin.filter_entries import router as filter_entries_router
 from app.admin.jobs import router as jobs_router
 from app.admin.overview import router as overview_router
+from app.admin.recipient_rules import router as recipient_rules_router
+from app.admin.settings import router as settings_router
 from app.admin.threads import router as threads_router
 
 router = APIRouter()
@@ -15,5 +18,8 @@ router.include_router(threads_router)
 router.include_router(digests_router)
 router.include_router(jobs_router)
 router.include_router(exclusions_router)
+router.include_router(settings_router)
+router.include_router(recipient_rules_router)
+router.include_router(filter_entries_router)
 
 __all__ = ["AdminUser", "CurrentUser", "current_user", "require_admin", "router"]

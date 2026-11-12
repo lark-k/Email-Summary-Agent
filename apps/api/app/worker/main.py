@@ -19,7 +19,7 @@ from app.core.db import create_db_engine, create_session_factory, ping
 from app.core.logging import configure_logging
 from app.worker.alerts import JobAlerts
 from app.worker.scheduler import ScheduledJob, create_scheduler
-from app.worker.tasks import WorkerServices, default_jobs
+from app.worker.tasks import WorkerServices, default_jobs, send_time, watch_send_time
 
 logger = structlog.get_logger(__name__)
 
@@ -56,7 +56,8 @@ def main(
             except ValueError as exc:
                 logger.error("worker_config_invalid", error=str(exc))
                 return EXIT_ERROR
-            jobs = default_jobs(services)
+            at = send_time(services)
+            jobs = default_jobs(services, at)
             alerts = JobAlerts(
                 factory,
                 services.sender,
@@ -69,6 +70,8 @@ def main(
         scheduler = create_scheduler(
             engine, factory, jobs, tz=settings.tz, alerts=alerts, scheduler_cls=scheduler_cls
         )
+        if services is not None:
+            watch_send_time(services, scheduler, at)
         previous = signal.signal(signal.SIGTERM, _exit_on_signal)
         logger.info("worker_started", jobs=[j.name for j in jobs], timezone=settings.timezone)
         try:

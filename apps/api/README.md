@@ -89,8 +89,10 @@ It runs these jobs, with times in `TIMEZONE`:
 | `sync` | at start, then every `SYNC_INTERVAL_MINUTES` (5) | fetch new mail, then thread, filter and clean it. With `MAIL_SOURCE=file` it imports `MAIL_IMPORT_DIR` each time, skipping mail already stored; without it, only mail `import` stored is processed |
 | `classify` | at start, then every `CLASSIFY_INTERVAL_MINUTES` (1) | classify threads with new customer mail and set priorities; fails while the daily token limit is reached or threads fail |
 | `send` | at start, then every `SEND_INTERVAL_MINUTES` (1) | deliver finalized digests that have not gone out, such as a revision resent from the console; fails without retry when a digest's deliveries run out of attempts |
-| `daily_digest` | daily at `DIGEST_SEND_TIME` (08:00) | sync, run classification until nothing is pending, finalize the previous day's digests while no sync runs, then send them |
-| `weekly_digest` | Mondays at `DIGEST_SEND_TIME` | the same for the previous Monday-to-Sunday week |
+| `daily_digest` | daily at the send time (`DIGEST_SEND_TIME`, 08:00) | sync, run classification until nothing is pending, finalize the previous day's digests while no sync runs, then send them |
+| `weekly_digest` | Mondays at the send time | the same for the previous Monday-to-Sunday week |
+
+The worker checks every minute for a send time saved in the console and moves both digest jobs to it without a restart. Moving the time later on a day whose digests already went out runs the job again, which only sends what is still undelivered.
 
 A digest job gives sync and classification `DIGEST_WAIT_MINUTES` (30) in total; past that it sends nothing and fails without retry, so an admin can run it again. When a delivery fails, the digest job is retried after 2, 4 and 8 minutes, the delays of the delivery retries; a digest whose deliveries ran out of attempts needs a new revision. Retries are kept in memory, so a worker restart drops them.
 
@@ -163,6 +165,24 @@ Only admins can do these; each is logged with the admin's id.
 | `POST /api/exclusions/{id}/allow` `{"target": "sender" \| "domain"}` | allow the ad's sender, or its domain and subdomains, from now on, and restore its marketing exclusions that came from filtering; `409 not_marketing` for other reasons, `no_sender` without a sender address |
 
 Allowed senders and domains are stored in the database and apply on top of the allow and block lists in the environment from the next sync.
+
+### Console settings
+
+Both roles can read the settings; only admins change them, and each change is logged with the admin's id. Changes apply at once, without a restart; they do not go through a candidate configuration yet.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/settings/general` | company domains, send time and the five retention periods, with `saved` (the fields saved in the console), `defaults` (the environment values) and `timezone` |
+| `PATCH /api/settings/general` | save some of them; a field left out stays, `null` goes back to the environment value |
+| `GET /api/settings/groups` | every registered group, disabled ones too |
+| `POST /api/settings/groups`, `PATCH /api/settings/groups/{id}` | register a group (address, optional `List-Id`, name) or change it; `409 address_taken` / `list_id_taken`. Groups are switched off with `enabled`, never deleted |
+| `GET /api/settings/priorities` | the default priority of every category |
+| `PUT /api/settings/priorities/{category}` `{"priority": ...}` | change it and apply it to the category's classified threads at once, except manual overrides; returns how many changed |
+| `GET`, `POST /api/settings/recipient-rules`, `PATCH`, `DELETE /api/settings/recipient-rules/{id}` | recipient rules: name, period, `group_id` and `category` (null means all), recipients, language, skip when empty, enabled. A rule with digests cannot be deleted (`409 rule_has_digests`); disable it instead |
+| `GET /api/settings/filters?action=&target=` | allow and block entries, the environment lists first (`source: environment`, read-only), then the stored ones |
+| `POST /api/settings/filters`, `PATCH`, `DELETE /api/settings/filters/{id}` | add an entry (`action` allow or block, `target` sender, domain or keyword; keywords only block), change its value or delete it; `409 entry_exists` when the value is already listed, keywords ignoring case |
+
+Company domains, group addresses and filter entries apply to mail synced from then on; mail already stored keeps how it was matched, threaded and filtered. Restore single messages from the excluded list. Retention periods are only stored for now; the cleanup job comes later. Switching a group off is stored but does not change processing or digests yet.
 
 ## Conventions
 

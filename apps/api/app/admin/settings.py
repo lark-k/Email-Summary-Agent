@@ -1,0 +1,302 @@
+"""Console settings: company domains, send time and retention, groups, default priorities.
+
+Both roles can read them; only admins change them, and every change is logged with the
+admin's id. Changes apply at once: the next sync uses new company domains and group
+addresses, the worker moves the digests to a new send time within a minute, and a new
+default priority is applied to the classified threads of the category right away. Mail
+already stored is not matched or threaded again.
+"""
+
+from datetime import datetime, time
+from typing import Annotated, Any
+
+import structlog
+from fastapi import APIRouter
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic_core import PydanticCustomError
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
+from app.admin.common import NOT_NULL, Domain, Email, Name, conflict, unique
+from app.core.config import MAX_RETENTION_DAYS, Settings
+from app.core.console_settings import ConsoleSettings, load_console_settings
+from app.core.errors import AppError, ErrorCode
+from app.models import AppSetting, Category, Classification, MailGroup, PriorityRule
+from app.models.app_setting import SETTINGS_ROW_ID
+from app.models.enums import CategoryCode, Priority
+from app.pipeline.ingest import parse_list_id
+from app.pipeline.priority import BoostRules, prioritize_threads
+
+logger = structlog.get_logger(__name__)
+
+MAX_DOMAINS = 50
+
+
+def _check_send_time(value: time) -> time:
+    if value.tzinfo is not None:
+        raise PydanticCustomError("time_has_offset", "TIMEZONE applies")
+    return value.replace(second=0, microsecond=0)
+
+
+Days = Annotated[int, Field(ge=1, le=MAX_RETENTION_DAYS)]
+Domains = Annotated[list[Domain], Field(max_length=MAX_DOMAINS), AfterValidator(unique)]
+SendTime = Annotated[time, AfterValidator(_check_send_time)]
+ListId = Annotated[str, Field(max_length=255), AfterValidator(parse_list_id)]
+
+
+class GeneralValues(BaseModel):
+    company_domains: list[str]
+    # Local time in `timezone`; daily digests go out every day, weekly ones on Mondays.
+    digest_send_time: time
+    body_retention_days: int
+    example_retention_days: int
+    eval_retention_days: int
+    log_retention_days: int
+    audit_retention_days: int
+
+
+class GeneralSettings(GeneralValues):
+    timezone: str
+    # Fields saved in the console; the others come from the environment.
+    saved: list[str]
+    # The environment values, which a reset goes back to.
+    defaults: GeneralValues
+
+
+class GeneralUpdate(BaseModel):
+    """Fields left out stay as they are; null goes back to the environment value."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    company_domains: Domains | None = None
+    digest_send_time: SendTime | None = None
+    body_retention_days: Days | None = None
+    example_retention_days: Days | None = None
+    eval_retention_days: Days | None = None
+    log_retention_days: Days | None = None
+    audit_retention_days: Days | None = None
+
+
+class GroupItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    address: str
+    # `List-Id` without angle brackets.
+    list_id: str | None
+    name: str
+    enabled: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class GroupCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    address: Email
+    list_id: ListId | None = None
+    name: Name
+    enabled: bool = True
+
+
+class GroupUpdate(BaseModel):
+    """Fields left out stay as they are; `list_id: null` removes the List-Id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    address: Annotated[Email | None, NOT_NULL] = None
+    list_id: ListId | None = None
+    name: Annotated[Name | None, NOT_NULL] = None
+    enabled: Annotated[bool | None, NOT_NULL] = None
+
+
+class CategoryPriority(BaseModel):
+    category: CategoryCode
+    category_name: str
+    priority: Priority
+
+
+class PriorityUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    priority: Priority
+
+
+class PriorityResult(CategoryPriority):
+    # Classified threads whose priority changed; manual overrides keep theirs.
+    threads_changed: int
+
+
+def _values(console: ConsoleSettings) -> dict[str, Any]:
+    return {
+        "company_domains": list(console.company_domains),
+        "digest_send_time": console.digest_send_time,
+        "body_retention_days": console.body_retention_days,
+        "example_retention_days": console.example_retention_days,
+        "eval_retention_days": console.eval_retention_days,
+        "log_retention_days": console.log_retention_days,
+        "audit_retention_days": console.audit_retention_days,
+    }
+
+
+def _general(session: Session, settings: Settings) -> GeneralSettings:
+    console = load_console_settings(session, settings)
+    return GeneralSettings(
+        **_values(console),
+        timezone=settings.timezone,
+        saved=sorted(console.saved),
+        defaults=GeneralValues(**_values(ConsoleSettings.from_settings(settings))),
+    )
+
+
+def _settings_row(session: Session) -> AppSetting:
+    session.execute(insert(AppSetting).values(id=SETTINGS_ROW_ID).on_conflict_do_nothing())
+    row = session.get(AppSetting, SETTINGS_ROW_ID, with_for_update=True, populate_existing=True)
+    assert row is not None
+    return row
+
+
+def _get_group(session: Session, group_id: int) -> MailGroup:
+    group = session.get(MailGroup, group_id, with_for_update=True)
+    if group is None:
+        raise AppError(ErrorCode.NOT_FOUND, 404)
+    return group
+
+
+def _check_group_unique(
+    session: Session, address: str | None, list_id: str | None, group_id: int | None = None
+) -> None:
+    def taken(*condition: Any) -> bool:
+        query = select(MailGroup.id).where(*condition)
+        if group_id is not None:
+            query = query.where(MailGroup.id != group_id)
+        return session.scalar(query.limit(1)) is not None
+
+    if address is not None and taken(MailGroup.address == address):
+        raise conflict("address_taken")
+    if list_id is not None and taken(MailGroup.list_id == list_id):
+        raise conflict("list_id_taken")
+
+
+def _get_category(session: Session, code: CategoryCode) -> Category:
+    category = session.scalar(select(Category).where(Category.code == code.value))
+    if category is None:
+        raise AppError(ErrorCode.NOT_FOUND, 404)
+    return category
+
+
+router = APIRouter(prefix="/api/settings")
+
+
+@router.get("/general", response_model=GeneralSettings)
+def general(user: CurrentUser, session: DbSession, settings: AppSettings) -> GeneralSettings:
+    return _general(session, settings)
+
+
+@router.patch("/general", response_model=GeneralSettings)
+def update_general(
+    body: GeneralUpdate, user: AdminUser, session: DbSession, settings: AppSettings
+) -> GeneralSettings:
+    row = _settings_row(session)
+    changes = {name: getattr(body, name) for name in body.model_fields_set}
+    for name, value in changes.items():
+        setattr(row, name, value)
+    row.updated_by_id = user.id
+    session.commit()
+    logger.info(
+        "settings_changed",
+        user_id=user.id,
+        **{
+            name: value.isoformat() if isinstance(value, time) else value
+            for name, value in changes.items()
+        },
+    )
+    return _general(session, settings)
+
+
+@router.get("/groups", response_model=list[GroupItem])
+def groups(user: CurrentUser, session: DbSession) -> list[GroupItem]:
+    """Every registered group, disabled ones too, by address."""
+    rows = session.scalars(select(MailGroup).order_by(MailGroup.address))
+    return [GroupItem.model_validate(g) for g in rows]
+
+
+@router.post("/groups", response_model=GroupItem, status_code=201)
+def create_group(body: GroupCreate, user: AdminUser, session: DbSession) -> GroupItem:
+    _check_group_unique(session, body.address, body.list_id)
+    group = MailGroup(**body.model_dump())
+    session.add(group)
+    session.commit()
+    logger.info("group_added", user_id=user.id, group_id=group.id, **body.model_dump())
+    return GroupItem.model_validate(group)
+
+
+@router.patch("/groups/{group_id}", response_model=GroupItem)
+def update_group(
+    group_id: int, body: GroupUpdate, user: AdminUser, session: DbSession
+) -> GroupItem:
+    group = _get_group(session, group_id)
+    changes = body.model_dump(include=body.model_fields_set)
+    _check_group_unique(session, changes.get("address"), changes.get("list_id"), group.id)
+    for name, value in changes.items():
+        setattr(group, name, value)
+    session.commit()
+    logger.info("group_changed", user_id=user.id, group_id=group.id, **changes)
+    return GroupItem.model_validate(group)
+
+
+@router.get("/priorities", response_model=list[CategoryPriority])
+def priorities(user: CurrentUser, session: DbSession) -> list[CategoryPriority]:
+    """The default priority of every category, in display order."""
+    rows = session.execute(
+        select(Category, PriorityRule.priority)
+        .outerjoin(PriorityRule, PriorityRule.category_id == Category.id)
+        .order_by(Category.sort_order, Category.id)
+    )
+    return [
+        CategoryPriority(
+            category=CategoryCode(c.code), category_name=c.name, priority=p or Priority.MEDIUM
+        )
+        for c, p in rows
+    ]
+
+
+@router.put("/priorities/{category}", response_model=PriorityResult)
+def update_priority(
+    category: CategoryCode,
+    body: PriorityUpdate,
+    user: AdminUser,
+    session: DbSession,
+    settings: AppSettings,
+) -> PriorityResult:
+    found = _get_category(session, category)
+    rule = session.scalar(
+        select(PriorityRule).where(PriorityRule.category_id == found.id).with_for_update()
+    )
+    if rule is None:
+        rule = PriorityRule(category_id=found.id)
+        session.add(rule)
+    previous = rule.priority
+    rule.priority = body.priority
+    session.flush()
+    threads = session.scalars(
+        select(Classification.thread_id).where(Classification.category_id == found.id)
+    )
+    report = prioritize_threads(session, threads, rules=BoostRules.from_settings(settings))
+    session.commit()
+    logger.info(
+        "default_priority_changed",
+        user_id=user.id,
+        category=category.value,
+        previous=previous.value if previous else None,
+        priority=body.priority.value,
+        threads_changed=report.changed,
+    )
+    return PriorityResult(
+        category=category,
+        category_name=found.name,
+        priority=body.priority,
+        threads_changed=report.changed,
+    )
