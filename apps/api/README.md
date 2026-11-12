@@ -130,6 +130,18 @@ With `AUTH_MODE=dev`, signing in takes only a registered email address, without 
 
 Other `/api` endpoints answer `401 unauthorized` without a session and `403 forbidden` when a viewer tries to change something.
 
+### Console read endpoints
+
+Both roles can read these. They count the way the daily digest does: a thread belongs to every local business day (in `TIMEZONE`) on which it received kept customer mail, and to every group any of its mail reached. A thread not classified yet counts as `unclassified` with priority `medium`.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/overview?date=&group_id=` | threads per category and priority, excluded mail, and per-day totals of the 14 days up to `date` (default today); the day's numbers equal the daily digest of that day and group |
+| `GET /api/threads` | threads with kept customer mail, latest customer mail first, paged by `page` and `page_size` (20, at most 100) |
+| `GET /api/threads/{id}` | one thread: every message with original and cleaned text, groups and exclusion reason, and the stored model output |
+
+`/api/threads` filters by `group_id`, `category`, `priority`, `status`, `needs_review` and the local dates `date_from` / `date_to` (both included, each optional). Repeat `category`, `priority` or `status` to match any of the values, e.g. `?priority=high&priority=medium`. Threads with only ads or notifications are left out; the excluded list will show them.
+
 ## Conventions
 
 - Logs are structured (JSON by default). Each request is logged once with `request_id`, method, path, status, and duration; the id is returned in the `X-Request-ID` header.
