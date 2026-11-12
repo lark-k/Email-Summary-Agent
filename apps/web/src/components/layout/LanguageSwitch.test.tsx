@@ -32,35 +32,34 @@ const patches = (fetchMock: ReturnType<typeof api>) =>
   fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH');
 
 describe('language switch', () => {
-  it('switches the console to Chinese without a reload', async () => {
+  it('switches the sign-in page to Chinese without a reload', async () => {
     api({ signedIn: false });
-    renderApp('/overview');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
+    renderApp('/login');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
 
     await userEvent.click(screen.getByText('中文'));
 
-    expect(await screen.findByRole('heading', { level: 1, name: '总览' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '任务日志' })).toBeInTheDocument();
-    expect(screen.getByText('未登录')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: '登录' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /继续/ })).toBeInTheDocument();
     expect(document.documentElement.lang).toBe('zh-CN');
     expect(dayjs.locale()).toBe('zh-cn');
-    expect(document.title).toBe('总览 · 邮件摘要');
+    expect(document.title).toBe('登录 · 邮件摘要');
     expect(localStorage.getItem('ui.language')).toBe('zh-CN');
   });
 
   it('keeps a guest choice on this browser only', async () => {
     const fetchMock = api({ signedIn: false });
-    renderApp('/overview');
+    renderApp('/login');
 
     await userEvent.click(await screen.findByText('中文'));
 
-    await screen.findByRole('heading', { level: 1, name: '总览' });
+    await screen.findByRole('heading', { level: 1, name: '登录' });
     expect(patches(fetchMock)).toHaveLength(0);
   });
 
   it('saves the choice to the profile when signed in', async () => {
     const fetchMock = api();
-    renderApp('/overview');
+    renderApp('/settings');
     await screen.findByText('Ada');
 
     await userEvent.click(screen.getByText('中文'));
@@ -69,7 +68,9 @@ describe('language switch', () => {
     const [input, init] = patches(fetchMock)[0]!;
     expect(String(input)).toBe('/api/me');
     expect(JSON.parse(String(init?.body))).toEqual({ language: 'zh-CN' });
-    expect(screen.getByRole('heading', { level: 1, name: '总览' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: '设置' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '任务日志' })).toBeInTheDocument();
+    expect(document.title).toBe('设置 · 邮件摘要');
   });
 
   it('applies the language saved in the profile', async () => {
@@ -83,12 +84,12 @@ describe('language switch', () => {
   it('switches back to English', async () => {
     api({ signedIn: false });
     await act(() => i18n.changeLanguage('zh-CN'));
-    renderApp('/jobs');
-    await screen.findByRole('heading', { level: 1, name: '任务日志' });
+    renderApp('/login');
+    await screen.findByRole('heading', { level: 1, name: '登录' });
 
     await userEvent.click(screen.getByText('EN'));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Job log' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
     expect(dayjs.locale()).toBe('en');
   });
 });

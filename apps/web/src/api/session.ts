@@ -85,6 +85,18 @@ export function useSaveLanguage() {
   });
 }
 
+/** Developer sign-in by email; the error is shown on the form, not as a notification. */
+export function useSignIn() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (email: string) => api.post<UserProfile>('/api/auth/login', { email }),
+    onSuccess: (profile) => {
+      client.setQueryData(sessionKeys.me, profile);
+    },
+    meta: { silent: true },
+  });
+}
+
 export function useSignOut() {
   const client = useQueryClient();
   return useMutation({

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { jsonResponse, mockFetch } from '@/test/fetch';
+import { GROUPS, overviewFixture } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
 
 const ADMIN = {
@@ -19,6 +20,8 @@ function api(overrides: Parameters<typeof mockFetch>[0] = {}) {
     '/api/me': () => jsonResponse(ADMIN),
     '/api/auth/config': () => jsonResponse({ mode: 'dev' }),
     '/health': () => jsonResponse(HEALTHY),
+    '/api/overview': () => jsonResponse(overviewFixture()),
+    '/api/settings/groups': () => jsonResponse(GROUPS),
     ...overrides,
   });
 }
@@ -82,13 +85,14 @@ describe('console layout', () => {
 
   it('signs out from the user menu', async () => {
     const fetchMock = api({ '/api/auth/logout': () => new Response(null, { status: 204 }) });
-    renderApp('/overview');
+    const { router } = renderApp('/overview');
 
     await userEvent.click(await screen.findByRole('button', { name: /Ada Lovelace/ }));
     expect(await screen.findByText('ada@example.com')).toBeInTheDocument();
     await userEvent.click(screen.getByText('Sign out'));
 
-    expect(await screen.findByText('Not signed in')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
     const logout = fetchMock.mock.calls.find(([input]) => String(input) === '/api/auth/logout');
     expect(logout?.[1]).toMatchObject({ method: 'POST' });
   });
@@ -104,13 +108,28 @@ describe('console layout', () => {
 });
 
 describe('console layout without a session', () => {
-  it('shows a guest when the API answers 401', async () => {
+  it('sends a visitor to the sign-in page and remembers the page', async () => {
     api({
-      '/api/me': () => jsonResponse({ error: { code: 'not_authenticated', details: [] } }, 401),
+      '/api/me': () => jsonResponse({ error: { code: 'unauthorized', details: [] } }, 401),
     });
-    renderApp('/overview');
+    const { router } = renderApp('/jobs?status=failed');
 
-    expect(await screen.findByText('Not signed in')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
+    expect(new URLSearchParams(router.state.location.search).get('next')).toBe(
+      '/jobs?status=failed',
+    );
+    expect(screen.queryByRole('navigation', { name: 'Main navigation' })).not.toBeInTheDocument();
+  });
+
+  it('returns to the sign-in page when the session ends', async () => {
+    api({
+      '/api/overview': () => jsonResponse({ error: { code: 'unauthorized', details: [] } }, 401),
+    });
+    const { router } = renderApp('/overview');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
   });
 
   it('flags an unhealthy database', async () => {
@@ -123,8 +142,31 @@ describe('console layout without a session', () => {
     expect(await screen.findByText('Database unavailable')).toBeInTheDocument();
   });
 
-  it('flags an unreachable API', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+  it('explains when the API cannot be reached', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', fetchMock);
+    renderApp('/overview');
+
+    expect(
+      await screen.findByRole('heading', { name: 'The console cannot start' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('The API could not be reached. Check that it is running.'),
+    ).toBeInTheDocument();
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) =>
+      String(input) === '/api/me' ? jsonResponse(ADMIN) : jsonResponse(HEALTHY),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
+  });
+
+  it('flags an unreachable API while signed in', async () => {
+    api({
+      '/health': () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
     renderApp('/overview');
 
     expect(await screen.findByText('API unreachable')).toBeInTheDocument();

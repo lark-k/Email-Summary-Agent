@@ -26,16 +26,22 @@ npm run build          # output in dist/
 
 ## Layout
 
-| Path                    | Contents                                                                                                                                |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/api/`              | `client.ts` (fetch wrapper; every failure becomes an `ApiError` with the API's error code), TanStack Query client and the session hooks |
-| `src/app/`              | App providers, routes, navigation and the Ant Design theme                                                                              |
-| `src/components/`       | Layout (side menu, top bar, user menu, status) and shared page parts                                                                    |
-| `src/pages/`            | Pages that are not part of the navigation, such as not-found and the error page                                                         |
-| `src/locales/`          | UI strings; no text is written in components                                                                                            |
-| `src/styles/global.css` | CSS variables that mirror the theme in `src/app/theme.ts`                                                                               |
+| Path                    | Contents                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/api/`              | `client.ts` (fetch wrapper; every failure becomes an `ApiError` with the API's error code), TanStack Query client and one hooks file per API area |
+| `src/app/`              | App providers, routes, the sign-in guard, navigation and the Ant Design theme                                                                     |
+| `src/components/`       | Layout (side menu, top bar, user menu, status) and shared page parts                                                                              |
+| `src/pages/`            | One folder per page (sign-in, overview), plus not-found and the error page                                                                        |
+| `src/locales/`          | UI strings; no text is written in components                                                                                                      |
+| `src/styles/global.css` | CSS variables that mirror the theme in `src/app/theme.ts`                                                                                         |
 
 Request errors: a first load shows its error on the page; failed actions and failed background refreshes show a notification. A 401 clears the signed-in user.
+
+## Signing in
+
+Every console page needs a signed-in user; a visitor is sent to `/login?next=<page>` and returns there after signing in. With `AUTH_MODE=dev` the page asks for the email of a user added with `email-digest users add`, with no password. Google sign-in is not available yet.
+
+The overview keeps its filters in the address, for example `/overview?date=2026-11-06&group=2`; without `date` it shows today in the API's business time zone.
 
 ## Languages
 

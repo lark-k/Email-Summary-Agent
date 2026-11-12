@@ -1,0 +1,319 @@
+.kpis {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* The total: the brand-coloured card. */
+.hero {
+  display: flex;
+  flex-direction: column;
+}
+
+.heroGlow {
+  position: absolute;
+  top: -60%;
+  right: -30%;
+  z-index: -1;
+  width: 80%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.28), transparent 65%);
+  animation: glow 9s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+.heroHead,
+.priorityHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.heroIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(6px);
+}
+
+.heroLabel {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.heroValueRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 16px;
+}
+
+.heroValue {
+  font-size: 46px;
+  font-weight: 720;
+  line-height: 1;
+  letter-spacing: -0.035em;
+  text-shadow: 0 6px 24px rgba(30, 27, 75, 0.35);
+}
+
+.delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.delta[data-trend='up'] svg {
+  color: #86efac;
+}
+
+.delta[data-trend='down'] svg {
+  color: #fecdd3;
+}
+
+.heroHint,
+.heroFoot {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.spark {
+  position: relative;
+  height: 56px;
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+.spark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  animation: reveal 1.2s cubic-bezier(0.4, 0, 0.2, 1) 0.25s both;
+}
+
+.sparkLine {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.sparkDot {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: #fff;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.25);
+  animation: appear 0.3s ease 1.3s both;
+}
+
+.sparkDot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  animation: ping 2.4s cubic-bezier(0, 0, 0.2, 1) 1.6s infinite;
+}
+
+/* One card per priority. */
+.priority {
+  --accent: var(--priority-low);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.priority[data-priority='high'] {
+  --accent: var(--priority-high);
+}
+
+.priority[data-priority='medium'] {
+  --accent: var(--priority-medium);
+}
+
+.priority::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 30%, #fff));
+}
+
+.priorityIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 13%, #fff);
+  color: var(--accent);
+}
+
+.priorityLabel {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.priorityValue {
+  margin-top: 16px;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--color-ink);
+}
+
+.share {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.meter {
+  height: 4px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #f1f3f7;
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform-origin: left;
+  transition: width 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: stretch 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s both;
+}
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 34px;
+  margin-top: auto;
+  padding-top: 16px;
+  box-sizing: content-box;
+}
+
+.bars span {
+  flex: 1;
+  min-width: 0;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  transform-origin: bottom;
+  transition:
+    height 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 0.2s ease;
+  animation: grow 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) calc(200ms + var(--i, 0) * 25ms) both;
+}
+
+.bars span[data-last] {
+  background: var(--accent);
+}
+
+.priority:hover .bars span:not([data-last]) {
+  background: color-mix(in srgb, var(--accent) 36%, transparent);
+}
+
+@keyframes reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes stretch {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ping {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.6);
+  }
+  80%,
+  100% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+
+@keyframes glow {
+  to {
+    transform: translate(-12%, 14%) scale(1.15);
+  }
+}
+
+@media (max-width: 1200px) {
+  .kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .hero {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,6 +1,6 @@
 import { Avatar, Dropdown, Skeleton, Tag } from 'antd';
 import type { MenuProps } from 'antd';
-import { ChevronDown, LogOut, UserRound } from 'lucide-react';
+import { ChevronDown, LogOut } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { useMe, useSignOut } from '@/api/session';
@@ -17,20 +17,12 @@ function initials(user: UserProfile): string {
 
 export function UserMenu() {
   const { t } = useTranslation();
-  const { data: user, isPending } = useMe();
+  const { data: user } = useMe();
   const signOut = useSignOut();
 
-  if (isPending) {
-    return <Skeleton.Avatar active size={32} />;
-  }
-
+  // The layout shows only for a signed-in user; this covers the moment of signing out.
   if (!user) {
-    return (
-      <div className={styles.trigger} data-guest title={t('user.guestHint')}>
-        <Avatar size={32} className={styles.guestAvatar} icon={<UserRound size={16} />} />
-        <span className={styles.name}>{t('user.guest')}</span>
-      </div>
-    );
+    return <Skeleton.Avatar active size={32} />;
   }
 
   const items: MenuProps['items'] = [

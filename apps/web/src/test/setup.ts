@@ -4,11 +4,12 @@ import { afterEach, vi } from 'vitest';
 
 import i18n from '@/i18n';
 
-// jsdom lacks the layout APIs Ant Design reads for responsive behaviour.
+// jsdom lacks the layout APIs Ant Design reads for responsive behaviour. Reduced motion is
+// on, so animated numbers show their final value at once.
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
   value: (query: string) => ({
-    matches: false,
+    matches: query.includes('prefers-reduced-motion: reduce'),
     media: query,
     onchange: null,
     addListener: vi.fn(),

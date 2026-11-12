@@ -5,7 +5,6 @@ import { PageHeader } from './PageHeader';
 import styles from './PlannedPage.module.css';
 
 export type PlannedPageKey =
-  | 'overview'
   | 'threads'
   | 'threadDetail'
   | 'review'
@@ -16,10 +15,9 @@ export type PlannedPageKey =
   | 'jobs'
   | 'settings';
 
-type PreviewKind = 'dashboard' | 'table' | 'detail' | 'document' | 'form';
+type PreviewKind = 'table' | 'detail' | 'document' | 'form';
 
 const PREVIEWS: Record<PlannedPageKey, PreviewKind> = {
-  overview: 'dashboard',
   threads: 'table',
   threadDetail: 'detail',
   review: 'table',
@@ -80,42 +78,6 @@ function Bar({ w, h = 10, tone }: { w: string; h?: number; tone?: 'soft' | 'acce
 }
 
 function Preview({ kind }: { kind: PreviewKind }) {
-  if (kind === 'dashboard') {
-    return (
-      <div className={styles.preview} aria-hidden="true">
-        <div className={styles.kpis}>
-          {['62%', '48%', '70%', '55%'].map((w, i) => (
-            <div key={i} className={styles.tile}>
-              <Bar w="45%" h={8} tone="soft" />
-              <Bar w={w} h={18} />
-            </div>
-          ))}
-        </div>
-        <div className={styles.chart}>
-          <svg viewBox="0 0 400 120" preserveAspectRatio="none" className={styles.chartSvg}>
-            <defs>
-              <linearGradient id="planned-area" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#6366F1" stopOpacity="0.22" />
-                <stop offset="1" stopColor="#6366F1" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <path
-              d="M0 92 L31 80 L62 86 L92 64 L123 70 L154 52 L185 60 L215 40 L246 48 L277 34 L308 44 L338 26 L369 32 L400 18 L400 120 L0 120 Z"
-              fill="url(#planned-area)"
-            />
-            <path
-              d="M0 92 L31 80 L62 86 L92 64 L123 70 L154 52 L185 60 L215 40 L246 48 L277 34 L308 44 L338 26 L369 32 L400 18"
-              fill="none"
-              stroke="#6366F1"
-              strokeOpacity="0.55"
-              strokeWidth="2"
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
-        </div>
-      </div>
-    );
-  }
   if (kind === 'table') {
     return (
       <div className={styles.preview} aria-hidden="true">

@@ -1,0 +1,106 @@
+.panel {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  padding: 22px 24px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  transition:
+    transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.3s ease,
+    border-color 0.3s ease;
+  animation: rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--i, 0) * 70ms) both;
+}
+
+.panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(
+    420px circle at var(--spot-x, 50%) var(--spot-y, 0%),
+    rgba(99, 102, 241, 0.07),
+    transparent 65%
+  );
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+.panel:hover {
+  border-color: #d9ddf0;
+  box-shadow: var(--shadow-raised);
+}
+
+.panel:hover::before {
+  opacity: 1;
+}
+
+.panel[data-tone='accent'] {
+  overflow: hidden;
+  border-color: transparent;
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(167, 139, 250, 0.55), transparent 55%),
+    radial-gradient(90% 80% at 0% 100%, rgba(34, 211, 238, 0.22), transparent 60%),
+    linear-gradient(140deg, #4338ca 0%, #4f46e5 45%, #6d28d9 100%);
+  box-shadow:
+    0 1px 2px rgba(49, 46, 129, 0.2),
+    0 20px 40px -20px rgba(79, 70, 229, 0.75);
+  color: #fff;
+}
+
+.panel[data-tone='accent']::before {
+  background: radial-gradient(
+    360px circle at var(--spot-x, 50%) var(--spot-y, 0%),
+    rgba(255, 255, 255, 0.16),
+    transparent 60%
+  );
+}
+
+.panel[data-tone='accent']:hover {
+  border-color: transparent;
+  box-shadow:
+    0 1px 2px rgba(49, 46, 129, 0.2),
+    0 26px 48px -20px rgba(79, 70, 229, 0.85);
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.headerText {
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--color-ink);
+}
+
+.subtitle {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

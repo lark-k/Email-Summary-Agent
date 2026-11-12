@@ -45,14 +45,75 @@
     "zh-CN": "中文"
   },
   "user": {
-    "guest": "未登录",
-    "guestHint": "登录后即可管理控制台",
     "signedInAs": "当前登录",
     "signOut": "退出登录",
     "roles": {
       "admin": "管理员",
       "viewer": "只读成员"
     }
+  },
+  "auth": {
+    "loading": "正在加载控制台…",
+    "unavailable": {
+      "title": "控制台无法启动",
+      "retry": "重试"
+    }
+  },
+  "login": {
+    "title": "登录",
+    "dev": {
+      "subtitle": "本地开发登录：输入已登记的邮箱即可，无需密码。",
+      "email": "邮箱",
+      "placeholder": "you@company.com",
+      "emailRequired": "请输入邮箱地址。",
+      "submit": "继续",
+      "hint": "账号在服务器上通过以下命令添加：",
+      "command": "email-digest users add"
+    },
+    "google": {
+      "subtitle": "使用公司 Google 账号登录。",
+      "unavailable": "当前版本尚未提供 Google 登录。本地开发请使用 AUTH_MODE=dev。"
+    },
+    "showcase": {
+      "label": "关于控制台",
+      "eyebrow": "邮件总结智能体",
+      "headline": "每一个客户会话，在一天开始前整理就绪。",
+      "lede": "来自各个 Google Group 的邮件经过过滤、按会话聚合、分类并标注优先级，再以中英双语摘要送达。",
+      "digest": {
+        "title": "每日摘要",
+        "meta": "3 个会话 · 按优先级排序",
+        "items": {
+          "renewal": {
+            "customer": "Northwind Traders",
+            "summary": "询问 50 个席位的续费报价"
+          },
+          "activation": {
+            "customer": "Contoso Ltd",
+            "summary": "新电脑上许可证密钥激活失败"
+          },
+          "demo": {
+            "customer": "Fabrikam",
+            "summary": "希望下周安排一次产品演示"
+          }
+        }
+      },
+      "classified": "已分类",
+      "confidence": "置信度 {{value}}",
+      "filtered": {
+        "label": "已过滤",
+        "value": "12 封广告 · 3 封退信"
+      },
+      "features": {
+        "threads": "一个会话只算一件事",
+        "filters": "规则拦截广告与退信",
+        "languages": "中英双语"
+      }
+    }
+  },
+  "priorities": {
+    "high": "高",
+    "medium": "中",
+    "low": "低"
   },
   "planned": {
     "badge": "开发中",
@@ -63,12 +124,7 @@
   "pages": {
     "overview": {
       "title": "总览",
-      "description": "客户邮件的数量、分类情况，以及被过滤掉的邮件。",
-      "features": [
-        "所选日期和 Group 下各类别、各优先级的会话数",
-        "被排除的广告和系统通知",
-        "与每日摘要口径一致的 14 天趋势"
-      ]
+      "description": "客户邮件的数量、分类情况，以及被过滤掉的邮件。"
     },
     "threads": {
       "title": "会话",
@@ -138,6 +194,65 @@
       "title": "设置",
       "description": "Group、收件人、过滤规则和发送时间。",
       "features": ["登记 Group 和公司域名", "默认优先级和收件人规则", "黑白名单、发送时刻和保留期"]
+    }
+  },
+  "overview": {
+    "filters": {
+      "group": "Group",
+      "allGroups": "全部 Group",
+      "disabledGroup": "{{name}}（已停用）",
+      "date": "业务日",
+      "previousDay": "前一天",
+      "nextDay": "后一天",
+      "today": "今天"
+    },
+    "timezone": "业务日按 {{timezone}} 计算",
+    "loading": "正在加载总览…",
+    "formats": {
+      "day": "YYYY年M月D日 dddd",
+      "short": "M/D",
+      "tooltip": "M月D日 ddd"
+    },
+    "kpi": {
+      "total": "客户会话",
+      "totalHint": "当天收到客户来信的会话",
+      "delta": {
+        "up": "较前一天 +{{count}}",
+        "down": "较前一天 −{{count}}",
+        "same": "与前一天持平"
+      },
+      "fortnight": "近 14 天共 {{count}} 个",
+      "priority": "{{priority}}优先级",
+      "share": "占会话 {{percent}}",
+      "noShare": "当天没有会话"
+    },
+    "trend": {
+      "title": "近 14 天趋势",
+      "subtitle": "每天各优先级的客户会话数，以及被排除的邮件",
+      "hint": "点击某一天查看",
+      "legend": "数据系列",
+      "excluded": "已排除",
+      "total": "会话",
+      "empty": "这 14 天没有邮件",
+      "day": "{{date}} · 会话 {{total}} · 已排除 {{excluded}}"
+    },
+    "excluded": {
+      "title": "已排除邮件",
+      "subtitle": "当天未进入分类的邮件",
+      "view": "查看",
+      "marketing": "广告",
+      "system": "系统通知",
+      "fortnight": "近 14 天共 {{count}} 封",
+      "note": "被排除的邮件只做标记、不会删除，可以在已排除列表中恢复。"
+    },
+    "categories": {
+      "title": "按类别",
+      "subtitle": "当天 {{active}} / {{total}} 个类别有会话"
+    },
+    "error": {
+      "title": "总览加载失败",
+      "retry": "重试",
+      "allGroups": "查看全部 Group"
     }
   },
   "notFound": {

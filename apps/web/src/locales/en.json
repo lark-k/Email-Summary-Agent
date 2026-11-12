@@ -45,14 +45,75 @@
     "zh-CN": "中文"
   },
   "user": {
-    "guest": "Not signed in",
-    "guestHint": "Sign in to manage the console",
     "signedInAs": "Signed in as",
     "signOut": "Sign out",
     "roles": {
       "admin": "Admin",
       "viewer": "Viewer"
     }
+  },
+  "auth": {
+    "loading": "Loading the console…",
+    "unavailable": {
+      "title": "The console cannot start",
+      "retry": "Try again"
+    }
+  },
+  "login": {
+    "title": "Sign in",
+    "dev": {
+      "subtitle": "Developer sign-in for local use. Enter a registered email address; no password is needed.",
+      "email": "Email",
+      "placeholder": "you@company.com",
+      "emailRequired": "Enter your email address.",
+      "submit": "Continue",
+      "hint": "Accounts are added on the server with",
+      "command": "email-digest users add"
+    },
+    "google": {
+      "subtitle": "Sign in with your company Google account.",
+      "unavailable": "Google sign-in is not available in this version yet. Use AUTH_MODE=dev for local development."
+    },
+    "showcase": {
+      "label": "About the console",
+      "eyebrow": "Email summary agent",
+      "headline": "Every customer conversation, summed up before the day begins.",
+      "lede": "Mail from every Google Group is filtered, grouped into conversations, classified and prioritized, then delivered as a bilingual digest.",
+      "digest": {
+        "title": "Daily digest",
+        "meta": "3 conversations · sorted by priority",
+        "items": {
+          "renewal": {
+            "customer": "Northwind Traders",
+            "summary": "Asks for a renewal quote for 50 seats"
+          },
+          "activation": {
+            "customer": "Contoso Ltd",
+            "summary": "License key fails to activate on a new laptop"
+          },
+          "demo": {
+            "customer": "Fabrikam",
+            "summary": "Would like a product demo next week"
+          }
+        }
+      },
+      "classified": "Classified",
+      "confidence": "Confidence {{value}}",
+      "filtered": {
+        "label": "Filtered",
+        "value": "12 ads · 3 bounces"
+      },
+      "features": {
+        "threads": "One item per conversation",
+        "filters": "Ads and bounces caught by rules",
+        "languages": "English and Chinese"
+      }
+    }
+  },
+  "priorities": {
+    "high": "High",
+    "medium": "Medium",
+    "low": "Low"
   },
   "planned": {
     "badge": "In development",
@@ -63,12 +124,7 @@
   "pages": {
     "overview": {
       "title": "Overview",
-      "description": "How much customer mail came in, how it was classified, and what was filtered out.",
-      "features": [
-        "Threads per category and priority for the selected day and group",
-        "Excluded ads and system notifications",
-        "A 14-day trend that matches the daily digests"
-      ]
+      "description": "How much customer mail came in, how it was classified, and what was filtered out."
     },
     "threads": {
       "title": "Threads",
@@ -150,6 +206,65 @@
         "Default priorities and recipient rules",
         "Allow and block lists, send time and retention"
       ]
+    }
+  },
+  "overview": {
+    "filters": {
+      "group": "Group",
+      "allGroups": "All groups",
+      "disabledGroup": "{{name}} (disabled)",
+      "date": "Business day",
+      "previousDay": "Previous day",
+      "nextDay": "Next day",
+      "today": "Today"
+    },
+    "timezone": "Business days in {{timezone}}",
+    "loading": "Loading the overview…",
+    "formats": {
+      "day": "dddd, MMMM D, YYYY",
+      "short": "M/D",
+      "tooltip": "ddd, MMM D"
+    },
+    "kpi": {
+      "total": "Customer threads",
+      "totalHint": "Threads with customer mail on this day",
+      "delta": {
+        "up": "+{{count}} vs. previous day",
+        "down": "−{{count}} vs. previous day",
+        "same": "Same as previous day"
+      },
+      "fortnight": "{{count}} in the last 14 days",
+      "priority": "{{priority}} priority",
+      "share": "{{percent}} of threads",
+      "noShare": "No threads this day"
+    },
+    "trend": {
+      "title": "14-day trend",
+      "subtitle": "Customer threads per day by priority, and excluded mail",
+      "hint": "Click a day to open it",
+      "legend": "Series",
+      "excluded": "Excluded",
+      "total": "Threads",
+      "empty": "No mail in these 14 days",
+      "day": "{{date}} · Threads {{total}} · Excluded {{excluded}}"
+    },
+    "excluded": {
+      "title": "Excluded mail",
+      "subtitle": "Kept out of classification on this day",
+      "view": "View",
+      "marketing": "Ads",
+      "system": "System notifications",
+      "fortnight": "{{count}} in the last 14 days",
+      "note": "Excluded mail is marked, never deleted, and can be restored from the excluded list."
+    },
+    "categories": {
+      "title": "By category",
+      "subtitle": "{{active}} of {{total}} categories have threads on this day"
+    },
+    "error": {
+      "title": "The overview could not be loaded",
+      "retry": "Try again",
+      "allGroups": "Show all groups"
     }
   },
   "notFound": {

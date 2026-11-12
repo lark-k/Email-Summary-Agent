@@ -1,14 +1,17 @@
-import { QueryClient } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 
+import { createQueryClient } from '@/api/queryClient';
 import { Providers } from '@/app/Providers';
 import { routes } from '@/app/routes';
 
-/** Renders the console at `path` with a fresh, non-retrying query client. */
+/** Renders the console at `path` with the app's query client, without retries. */
 export function renderApp(path = '/') {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  const queryClient = createQueryClient(() => undefined);
+  const defaults = queryClient.getDefaultOptions();
+  queryClient.setDefaultOptions({
+    queries: { ...defaults.queries, retry: false },
+    mutations: { ...defaults.mutations, retry: false },
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   const view = render(
