@@ -180,5 +180,14 @@ def threads_in_group(group_id: int) -> Select[tuple[int | None]]:
 
 def message_groups(messages: Iterable[Message]) -> list[GroupInfo]:
     """Every group the messages reached, by address. Needs `group_links` loaded."""
+    from sqlalchemy.orm import object_session
+
+    from app.learning.configs import active_config
+
     groups = {link.mail_group.address: link.mail_group for m in messages for link in m.group_links}
-    return [GroupInfo.model_validate(groups[a]) for a in sorted(groups)]
+    first = next(iter(groups.values()), None)
+    session = object_session(first) if first is not None else None
+    current = active_config(session) if session is not None else None
+    active = {g["id"]: g for g in current.snapshot["groups"]} if current else {}
+    items = [GroupInfo.model_validate(active.get(g.id, g)) for g in groups.values()]
+    return sorted(items, key=lambda g: g.address)

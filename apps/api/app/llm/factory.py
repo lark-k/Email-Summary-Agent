@@ -1,5 +1,7 @@
 """Pick the `LLMClient` implementation from `LLM_PROVIDER`."""
 
+from typing import Any
+
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
@@ -7,13 +9,19 @@ from app.llm.base import LLMClient
 from app.llm.budget import DbTokenBudget
 from app.llm.fake import FakeLLM
 from app.llm.openai_compat import OpenAICompatClient
-from app.llm.prompt import load_prompt_rules
+from app.llm.prompt import PromptRules, load_prompt_rules
 
 
 def create_llm_client(
-    settings: Settings, session_factory: sessionmaker[Session] | None = None
+    settings: Settings,
+    session_factory: sessionmaker[Session] | None = None,
+    *,
+    effective_config: dict[str, Any] | None = None,
 ) -> LLMClient:
     """`session_factory` keeps the daily token count of the real client; FakeLLM needs none."""
+    if effective_config is not None:
+        # Credentials stay in the current environment; behavioral parameters are pinned.
+        settings = settings.model_copy(update=effective_config["model"])
     if settings.llm_provider == "fake":
         return FakeLLM()
     if settings.llm_api_key is None:
@@ -24,7 +32,9 @@ def create_llm_client(
         base_url=settings.llm_base_url,
         api_key=settings.llm_api_key.get_secret_value(),
         model=settings.llm_model,
-        rules=load_prompt_rules(settings.llm_prompt_file),
+        rules=PromptRules.model_validate(effective_config["pipeline"]["prompt_rules"])
+        if effective_config
+        else load_prompt_rules(settings.llm_prompt_file),
         budget=DbTokenBudget(session_factory, settings.llm_daily_token_limit, settings.tz),
         timeout=settings.llm_timeout_seconds,
         max_retries=settings.llm_max_retries,

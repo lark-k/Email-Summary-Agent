@@ -89,6 +89,11 @@ class GroupDirectory:
 
     @classmethod
     def load(cls, session: Session) -> "GroupDirectory":
+        from app.learning.configs import active_config
+
+        current = active_config(session)
+        if current is not None:
+            return cls(MailGroup(**g) for g in current.snapshot["groups"])
         return cls(session.scalars(select(MailGroup)))
 
     def resolve(self, msg: NormalizedMessage) -> tuple[list[int], GroupMatch | None]:
@@ -108,9 +113,10 @@ def ingest_messages(
     items: Iterable[NormalizedMessage | FetchFailure],
     *,
     digest_sender: str,
+    directory: GroupDirectory | None = None,
 ) -> IngestReport:
     """Store items from a `MailSource`. The caller owns the transaction."""
-    directory = GroupDirectory.load(session)
+    directory = directory if directory is not None else GroupDirectory.load(session)
     report = IngestReport()
     touched: dict[int, None] = {}
 

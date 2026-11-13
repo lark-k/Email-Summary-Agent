@@ -284,9 +284,15 @@ def _refresh(
     session.flush()
     if isinstance(target, Message):
         if field == "exclusion" and target.exclusion is None:
-            clean_messages(
-                session, [target.id], rules=load_cleaning_rules(settings.cleaning_rules_file)
+            from app.learning.configs import active_config, cleaning_rules
+
+            current = active_config(session)
+            rules = (
+                cleaning_rules(current.snapshot)
+                if current
+                else load_cleaning_rules(settings.cleaning_rules_file)
             )
+            clean_messages(session, [target.id], rules=rules)
         refresh_threads(
             session,
             [thread_id],

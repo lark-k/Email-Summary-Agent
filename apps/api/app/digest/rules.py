@@ -17,7 +17,7 @@ from app.digest.content import DigestQuery, DigestScope
 from app.digest.daily import DailyDigestContent, build_daily_digest
 from app.digest.late import late_items
 from app.digest.weekly import WeeklyDigestContent, build_weekly_digest
-from app.models import RecipientRule
+from app.models import MailGroup, RecipientRule
 from app.models.enums import DigestLanguage, DigestPeriod
 
 Content = DailyDigestContent | WeeklyDigestContent
@@ -45,6 +45,17 @@ def rule_recipients(rule: RecipientRule) -> tuple[str, ...]:
 
 def rule_snapshot(rule: RecipientRule) -> dict[str, Any]:
     group = rule.mail_group
+    if group is not None:
+        from sqlalchemy.orm import object_session
+
+        from app.learning.configs import active_config
+
+        session = object_session(rule)
+        current = active_config(session) if session is not None else None
+        if current is not None:
+            group = next(
+                (MailGroup(**g) for g in current.snapshot["groups"] if g["id"] == group.id), group
+            )
     return {
         "id": rule.id,
         "name": rule.name,

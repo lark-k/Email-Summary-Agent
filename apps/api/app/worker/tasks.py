@@ -31,6 +31,7 @@ from app.core.db import session_scope
 from app.delivery import EmailSender, create_email_sender
 from app.digest.issue import DELIVERY_FAILED, issue_digests, send_digest, send_pending
 from app.digest.periods import previous_business_day, previous_week_start
+from app.learning.configs import ensure_active
 from app.llm import LLMClient, create_llm_client
 from app.models.enums import DigestPeriod, DigestStatus, JobStatus
 from app.pipeline.classify import threads_to_classify
@@ -81,10 +82,12 @@ class WorkerServices:
     ) -> "WorkerServices":
         """Raises ValueError for a configuration the worker cannot run with."""
         source = create_mail_source(settings)
+        with session_scope(factory) as session:
+            current = ensure_active(session, settings)
         config = PipelineConfig.from_settings(settings)
         sender = create_email_sender(settings)
         try:
-            client = create_llm_client(settings, factory)
+            client = create_llm_client(settings, factory, effective_config=current.snapshot)
         except ValueError:
             sender.close()
             raise
@@ -243,6 +246,7 @@ def _issue_if_classified(s: WorkerServices, period: DigestPeriod, day: date) -> 
             day,
             tz=s.settings.tz,
             console_url=s.settings.console_base_url,
+            settings=s.settings,
             now=s.clock(),
         )
         return [d.id for d in digests]

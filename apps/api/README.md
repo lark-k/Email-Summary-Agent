@@ -41,7 +41,9 @@ $env:LLM_LIVE_TESTS = "1"; pytest -m live -s; Remove-Item Env:LLM_LIVE_TESTS
 
 Tests that need Postgres use a separate `<database>_test` database (override with `TEST_DATABASE_URL`), created on first run. Without a reachable Postgres they are skipped locally; when `CI` is set they fail instead.
 
-Import mail from files (from `apps/api`; `email-digest` is installed with the package, `python -m app.cli` works too). Register the groups first so mail is attributed to them; re-importing the same files changes nothing.
+Import mail from files (from `apps/api`; `email-digest` is installed with the package, `python -m app.cli` works too). Register all initial groups before the first run, worker startup or `/api/configs` read.
+The first processing snapshot captures this initial setup. Later group edits are candidates;
+re-importing the same files changes nothing.
 
 ```bash
 email-digest groups add sales@example.com --list-id sales.example.com --name Sales
@@ -162,9 +164,10 @@ Only admins can do these; each is logged with the admin's id.
 | --- | --- |
 | `POST /api/digests/{id}/resend` | issue a new revision of the digest's period for its rule; the worker's `send` job delivers it. Only the latest revision, once sent or failed, can be resent: otherwise `409` with `not_latest_revision` or `digest_in_progress`, and `rule_inactive` when the rule is disabled or now has another period |
 | `POST /api/exclusions/{id}/restore` | bring one excluded message back: it is cleaned, and its thread is classified on the next run when the message is newer than the mail the thread was last classified on |
-| `POST /api/exclusions/{id}/allow` `{"target": "sender" \| "domain"}` | allow the ad's sender, or its domain and subdomains, from now on, and restore its marketing exclusions that came from filtering; `409 not_marketing` for other reasons, `no_sender` without a sender address |
+| `POST /api/exclusions/{id}/allow` `{"target": "sender" \| "domain"}` | create a candidate allow entry for the ad's sender/domain and restore only the selected message; `409 not_marketing` for other reasons, `no_sender` without a sender address |
 
-Allowed senders and domains are stored in the database and apply on top of the allow and block lists in the environment from the next sync.
+Allowed senders and domains are stored in the editable working copy. Other messages and
+future syncs keep using the active snapshot until a gated activation.
 
 ### Field annotations
 
@@ -262,7 +265,10 @@ whose confirmation is inactive. Confirmations alone never change global model be
 
 ### Console settings
 
-Both roles can read the settings; only admins change them, and each change is logged with the admin's id. Changes apply at once, without a restart; they do not go through a candidate configuration yet.
+Both roles read the editable working copy; only admins change it. Processing changes
+create immutable candidate configurations and log the actor. Inspect `/api/configs` to
+distinguish active and candidate values. Send time, retention and recipient rules are
+operational settings outside the processing snapshot and keep their existing behavior.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -271,12 +277,45 @@ Both roles can read the settings; only admins change them, and each change is lo
 | `GET /api/settings/groups` | every registered group, disabled ones too |
 | `POST /api/settings/groups`, `PATCH /api/settings/groups/{id}` | register a group (address, optional `List-Id`, name) or change it; `409 address_taken` / `list_id_taken`. Groups are switched off with `enabled`, never deleted |
 | `GET /api/settings/priorities` | the default priority of every category |
-| `PUT /api/settings/priorities/{category}` `{"priority": ...}` | change it and apply it to the category's classified threads at once, except manual overrides; returns how many changed |
+| `PUT /api/settings/priorities/{category}` `{"priority": ...}` | change the candidate default; current classifications stay unchanged (`threads_changed: 0`) |
 | `GET`, `POST /api/settings/recipient-rules`, `PATCH`, `DELETE /api/settings/recipient-rules/{id}` | recipient rules: name, period, `group_id` and `category` (null means all), recipients, language, skip when empty, enabled. A rule with digests cannot be deleted (`409 rule_has_digests`); disable it instead |
 | `GET /api/settings/filters?action=&target=` | allow and block entries, the environment lists first (`source: environment`, read-only), then the stored ones |
 | `POST /api/settings/filters`, `PATCH`, `DELETE /api/settings/filters/{id}` | add an entry (`action` allow or block, `target` sender, domain or keyword; keywords only block), change its value or delete it; `409 entry_exists` when the value is already listed, keywords ignoring case |
 
-Company domains, group addresses and filter entries apply to mail synced from then on; mail already stored keeps how it was matched, threaded and filtered. Restore single messages from the excluded list. Retention periods are only stored for now; the cleanup job comes later. Switching a group off is stored but does not change processing or digests yet.
+Company domains, Group mappings, filter entries and priority defaults become candidates.
+The pipeline keeps using the active snapshot, including after restart; existing classifications
+are not recalculated by a settings save. Restore single messages from the excluded list. Retention periods are only stored for now; the cleanup job comes later. Switching a group off is stored but does not change processing or digests yet.
+
+
+### Effective processing configurations
+
+`pipeline_version` freezes prompt instructions (including marketing guidance), category
+names/descriptions, category distinctions and cleaning rules. `effective_config` also
+covers Group/company-domain mappings, merged filter lists, priority defaults/boosts,
+confidence thresholds/context limits, model provider/endpoint/name/parameters, the digest
+loop sender and the example-set revision. The empty initial example set is represented
+by `null`; versioned examples arrive in the next step. API keys stay in the environment
+and never enter snapshots, hashes or configuration responses.
+
+Canonical UTF-8 JSON sorts object keys and unordered collections, preserves ordered
+rules and rejects non-finite numbers; SHA-256 identifies and deduplicates equal snapshots.
+Database triggers reject snapshot updates/deletes and mismatched result ids/hashes.
+Classifications and finalized digests record `effective_config_id` and
+`effective_config_hash`; digest items retain their individual classification provenance.
+Old results remain `null` because their historical settings cannot be reconstructed.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/configs` | both roles inspect the active snapshot and optional candidate; bootstraps the initial snapshot once |
+| `POST /api/configs/candidates/from-settings` | admins capture the working copy plus changed prompt/cleaning files or environment model parameters; never activates it |
+
+Settings writes serialize with a transaction lock. They capture the initial baseline
+before editing, create a new immutable snapshot and move only the candidate pointer;
+unchanged saves reuse existing versions. Reverting all candidate changes clears the
+candidate pointer. `email-digest groups add` provisions initial groups before bootstrap;
+after bootstrap it also creates a candidate. Activation/rollback remain unavailable until
+the evaluation gate is implemented, so there is no temporary activation shortcut.
+
 
 ## Conventions
 

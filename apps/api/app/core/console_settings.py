@@ -1,7 +1,8 @@
 """Settings an admin can change in the console, over the defaults from the environment.
 
 A value saved in the `app_setting` row wins; a field never saved, or reset, uses the
-environment. Readers load them for every run, so a change applies without a restart.
+environment. Console readers show the working copy. Processing reads company domains
+from the active snapshot; operational send-time and retention settings remain live.
 """
 
 from collections.abc import Sequence
@@ -51,6 +52,11 @@ def load_console_settings(session: Session, settings: Settings) -> ConsoleSettin
 
 def load_company_domains(session: Session, default: Sequence[str]) -> tuple[str, ...]:
     """The saved company domains, else `default` from the environment."""
+    from app.learning.configs import active_config
+
+    current = active_config(session)
+    if current is not None:
+        return tuple(current.snapshot["company_domains"])
     saved = session.scalar(
         select(AppSetting.company_domains).where(AppSetting.id == SETTINGS_ROW_ID)
     )

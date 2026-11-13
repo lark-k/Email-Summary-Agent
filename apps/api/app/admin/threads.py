@@ -104,6 +104,7 @@ class ClassificationDetail(BaseModel):
     review_reasons: list[str]
     source: ResultSource
     locked_fields: list[str]
+    effective_config_hash: str | None
     effective_config_id: int | None
     examples_used: list[dict[str, Any]]
     updated_at: datetime

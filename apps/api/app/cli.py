@@ -30,6 +30,7 @@ from app.digest.periods import previous_business_day, previous_week_start
 from app.digest.render import render_digest
 from app.digest.rules import Content
 from app.digest.weekly import build_weekly_digest
+from app.learning.configs import active_config, ensure_active, finish_settings_change, lock_configs
 from app.llm import create_llm_client
 from app.models import AppUser, Digest, MailGroup, UserSession
 from app.models.enums import (
@@ -53,8 +54,9 @@ def import_command(
     args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
 ) -> int:
     with session_scope(factory) as session:
+        current = ensure_active(session, settings)
         report = ingest_messages(
-            session, FileSource(args.paths).fetch(), digest_sender=settings.digest_sender
+            session, FileSource(args.paths).fetch(), digest_sender=current.snapshot["digest_sender"]
         )
     print(
         f"stored {report.stored}, duplicates {report.duplicates}, "
@@ -72,7 +74,9 @@ def run_command(
 ) -> int:
     config = PipelineConfig.from_settings(settings)
     try:
-        client = create_llm_client(settings, factory)
+        with session_scope(factory) as session:
+            current = ensure_active(session, settings)
+        client = create_llm_client(settings, factory, effective_config=current.snapshot)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
@@ -144,6 +148,7 @@ def send_command(
                     tz=tz,
                     console_url=settings.console_base_url,
                     now=now,
+                    settings=settings,
                 )
             ]
         send_pending(factory, sender, sender_address=settings.digest_sender)
@@ -188,6 +193,8 @@ def groups_add_command(
     address = args.address.strip().lower()
     list_id = parse_list_id(args.list_id) if args.list_id else None
     with session_scope(factory) as session:
+        lock_configs(session)
+        current = active_config(session)
         group = session.scalar(select(MailGroup).where(MailGroup.address == address))
         action = "updated" if group else "added"
         if group is None:
@@ -195,6 +202,8 @@ def groups_add_command(
             session.add(group)
         group.list_id = list_id
         group.name = args.name or group.name or address.partition("@")[0]
+        if current is not None:
+            finish_settings_change(session, settings, user_id=None)
     print(f"{action} {address} (list-id {list_id or '-'})", file=out)
     return EXIT_OK
 

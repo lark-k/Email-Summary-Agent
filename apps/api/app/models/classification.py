@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Text, text
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import EMPTY_ARRAY, EMPTY_JSON_ARRAY, Base, TimestampMixin
@@ -48,8 +48,9 @@ class Classification(TimestampMixin, Base):
     )
     # Fields corrected by annotation; reprocessing must not overwrite them.
     locked_fields: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
-    # Foreign key to `effective_config` is added together with that table.
-    effective_config_id: Mapped[int | None] = mapped_column(BigInteger)
+    # Immutable processing configuration; legacy results remain unattributed.
+    effective_config_hash: Mapped[str | None] = mapped_column(String(64))
+    effective_config_id: Mapped[int | None] = mapped_column(ForeignKey("effective_config.id"))
     # Example ids, example set version, retrieval method and scores used in the prompt.
     examples_used: Mapped[list[dict[str, Any]]] = mapped_column(
         default=list, server_default=EMPTY_JSON_ARRAY

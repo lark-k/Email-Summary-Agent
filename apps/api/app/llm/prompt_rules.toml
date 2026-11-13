@@ -4,6 +4,12 @@
 # mail data are added by code, so they always match the schema and cannot be dropped
 # here. Write texts as literal strings ('''...''') so backslashes need no escaping.
 
+# Used by the is_marketing output field; versioned with the pipeline.
+marketing_instructions = '''
+true when the thread is marketing or a bulk promotion rather than a customer request,
+else false.
+'''
+
 instructions = '''
 You sort customer email for a software company. Mail sent to several shared mailboxes is
 grouped into threads; you get the new customer messages of one thread. Decide which single

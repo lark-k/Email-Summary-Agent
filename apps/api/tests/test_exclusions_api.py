@@ -209,9 +209,9 @@ class TestAllow:
 
         assert response.status_code == 200
         body = response.json()
-        ids = sorted(message(db_session, m).id for m in ("<n1@x>", "<n2@x>"))
+        ids = [message(db_session, "<n1@x>").id]
         assert body["message_ids"] == ids
-        assert len(body["thread_ids"]) == 2
+        assert len(body["thread_ids"]) == 1
         assert body["created"] is True
         assert {k: body["entry"][k] for k in ("action", "target", "value")} == {
             "action": "allow",
@@ -227,8 +227,8 @@ class TestAllow:
         body = self.allow(admin, db_session, "<n1@x>", "domain").json()
 
         assert body["entry"]["value"] == "promo.example"
-        assert len(body["message_ids"]) == 3
-        assert exclusion_of(db_session, "<s1@x>") is None
+        assert len(body["message_ids"]) == 1
+        assert exclusion_of(db_session, "<s1@x>") is not None
         assert exclusion_of(db_session, "<e1@x>") is not None
 
     def test_entry_already_stored(self, admin: TestClient, db_session: Session) -> None:
@@ -243,7 +243,7 @@ class TestAllow:
         assert len(db_session.scalars(select(FilterEntry)).all()) == 1
         assert exclusion_of(db_session, "<e1@x>") is None
 
-    def test_keeps_future_mail_from_the_sender(
+    def test_candidate_does_not_allow_future_mail_from_the_sender(
         self, admin: TestClient, db_session: Session
     ) -> None:
         self.allow(admin, db_session, "<n1@x>", "sender")
@@ -260,8 +260,8 @@ class TestAllow:
             config=config,
         )
 
-        assert report.filters.allowed["allowed_sender"] == 1
-        assert exclusion_of(db_session, "<n3@x>") is None
+        assert report.filters.allowed["allowed_sender"] == 0
+        assert exclusion_of(db_session, "<n3@x>") is not None
         assert exclusion_of(db_session, "<e2@x>") is not None
 
     def test_not_for_system_notifications(self, admin: TestClient, db_session: Session) -> None:

@@ -46,9 +46,14 @@ from app.worker.tasks import (
     sync_job,
     watch_send_time,
 )
-from tests.test_classify import Recorder
+from tests.test_classify import Recorder as BaseRecorder
 from tests.test_digest_issue import Memory, issue, mail, rule
 from tests.test_threads import at, msg
+
+
+class Recorder(BaseRecorder):
+    provider = "fake"
+
 
 TZ = ZoneInfo("Asia/Shanghai")
 CONSOLE = "https://console.example.com"

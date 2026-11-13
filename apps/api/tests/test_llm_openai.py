@@ -125,6 +125,63 @@ def make_client(
 
 
 class TestRequest:
+    def test_active_snapshot_controls_model_prompt_and_transport(self, make_client: Any) -> None:
+        client, server = make_client(httpx2.Response(503), chat(VALID), max_retries=0)
+        config = {
+            "model": {
+                "llm_provider": "openai",
+                "llm_base_url": "https://api.deepseek.com",
+                "llm_model": "active-model",
+                "llm_temperature": 0.3,
+                "llm_max_output_tokens": 256,
+                "llm_max_retries": 1,
+                "llm_timeout_seconds": 7.0,
+                "llm_region": "active-region",
+            },
+            "pipeline": {
+                "prompt_rules": {"instructions": "ACTIVE SNAPSHOT INSTRUCTIONS", "distinctions": []}
+            },
+        }
+        value = request().model_copy(update={"processing_config": config})
+        client.classify(value)
+        body = server.body()
+        assert len(server.requests) == 2
+        assert body["model"] == "active-model"
+        assert body["temperature"] == 0.3
+        assert body["max_tokens"] == 256
+        assert "ACTIVE SNAPSHOT INSTRUCTIONS" in body["messages"][0]["content"]
+        assert "processing_config" not in body["messages"][1]["content"]
+        assert server.requests[0].extensions["timeout"]["read"] == 7.0
+
+    def test_active_endpoint_mismatch_never_sends_content(self, make_client: Any) -> None:
+        client, server = make_client(chat(VALID))
+        config = {
+            "model": {"llm_provider": "openai", "llm_base_url": "https://other.example"},
+            "pipeline": {"prompt_rules": load_prompt_rules().model_dump(mode="json")},
+        }
+        with pytest.raises(LLMError, match="does not match active"):
+            client.classify(request().model_copy(update={"processing_config": config}))
+        assert server.requests == []
+
+    def test_snapshot_pins_code_supplied_prompt_sections(self, make_client: Any) -> None:
+        client, server = make_client(chat(VALID))
+        config = {
+            "model": {"llm_provider": "openai", "llm_base_url": "https://api.deepseek.com"},
+            "pipeline": {
+                "prompt_rules": load_prompt_rules().model_dump(mode="json"),
+                "prompt_contract": {
+                    "data_rules": "FROZEN DATA BOUNDARY",
+                    "output_format": "FROZEN OUTPUT FORMAT",
+                    "data_tag": "frozen_thread",
+                },
+            },
+        }
+        client.classify(request().model_copy(update={"processing_config": config}))
+        body = server.body()
+        assert "FROZEN DATA BOUNDARY" in body["messages"][0]["content"]
+        assert "FROZEN OUTPUT FORMAT" in body["messages"][0]["content"]
+        assert body["messages"][1]["content"].startswith("<frozen_thread>")
+
     def test_chat_completion_with_json_output(self, make_client: Any) -> None:
         client, server = make_client(chat(VALID), temperature=0.2, max_output_tokens=500)
 

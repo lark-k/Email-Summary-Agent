@@ -1,10 +1,8 @@
-"""Console settings: company domains, send time and retention, groups, default priorities.
+"""Editable console settings; processing changes create candidate snapshots.
 
-Both roles can read them; only admins change them, and every change is logged with the
-admin's id. Changes apply at once: the next sync uses new company domains and group
-addresses, the worker moves the digests to a new send time within a minute, and a new
-default priority is applied to the classified threads of the category right away. Mail
-already stored is not matched or threaded again.
+Both roles read the working copy; only admins edit it. Processing continues with the
+active snapshot until a gated activation. Send time and retention are operational
+settings outside the processing snapshot and retain their existing behavior.
 """
 
 from datetime import datetime, time
@@ -23,11 +21,12 @@ from app.admin.common import NOT_NULL, Domain, Email, Name, conflict, unique
 from app.core.config import MAX_RETENTION_DAYS, Settings
 from app.core.console_settings import ConsoleSettings, load_console_settings
 from app.core.errors import AppError, ErrorCode
-from app.models import AppSetting, Category, Classification, MailGroup, PriorityRule
+from app.learning.configs import begin_settings_change, finish_settings_change
+from app.models import AppSetting, Category, MailGroup, PriorityRule
 from app.models.app_setting import SETTINGS_ROW_ID
 from app.models.enums import CategoryCode, Priority
 from app.pipeline.ingest import parse_list_id
-from app.pipeline.priority import BoostRules, prioritize_threads
+from app.pipeline.priority import PriorityReport
 
 logger = structlog.get_logger(__name__)
 
@@ -199,11 +198,13 @@ def general(user: CurrentUser, session: DbSession, settings: AppSettings) -> Gen
 def update_general(
     body: GeneralUpdate, user: AdminUser, session: DbSession, settings: AppSettings
 ) -> GeneralSettings:
+    begin_settings_change(session, settings)
     row = _settings_row(session)
     changes = {name: getattr(body, name) for name in body.model_fields_set}
     for name, value in changes.items():
         setattr(row, name, value)
     row.updated_by_id = user.id
+    finish_settings_change(session, settings, user.id)
     session.commit()
     logger.info(
         "settings_changed",
@@ -224,10 +225,14 @@ def groups(user: CurrentUser, session: DbSession) -> list[GroupItem]:
 
 
 @router.post("/groups", response_model=GroupItem, status_code=201)
-def create_group(body: GroupCreate, user: AdminUser, session: DbSession) -> GroupItem:
+def create_group(
+    body: GroupCreate, user: AdminUser, session: DbSession, settings: AppSettings
+) -> GroupItem:
+    begin_settings_change(session, settings)
     _check_group_unique(session, body.address, body.list_id)
     group = MailGroup(**body.model_dump())
     session.add(group)
+    finish_settings_change(session, settings, user.id)
     session.commit()
     logger.info("group_added", user_id=user.id, group_id=group.id, **body.model_dump())
     return GroupItem.model_validate(group)
@@ -235,13 +240,15 @@ def create_group(body: GroupCreate, user: AdminUser, session: DbSession) -> Grou
 
 @router.patch("/groups/{group_id}", response_model=GroupItem)
 def update_group(
-    group_id: int, body: GroupUpdate, user: AdminUser, session: DbSession
+    group_id: int, body: GroupUpdate, user: AdminUser, session: DbSession, settings: AppSettings
 ) -> GroupItem:
+    begin_settings_change(session, settings)
     group = _get_group(session, group_id)
     changes = body.model_dump(include=body.model_fields_set)
     _check_group_unique(session, changes.get("address"), changes.get("list_id"), group.id)
     for name, value in changes.items():
         setattr(group, name, value)
+    finish_settings_change(session, settings, user.id)
     session.commit()
     logger.info("group_changed", user_id=user.id, group_id=group.id, **changes)
     return GroupItem.model_validate(group)
@@ -271,6 +278,7 @@ def update_priority(
     session: DbSession,
     settings: AppSettings,
 ) -> PriorityResult:
+    begin_settings_change(session, settings)
     found = _get_category(session, category)
     rule = session.scalar(
         select(PriorityRule).where(PriorityRule.category_id == found.id).with_for_update()
@@ -281,10 +289,8 @@ def update_priority(
     previous = rule.priority
     rule.priority = body.priority
     session.flush()
-    threads = session.scalars(
-        select(Classification.thread_id).where(Classification.category_id == found.id)
-    )
-    report = prioritize_threads(session, threads, rules=BoostRules.from_settings(settings))
+    finish_settings_change(session, settings, user.id)
+    report = PriorityReport()
     session.commit()
     logger.info(
         "default_priority_changed",

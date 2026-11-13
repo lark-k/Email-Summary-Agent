@@ -51,8 +51,9 @@ class Digest(TimestampMixin, Base):
     subject: Mapped[str | None] = mapped_column(Text)
     body_html: Mapped[str | None] = mapped_column(Text)
     body_text: Mapped[str | None] = mapped_column(Text)
-    # Foreign key to `effective_config` is added together with that table.
-    effective_config_id: Mapped[int | None] = mapped_column(BigInteger)
+    # Immutable processing configuration; legacy results remain unattributed.
+    effective_config_hash: Mapped[str | None] = mapped_column(String(64))
+    effective_config_id: Mapped[int | None] = mapped_column(ForeignKey("effective_config.id"))
     error_code: Mapped[str | None] = mapped_column(String(64))
 
     finalized_at: Mapped[datetime | None]

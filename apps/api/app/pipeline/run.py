@@ -11,7 +11,7 @@ The worker runs the two halves as separate jobs: `prepare_messages` on every syn
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from time import perf_counter
 
 import structlog
@@ -21,10 +21,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.connectors.base import FetchFailure, NormalizedMessage
 from app.core.config import Settings
-from app.core.console_settings import load_company_domains
 from app.core.db import session_scope
+from app.learning.configs import active_config, cleaning_rules, ensure_active, filter_rules
 from app.llm import LLMClient
-from app.models import Classification, Message
+from app.models import Classification, EffectiveConfig, MailGroup, Message
+from app.models.enums import Signal
 from app.pipeline.classify import (
     ClassificationPolicy,
     ClassificationReport,
@@ -32,8 +33,8 @@ from app.pipeline.classify import (
     threads_to_classify,
 )
 from app.pipeline.cleaning import CleaningReport, CleaningRules, clean_messages, load_cleaning_rules
-from app.pipeline.filters import FilterReport, FilterRules, apply_filters, load_filter_rules
-from app.pipeline.ingest import IngestReport, ingest_messages
+from app.pipeline.filters import FilterReport, FilterRules, apply_filters
+from app.pipeline.ingest import GroupDirectory, IngestReport, ingest_messages
 from app.pipeline.priority import BoostRules, PriorityReport, prioritize_threads
 from app.pipeline.threads import ThreadingReport, assign_threads
 
@@ -42,14 +43,16 @@ logger = structlog.get_logger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class PipelineConfig:
-    # From the environment; each run uses the domains saved in the console instead, if any.
+    # Bootstrap defaults; each processing run resolves the complete active snapshot.
     company_domains: tuple[str, ...]
     digest_sender: str
-    # From the environment; each run adds the entries stored in `filter_entry`.
+    # Editable console rows are not read directly once a snapshot is active.
     filters: FilterRules
     cleaning: CleaningRules
     classification: ClassificationPolicy
     boost: BoostRules
+    settings: Settings = field(repr=False, compare=False)
+    effective: EffectiveConfig | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "PipelineConfig":
@@ -57,9 +60,10 @@ class PipelineConfig:
             company_domains=tuple(settings.company_domains),
             digest_sender=settings.digest_sender,
             filters=FilterRules.from_settings(settings),
-            cleaning=load_cleaning_rules(settings.cleaning_rules_file),
+            cleaning=load_cleaning_rules(),
             classification=ClassificationPolicy.from_settings(settings),
             boost=BoostRules.from_settings(settings),
+            settings=settings,
         )
 
 
@@ -132,9 +136,12 @@ def classify_pending(
     report = report if report is not None else PipelineReport()
     started = perf_counter()
     with session_scope(factory) as session:
+        config = _effective_pipeline(session, config)
         pending = threads_to_classify(session)
     for thread_id in pending:
-        part = _classify_one(factory, thread_id, client, config.classification, report)
+        part = _classify_one(
+            factory, thread_id, client, config.classification, report, config.effective
+        )
         if part is not None:
             report.classification.merge(part)
             if part.budget_exhausted:
@@ -181,8 +188,13 @@ def _prepare(
     config: PipelineConfig,
     report: PipelineReport,
 ) -> None:
+    config = _effective_pipeline(session, config)
+    assert config.effective is not None
+    directory = GroupDirectory(MailGroup(**g) for g in config.effective.snapshot["groups"])
     started = perf_counter()
-    report.ingest = i = ingest_messages(session, items, digest_sender=config.digest_sender)
+    report.ingest = i = ingest_messages(
+        session, items, digest_sender=config.digest_sender, directory=directory
+    )
     _record(
         report,
         "ingest",
@@ -196,7 +208,7 @@ def _prepare(
     )
 
     started = perf_counter()
-    domains = load_company_domains(session, config.company_domains)
+    domains = config.company_domains
     batch = list(
         session.scalars(select(Message.id).where(Message.thread_id.is_(None)).order_by(Message.id))
     )
@@ -215,7 +227,7 @@ def _prepare(
     report.filters = f = apply_filters(
         session,
         batch,
-        rules=load_filter_rules(session, config.filters),
+        rules=config.filters,
         company_domains=domains,
     )
     _record(
@@ -239,10 +251,13 @@ def _classify_one(
     client: LLMClient,
     policy: ClassificationPolicy,
     report: PipelineReport,
+    effective: EffectiveConfig | None = None,
 ) -> ClassificationReport | None:
     try:
         with session_scope(factory) as session:
-            return classify_threads(session, [thread_id], client=client, policy=policy)
+            return classify_threads(
+                session, [thread_id], client=client, policy=policy, effective=effective
+            )
     except OperationalError:
         raise
     except Exception as exc:
@@ -263,3 +278,23 @@ def _record(
     duration_ms = round((perf_counter() - started) * 1000)
     report.steps.append(StepResult(name, processed, duration_ms, counts))
     logger.info("pipeline_step", step=name, processed=processed, duration_ms=duration_ms, **counts)
+
+
+def _effective_pipeline(session: Session, config: PipelineConfig) -> PipelineConfig:
+    current = active_config(session) or ensure_active(session, config.settings)
+    data = current.snapshot
+    boost = data["priority"]["boost"]
+    return replace(
+        config,
+        effective=current,
+        company_domains=tuple(data["company_domains"]),
+        digest_sender=data["digest_sender"],
+        filters=filter_rules(data),
+        cleaning=cleaning_rules(data),
+        classification=ClassificationPolicy(**data["classification"]),
+        boost=BoostRules(
+            enabled=boost["enabled"],
+            domains=frozenset(boost["domains"]),
+            signals=frozenset(Signal(v) for v in boost["signals"]),
+        ),
+    )

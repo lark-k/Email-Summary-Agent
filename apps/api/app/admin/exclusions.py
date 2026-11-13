@@ -3,9 +3,8 @@
 The list counts like the overview: by each message's local business date, and in a group
 when its thread reached the group. Restoring deletes the exclusion and cleans the mail; the
 thread is classified on the next run when the mail is newer than its classification.
-Allow-listing adds a stored allow entry for
-the sender or their domain, which also keeps their future mail, and restores the ads from
-them that the rules excluded; it does not apply to system notifications.
+Allow-listing creates a candidate entry and explicitly restores only the selected mail.
+Other mail is unaffected until activation; system notifications cannot be allow-listed.
 """
 
 from datetime import date, datetime
@@ -14,7 +13,7 @@ from typing import Annotated, Literal
 import structlog
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
@@ -31,6 +30,7 @@ from app.admin.common import (
 from app.core.config import Settings
 from app.core.console_settings import load_company_domains
 from app.core.errors import AppError, ErrorCode
+from app.learning.configs import begin_settings_change, finish_settings_change
 from app.learning.isolation import lock_confirmation_changes
 from app.models import Exclusion, FilterEntry, Message, MessageGroup
 from app.models.enums import ExclusionKind, FilterAction, FilterTarget, ResultSource
@@ -129,21 +129,18 @@ def _restore(session: Session, exclusions: list[Exclusion], settings: Settings) 
     thread_ids = sorted(
         {e.message.thread_id for e in exclusions if e.message.thread_id is not None}
     )
+    from app.learning.configs import active_config, cleaning_rules
+
+    current = active_config(session)
     message_ids = restore_messages(
         session,
         exclusions,
         company_domains=load_company_domains(session, settings.company_domains),
-        cleaning=load_cleaning_rules(settings.cleaning_rules_file),
+        cleaning=cleaning_rules(current.snapshot)
+        if current
+        else load_cleaning_rules(settings.cleaning_rules_file),
     )
     return RestoreResult(message_ids=sorted(message_ids), thread_ids=thread_ids)
-
-
-def _from_entry(target: FilterTarget, value: str) -> ColumnElement[bool]:
-    """Messages an allow entry covers; a domain covers its subdomains, as the filters do."""
-    if target == FilterTarget.SENDER:
-        return Message.from_address == value
-    domain = func.split_part(Message.from_address, "@", 2)
-    return or_(domain == value, domain.endswith("." + value, autoescape=True))
 
 
 router = APIRouter(prefix="/api")
@@ -209,6 +206,7 @@ def allow(
     settings: AppSettings,
 ) -> AllowResult:
     """Allow-list the sender (`target: sender`) or their domain (`target: domain`)."""
+    begin_settings_change(session, settings)
     exclusion = _get(session, exclusion_id)
     if exclusion.kind != ExclusionKind.MARKETING:
         raise _conflict("not_marketing")
@@ -231,20 +229,10 @@ def allow(
         )
         session.add(entry)
         session.flush()
-    covered = {exclusion.id: exclusion}
-    for other in session.scalars(
-        select(Exclusion)
-        .join(Message, Message.id == Exclusion.message_id)
-        .where(
-            Exclusion.kind == ExclusionKind.MARKETING,
-            Exclusion.source != ResultSource.ANNOTATION_OVERRIDE,
-            _from_entry(body.target, value),
-        )
-        .options(selectinload(Exclusion.message))
-        .with_for_update(of=Exclusion)
-    ):
-        covered.setdefault(other.id, other)
-    result = _restore(session, list(covered.values()), settings)
+    # Only this explicitly selected message is restored now. Global allow-list changes
+    # remain candidates and must not restore unrelated messages before activation.
+    result = _restore(session, [exclusion], settings)
+    finish_settings_change(session, settings, user.id)
     session.commit()
     logger.info(
         "sender_allowed",

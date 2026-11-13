@@ -49,6 +49,10 @@ class PromptRules(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     instructions: Text
+    marketing_instructions: Text = (
+        "true when the thread is marketing or a bulk promotion rather than a "
+        "customer request, else false."
+    )
     distinctions: tuple[Distinction, ...] = ()
 
 
@@ -99,12 +103,23 @@ def build_messages(
 
 def system_prompt(request: ClassificationRequest, rules: PromptRules) -> str:
     offered = {c.code for c in request.categories}
-    sections = [rules.instructions, _DATA_RULES, _categories(request)]
+    contract = (
+        request.processing_config["pipeline"].get("prompt_contract")
+        if request.processing_config
+        else None
+    )
+    sections = [
+        rules.instructions,
+        contract["data_rules"] if contract else _DATA_RULES,
+        _categories(request),
+    ]
     distinctions = [d for d in rules.distinctions if offered.issuperset(d.categories)]
     if distinctions:
         lines = [f"- {' / '.join(d.categories)}: {' '.join(d.rule.split())}" for d in distinctions]
         sections.append("## Telling similar categories apart\n" + "\n".join(lines))
-    sections.append(_output_format())
+    sections.append(
+        contract["output_format"] if contract else _output_format(rules.marketing_instructions)
+    )
     return "\n\n".join(sections)
 
 
@@ -126,7 +141,7 @@ def _categories(request: ClassificationRequest) -> str:
     return "## Categories\nChoose exactly one code:\n" + "\n".join(lines)
 
 
-def _output_format() -> str:
+def _output_format(marketing_instructions: str) -> str:
     signals = "\n".join(f"  - {s.value}: {SIGNAL_HINTS[s]}" for s in MODEL_SIGNALS)
     return f"""## Output
 Reply with one JSON object and nothing else. It has exactly these keys:
@@ -139,8 +154,7 @@ characters.
 - "ask": what the customer asks for, at most {TEXT_MAX_CHARS} characters, or null.
 - "signals": a list of the codes below that apply, or an empty list:
 {signals}
-- "is_marketing": true when the thread is marketing or a bulk promotion rather than a \
-customer request, else false.
+- "is_marketing": {marketing_instructions}
 Keep the subject, product names and quoted wording as written in both summaries; do not \
 translate them.
 Example: {{"category": "...", "confidence": 0.8, "summary_en": "...", "summary_zh": "...", \
@@ -166,7 +180,13 @@ def thread_data(request: ClassificationRequest) -> str:
     # Only string contents can hold these characters, where JSON escapes are equivalent.
     for char in "&<>":
         body = body.replace(char, f"\\u{ord(char):04x}")
-    return f"<{DATA_TAG}>\n{body}\n</{DATA_TAG}>"
+    contract = (
+        request.processing_config["pipeline"].get("prompt_contract")
+        if request.processing_config
+        else None
+    )
+    tag = contract["data_tag"] if contract else DATA_TAG
+    return f"<{tag}>\n{body}\n</{tag}>"
 
 
 def input_fields(request: ClassificationRequest) -> list[str]:
@@ -184,3 +204,12 @@ def input_fields(request: ClassificationRequest) -> list[str]:
         if m.attachments:
             present.add("attachment_names")
     return sorted(present)
+
+
+def prompt_contract(rules: PromptRules) -> dict[str, str]:
+    """Freeze code-supplied prompt sections together with the editable rules."""
+    return {
+        "data_rules": _DATA_RULES,
+        "output_format": _output_format(rules.marketing_instructions),
+        "data_tag": DATA_TAG,
+    }

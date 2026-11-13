@@ -28,7 +28,7 @@ from app.llm import (
     TokenUsage,
     classify,
 )
-from app.models import Category, Classification, Message, Thread
+from app.models import Category, Classification, EffectiveConfig, Message, Thread
 from app.models.enums import CategoryCode, ResultSource, ReviewReason, SenderKind, Signal
 
 logger = structlog.get_logger(__name__)
@@ -116,6 +116,7 @@ def classify_threads(
     *,
     client: LLMClient,
     policy: ClassificationPolicy,
+    effective: EffectiveConfig | None = None,
 ) -> ClassificationReport:
     """Classify the given threads that have new customer mail. The caller owns the transaction."""
     report = ClassificationReport()
@@ -127,6 +128,11 @@ def classify_threads(
         CategoryInput(code=CategoryCode(c.code), name=c.name, description=c.description_en)
         for c in categories
     )
+    if effective is not None:
+        offered = tuple(
+            CategoryInput(**{k: v for k, v in c.items() if k != "id"})
+            for c in effective.snapshot["pipeline"]["categories"]
+        )
     category_ids = {CategoryCode(c.code): c.id for c in categories}
     threads = session.scalars(
         select(Thread)
@@ -158,8 +164,14 @@ def classify_threads(
             subject=thread.subject,
             messages=tuple(_message_input(m) for m in recent),
             categories=offered,
+            processing_config=effective.snapshot if effective else None,
         )
         try:
+            if (
+                effective is not None
+                and client.provider != effective.snapshot["model"]["llm_provider"]
+            ):
+                raise LLMError("client provider does not match active configuration")
             result = classify(client, request)
         except TokenLimitExceeded:
             report.budget_exhausted = True
@@ -176,6 +188,8 @@ def classify_threads(
             session.add(row)
             thread.classification = row
         reasons = _store(row, result, customer[-1], category_ids, policy)
+        row.effective_config_id = effective.id if effective else None
+        row.effective_config_hash = effective.content_hash if effective else None
         report.classified += 1
         report.thread_ids.append(thread.id)
         if reasons:

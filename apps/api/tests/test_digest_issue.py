@@ -225,7 +225,8 @@ class TestFrozen:
             ("language", "zh-CN"),
             ("finalized_at", datetime(2026, 11, 4, tzinfo=UTC)),
             ("revision", 2),
-            ("effective_config_id", 1),
+            ("effective_config_id", -1),
+            ("effective_config_hash", "0" * 64),
             ("status", DigestStatus.DRAFT),
         ],
     )

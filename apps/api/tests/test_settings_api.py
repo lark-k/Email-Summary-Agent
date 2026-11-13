@@ -293,7 +293,7 @@ class TestPriorities:
             "priority": Priority.MEDIUM.value,
         }
 
-    def test_change_applies_to_classified_threads(
+    def test_change_is_a_candidate_and_keeps_classified_threads(
         self, admin: TestClient, db_session: Session
     ) -> None:
         seed_threads(db_session)
@@ -302,8 +302,8 @@ class TestPriorities:
 
         assert response.status_code == 200, response.text
         assert response.json()["priority"] == "high"
-        assert response.json()["threads_changed"] == 1
-        assert self.priority(db_session, "<i@x>") == Priority.HIGH
+        assert response.json()["threads_changed"] == 0
+        assert self.priority(db_session, "<i@x>") == Priority.MEDIUM
 
     def test_manual_overrides_keep_their_priority(
         self, admin: TestClient, db_session: Session

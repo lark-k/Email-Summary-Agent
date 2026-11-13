@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from structlog.testing import capture_logs
 
+from app.core.config import Settings
 from app.models import Annotation, Classification, Message
 from app.models.enums import ResultSource, SenderKind, UserRole
 from app.pipeline.classify import ClassificationPolicy, classify_threads, threads_to_classify
@@ -74,7 +75,11 @@ def test_category_updates_detail_priority_and_audit(
     row = db_session.scalar(
         select(Classification).where(Classification.thread_id == data["thread"])
     )
-    row.effective_config_id = 123
+    from app.learning.configs import ensure_active
+
+    current = ensure_active(db_session, Settings(_env_file=None))
+    row.effective_config_id = current.id
+    row.effective_config_hash = current.content_hash
     row.needs_review = True
     row.review_reasons = ["low_confidence", "possible_marketing"]
     db_session.flush()
@@ -86,7 +91,7 @@ def test_category_updates_detail_priority_and_audit(
     assert result["classification"]["source"] == "annotation_override"
     assert annotation["old_value"] == "quote_new"
     assert annotation["new_value"] == "demo"
-    assert annotation["effective_config_id"] == 123
+    assert annotation["effective_config_id"] == current.id
     assert annotation["created_by_id"] > 0
     assert (annotation["status"], annotation["confirmation_status"], annotation["purpose"]) == (
         "active",

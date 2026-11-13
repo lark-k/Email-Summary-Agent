@@ -86,6 +86,11 @@ class FilterRules:
 
 def load_filter_rules(session: Session, base: FilterRules) -> FilterRules:
     """`base`, from the environment, plus the entries stored now; read for every run."""
+    from app.learning.configs import active_config, filter_rules
+
+    current = active_config(session)
+    if current is not None:
+        return filter_rules(current.snapshot)
     return base.with_entries(session.scalars(select(FilterEntry).order_by(FilterEntry.id)))
 
 

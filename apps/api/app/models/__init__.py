@@ -7,6 +7,7 @@ from app.models.base import Base
 from app.models.category import UNCLASSIFIED_CODE, Category, PriorityRule
 from app.models.classification import Classification
 from app.models.digest import Delivery, Digest
+from app.models.effective_config import ConfigState, EffectiveConfig, PipelineVersion
 from app.models.exclusion import Exclusion
 from app.models.filter_entry import FilterEntry
 from app.models.job_run import JobRun
@@ -29,6 +30,9 @@ __all__ = [
     "Delivery",
     "Digest",
     "Exclusion",
+    "ConfigState",
+    "EffectiveConfig",
+    "PipelineVersion",
     "FilterEntry",
     "JobRun",
     "LLMUsage",

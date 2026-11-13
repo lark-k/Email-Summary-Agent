@@ -45,6 +45,8 @@ class ClassificationRequest(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    # Trusted processing configuration, excluded from mail data and request serialization.
+    processing_config: dict[str, Any] | None = Field(default=None, exclude=True, repr=False)
     subject: str | None = None
     messages: tuple[MessageInput, ...] = Field(min_length=1)
     categories: tuple[CategoryInput, ...] = Field(min_length=1)

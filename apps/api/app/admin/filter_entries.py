@@ -1,9 +1,7 @@
-"""Allow and block lists: entries stored in the console and the lists from the environment.
+"""Editable allow/block lists; changes belong to the candidate configuration.
 
-Both roles can read them; only admins change the stored entries, and the environment lists
-are shown read-only. Changes apply from the next sync. Mail already filtered keeps its
-result; restore single messages from the excluded list. Keywords are matched against the
-subject ignoring case, so two keywords that differ only in case are the same entry.
+Environment entries are read-only. Keywords match subjects ignoring case. Processing
+continues to use the active snapshot until a gated activation.
 """
 
 from datetime import datetime
@@ -20,6 +18,7 @@ from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import clean_domain, clean_email, conflict, invalid
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
+from app.learning.configs import begin_settings_change, finish_settings_change
 from app.models import FilterEntry
 from app.models.enums import FilterAction, FilterTarget
 
@@ -165,12 +164,14 @@ def filters(
 def create_filter(
     body: FilterCreate, user: AdminUser, session: DbSession, settings: AppSettings
 ) -> FilterItem:
+    begin_settings_change(session, settings)
     if (body.action, body.target) not in ENVIRONMENT_LISTS:
         raise invalid("body.target", "keyword_cannot_be_allowed")
     value = _value(body.target, body.value)
     _check_new(session, settings, body.action, body.target, value)
     entry = FilterEntry(action=body.action, target=body.target, value=value, created_by_id=user.id)
     session.add(entry)
+    finish_settings_change(session, settings, user.id)
     session.commit()
     session.refresh(entry)
     logger.info(
@@ -188,10 +189,12 @@ def create_filter(
 def update_filter(
     entry_id: int, body: FilterUpdate, user: AdminUser, session: DbSession, settings: AppSettings
 ) -> FilterItem:
+    begin_settings_change(session, settings)
     entry = _get(session, entry_id)
     value = _value(entry.target, body.value)
     _check_new(session, settings, entry.action, entry.target, value, entry.id)
     previous, entry.value = entry.value, value
+    finish_settings_change(session, settings, user.id)
     session.commit()
     session.refresh(entry)
     logger.info(
@@ -201,10 +204,14 @@ def update_filter(
 
 
 @router.delete("/filters/{entry_id}", status_code=204)
-def delete_filter(entry_id: int, user: AdminUser, session: DbSession) -> Response:
+def delete_filter(
+    entry_id: int, user: AdminUser, session: DbSession, settings: AppSettings
+) -> Response:
+    begin_settings_change(session, settings)
     entry = _get(session, entry_id)
     deleted = {"action": entry.action.value, "target": entry.target.value, "value": entry.value}
     session.delete(entry)
+    finish_settings_change(session, settings, user.id)
     session.commit()
     logger.info("filter_entry_deleted", user_id=user.id, entry_id=entry_id, **deleted)
     return Response(status_code=204)

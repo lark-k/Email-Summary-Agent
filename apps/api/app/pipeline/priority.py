@@ -92,6 +92,19 @@ def prioritize_threads(
     defaults: Mapping[int, Priority] = {
         rule.category_id: rule.priority for rule in session.scalars(select(PriorityRule))
     }
+    from app.learning.configs import active_config
+
+    current = active_config(session)
+    if current is not None:
+        defaults = {
+            int(k): Priority(v) for k, v in current.snapshot["priority"]["defaults"].items()
+        }
+        boost = current.snapshot["priority"]["boost"]
+        rules = BoostRules(
+            enabled=boost["enabled"],
+            domains=frozenset(boost["domains"]),
+            signals=frozenset(Signal(v) for v in boost["signals"]),
+        )
     rows = session.scalars(
         select(Classification)
         .where(Classification.thread_id.in_(ids))

@@ -19,12 +19,14 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.config import Settings
 from app.core.db import session_scope
 from app.delivery import EmailSender, OutgoingEmail, SendError, SendResult
 from app.digest.daily import DailyDigestContent
 from app.digest.render import render_digest
 from app.digest.rules import Content, RuleDigest, daily_rule_digests, weekly_rule_digests
 from app.digest.weekly import WeeklyDigestContent
+from app.learning.configs import ensure_active
 from app.models import Delivery, Digest
 from app.models.enums import DeliveryStatus, DigestPeriod, DigestStatus
 
@@ -76,12 +78,14 @@ def issue_digests(
     console_url: str,
     now: datetime,
     rule_ids: Collection[int] | None = None,
+    settings: Settings | None = None,
 ) -> list[Digest]:
     """Finalize the period's digest of every enabled rule; `day` is the Monday for weekly.
 
     The latest revision is finalized when it is new or still a draft and kept otherwise.
     `now` is the finalization time and must be taken before this reads any mail.
     """
+    current = ensure_active(session, settings or Settings())
     build = daily_rule_digests if period == DigestPeriod.DAILY else weekly_rule_digests
     digests: list[Digest] = []
     finalized: list[Digest] = []
@@ -102,6 +106,8 @@ def issue_digests(
             )
             session.add(digest)
         if digest.status == DigestStatus.DRAFT:
+            digest.effective_config_id = current.id
+            digest.effective_config_hash = current.content_hash
             _finalize(digest, rule_digest, console_url=console_url, now=now)
             finalized.append(digest)
         digests.append(digest)

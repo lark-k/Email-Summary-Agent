@@ -9,6 +9,7 @@ a digest scoped to one of them.
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 from sqlalchemy import Select, func, select
@@ -43,6 +44,8 @@ class DigestItem(ContentModel):
     last_customer_message_at: AwareDatetime
     # Not classified yet, e.g. after a model service error; listed as unclassified.
     pending: bool = False
+    effective_config_id: int | None = None
+    effective_config_hash: str | None = None
 
 
 class CategoryCount(ContentModel):
@@ -95,6 +98,10 @@ class DigestQuery:
     """Stored threads, summaries and exclusions within one scope; never the mail bodies."""
 
     def __init__(self, session: Session, scope: DigestScope) -> None:
+        from app.learning.configs import active_config
+
+        current = active_config(session)
+        self.active_groups = {g["id"]: g for g in current.snapshot["groups"]} if current else None
         self.session = session
         self.scope = scope
         self.categories = session.scalars(select(Category).order_by(Category.sort_order)).all()
@@ -105,6 +112,11 @@ class DigestQuery:
             if scope.mail_group_id is not None
             else None
         )
+
+        if self.group is not None and self.active_groups is not None:
+            values = self.active_groups.get(self.group.id)
+            if values is not None:
+                self.group = MailGroup(**values)
 
     @property
     def ref(self) -> ScopeRef:
@@ -179,7 +191,9 @@ class DigestQuery:
             summary_en=row.summary_en if row else None,
             summary_zh=row.summary_zh if row else None,
             status=thread.status,
-            groups=_groups(thread),
+            groups=_groups(thread, self.active_groups),
+            effective_config_id=row.effective_config_id if row else None,
+            effective_config_hash=row.effective_config_hash if row else None,
             last_customer_message_at=last,
             pending=placement.pending,
         )
@@ -221,8 +235,13 @@ def _sender(messages: Iterable[Message], start: datetime | None, last: datetime)
     return latest.from_name or latest.from_address
 
 
-def _groups(thread: Thread) -> tuple[GroupRef, ...]:
+def _groups(
+    thread: Thread, active: dict[int, dict[str, Any]] | None = None
+) -> tuple[GroupRef, ...]:
     groups: dict[str, MailGroup] = {
         link.mail_group.address: link.mail_group for m in thread.messages for link in m.group_links
     }
+    if active is not None:
+        fixed = {g.id: MailGroup(**active[g.id]) if g.id in active else g for g in groups.values()}
+        groups = {g.address: g for g in fixed.values()}
     return tuple(GroupRef(address=a, name=groups[a].name) for a in sorted(groups))

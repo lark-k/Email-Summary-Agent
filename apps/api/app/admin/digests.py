@@ -74,6 +74,8 @@ class DigestIssue(BaseModel):
     finalized_at: datetime | None
     sent_at: datetime | None
     error_code: str | None
+    effective_config_id: int | None
+    effective_config_hash: str | None
     deliveries: list[DeliveryInfo]
 
 
@@ -100,6 +102,8 @@ def _issue(digest: Digest, tz: ZoneInfo) -> dict[str, Any]:
         "finalized_at": digest.finalized_at,
         "sent_at": digest.sent_at,
         "error_code": digest.error_code,
+        "effective_config_id": digest.effective_config_id,
+        "effective_config_hash": digest.effective_config_hash,
         "deliveries": [
             DeliveryInfo.model_validate(d) for d in sorted(digest.deliveries, key=lambda d: d.id)
         ],
@@ -264,6 +268,7 @@ def resend(
         console_url=settings.console_base_url,
         now=datetime.now(UTC),
         rule_ids=[rule.id],
+        settings=settings,
     )
     session.commit()
     logger.info(
