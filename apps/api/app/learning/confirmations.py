@@ -243,4 +243,7 @@ def withdraw_confirmation(
     annotation.confirmation_status = "pending"
     annotation.purpose = None
     session.flush()
+    from app.learning.examples import refresh_candidate
+
+    refresh_candidate(session, user_id=user_id)
     return row

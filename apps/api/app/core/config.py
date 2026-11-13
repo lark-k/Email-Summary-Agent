@@ -116,6 +116,14 @@ class Settings(BaseSettings):
     # when unset.
     llm_prompt_file: Path | None = None
 
+    # Minimal example content. Each revision records the exact generation policy.
+    example_redact_email: bool = True
+    example_redact_phone: bool = True
+    example_redact_account: bool = True
+    example_redact_order: bool = True
+    example_max_chars: int = Field(default=2000, ge=100, le=10000)
+    example_max_messages: int = Field(default=3, ge=1, le=10)
+
     # Admin console sessions. Send the cookie over HTTPS only outside local development.
     session_ttl_hours: int = Field(default=12, ge=1, le=720)
     session_cookie_secure: bool = False

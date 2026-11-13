@@ -294,7 +294,7 @@ names/descriptions, category distinctions and cleaning rules. `effective_config`
 covers Group/company-domain mappings, merged filter lists, priority defaults/boosts,
 confidence thresholds/context limits, model provider/endpoint/name/parameters, the digest
 loop sender and the example-set revision. The empty initial example set is represented
-by `null`; versioned examples arrive in the next step. API keys stay in the environment
+by `null`. API keys stay in the environment
 and never enter snapshots, hashes or configuration responses.
 
 Canonical UTF-8 JSON sorts object keys and unordered collections, preserves ordered
@@ -316,6 +316,45 @@ candidate pointer. `email-digest groups add` provisions initial groups before bo
 after bootstrap it also creates a candidate. Activation/rollback remain unavailable until
 the evaluation gate is implemented, so there is no temporary activation shortcut.
 
+
+### Versioned candidate examples
+
+Confirming an annotation for `example` use generates an immutable example revision.
+Changing a thread's purpose to `example` does the same for its confirmed fields.
+Only kept customer messages with cleaned bodies qualify; raw bodies, internal replies,
+headers and attachments are not copied. Automatic generation skips unavailable input
+without undoing a valid purpose confirmation. Existing confirmations can be built explicitly.
+Examples contain a minimal subject/body, the confirmed category and source identifiers.
+Reasons stay audit-only by default; an explicit build can include a structured
+`stage`/`field`/`note` reason (at most 200 characters, treated as data).
+
+The `EXAMPLE_REDACT_EMAIL`, `EXAMPLE_REDACT_PHONE`, `EXAMPLE_REDACT_ACCOUNT` and
+`EXAMPLE_REDACT_ORDER` switches default to `true`. Masking normalizes Unicode and
+removes control characters before matching common email/phone and labelled account/order
+formats. It runs before truncation, including for subjects and optional reasons. This is
+deterministic pattern masking; arbitrary unlabelled identifiers and personal names need
+additional review. `EXAMPLE_MAX_CHARS` limits body length (default 2000, range 100–10000);
+`EXAMPLE_MAX_MESSAGES` limits recent customer messages (default 3, range 1–10).
+Changing these settings creates a new revision on the next build and leaves old text intact.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/examples/from-confirmation/{id}` | admin build/backfill; optional `{"include_reason": true}`; identical builds reuse the same example |
+| `GET /api/examples?example_set_version_id=&page=&page_size=` | both roles page through eligible examples, optionally from exactly one version |
+| `GET /api/example-sets/{id}` | both roles inspect the immutable member-id/hash snapshot and currently usable example ids |
+
+`example_set_version` snapshots contain ids/hashes only; membership is immutable and
+the candidate set selects the newest eligible revision per thread. Builds move only the
+candidate configuration pointer, preserving other candidate settings. Settings edits preserve
+the candidate dataset. The active configuration and subsequent mail processing stay unchanged
+until evaluation and activation are implemented. Retrieval/prompt injection comes later.
+
+Withdrawal, annotation revocation/replacement, purpose changes and input invalidation
+immediately exclude affected examples, including when an old version is requested.
+Historical metadata remains unchanged. Deleting a source cascades to example text/membership
+without copying bodies into version snapshots. Downgrading this migration discards unused
+example-bearing candidate configurations; it refuses if one is active or referenced by a
+result/annotation, preserving provenance rather than rewriting a used snapshot.
 
 ## Conventions
 

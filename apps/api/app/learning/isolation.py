@@ -30,6 +30,10 @@ def digest(value: str) -> str:
 
 
 def lock_confirmation_changes(session: Session) -> None:
+    # Shared lock order: configuration -> purpose isolation -> thread/message rows.
+    from app.learning.configs import lock_configs
+
+    lock_configs(session)
     session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _LOCK_KEY})
 
 
@@ -124,3 +128,7 @@ def invalidate_confirmations(
         annotation.confirmation_status = "pending"
         annotation.purpose = None
     session.flush()
+    if rows:
+        from app.learning.examples import refresh_candidate
+
+        refresh_candidate(session, user_id=user_id)
