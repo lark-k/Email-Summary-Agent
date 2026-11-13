@@ -12,11 +12,13 @@ from app.admin.jobs import router as jobs_router
 from app.admin.overview import router as overview_router
 from app.admin.recipient_rules import router as recipient_rules_router
 from app.admin.settings import router as settings_router
+from app.admin.suggestions import router as suggestions_router
 from app.admin.threads import router as threads_router
 
 router = APIRouter()
 router.include_router(configs_router)
 router.include_router(examples_router)
+router.include_router(suggestions_router)
 router.include_router(annotations_router)
 router.include_router(auth_router)
 router.include_router(overview_router)

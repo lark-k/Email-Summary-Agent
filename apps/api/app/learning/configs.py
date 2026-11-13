@@ -88,7 +88,7 @@ def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
     filters = FilterRules.from_settings(settings).with_entries(
         session.scalars(select(FilterEntry).order_by(FilterEntry.id))
     )
-    return json_value(
+    snapshot = json_value(
         {
             "schema_version": 1,
             "pipeline": {
@@ -138,6 +138,13 @@ def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
             "digest_sender": settings.digest_sender,
         }
     )
+    # Keep hashes of pre-hint configurations unchanged when there are no hints.
+    if not snapshot["pipeline"]["prompt_rules"]["category_hints"]:
+        snapshot["pipeline"]["prompt_rules"].pop("category_hints")
+    from app.learning.suggestion_rules import apply_accepted_rules
+
+    apply_accepted_rules(session, snapshot)
+    return snapshot
 
 
 def save_snapshot(

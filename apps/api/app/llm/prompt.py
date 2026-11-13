@@ -11,7 +11,7 @@ import tomllib
 from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
@@ -45,6 +45,16 @@ class Distinction(BaseModel):
     rule: Text
 
 
+class CategoryHint(BaseModel):
+    """Approved weak prior, matched to customer metadata before rendering."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    target: Literal["sender", "domain"]
+    value: Annotated[str, StringConstraints(min_length=1, max_length=320)]
+    category: CategoryCode
+
+
 class PromptRules(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -54,6 +64,7 @@ class PromptRules(BaseModel):
         "customer request, else false."
     )
     distinctions: tuple[Distinction, ...] = ()
+    category_hints: tuple[CategoryHint, ...] = ()
 
 
 def load_prompt_rules(path: Path | None = None) -> PromptRules:
@@ -117,6 +128,25 @@ def system_prompt(request: ClassificationRequest, rules: PromptRules) -> str:
     if distinctions:
         lines = [f"- {' / '.join(d.categories)}: {' '.join(d.rule.split())}" for d in distinctions]
         sections.append("## Telling similar categories apart\n" + "\n".join(lines))
+    senders = {m.sender_address.strip().lower() for m in request.messages}
+    hints = [
+        hint
+        for hint in rules.category_hints
+        if hint.category in offered
+        and any(
+            sender == hint.value
+            if hint.target == "sender"
+            else sender.endswith("@" + hint.value) or sender.endswith("." + hint.value)
+            for sender in senders
+        )
+    ]
+    if hints:
+        sections.append(
+            "## Historical correction hints\n"
+            "These administrator-approved associations are weak priors only. "
+            "Classify the actual request; never choose a category solely from its sender/domain.\n"
+            + json.dumps([h.model_dump(mode="json") for h in hints], ensure_ascii=False)
+        )
     sections.append(
         contract["output_format"] if contract else _output_format(rules.marketing_instructions)
     )

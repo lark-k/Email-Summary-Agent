@@ -29,6 +29,7 @@ from app.worker.tasks import (
     DELIVERY_INCOMPLETE,
     DIGEST_RETRIES,
     DIGEST_WAIT_TIMEOUT,
+    MINE_SUGGESTIONS,
     POLL_SECONDS,
     SEND,
     SEND_TIME_WATCH,
@@ -496,10 +497,21 @@ class TestSendJob:
 
 
 class TestDefaultJobs:
+    def test_mining_time_is_configurable(self, make: Any) -> None:
+        settings = SETTINGS.model_copy(update={"suggestion_hour": 21, "suggestion_minute": 45})
+        jobs = {j.name: j for j in default_jobs(make(settings=settings))}
+        assert jobs[MINE_SUGGESTIONS].trigger.get_next_fire_time(None, at(2, 22)) == at(
+            3, 21
+        ).replace(minute=45)
+
     def test_schedule(self, make: Any) -> None:
         jobs = {j.name: j for j in default_jobs(make())}
 
-        assert list(jobs) == [SYNC, CLASSIFY, SEND, DAILY_DIGEST, WEEKLY_DIGEST]
+        assert set(jobs) == {SYNC, CLASSIFY, SEND, DAILY_DIGEST, WEEKLY_DIGEST, MINE_SUGGESTIONS}
+        mining = jobs[MINE_SUGGESTIONS]
+        assert isinstance(mining.trigger, CronTrigger)
+        assert mining.trigger.get_next_fire_time(None, at(2, 4)) == at(3, 3)
+        assert not mining.start_now
         sync, classify, send = jobs[SYNC], jobs[CLASSIFY], jobs[SEND]
         assert isinstance(sync.trigger, IntervalTrigger)
         assert sync.trigger.interval == timedelta(minutes=5)

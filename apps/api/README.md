@@ -88,6 +88,7 @@ It runs these jobs, with times in `TIMEZONE`:
 
 | Job | When | What it does |
 | --- | --- | --- |
+| `mine_suggestions` | daily at `SUGGESTION_HOUR:SUGGESTION_MINUTE` (03:00) | mine confirmed corrections into pending proposals; never changes processing configuration |
 | `sync` | at start, then every `SYNC_INTERVAL_MINUTES` (5) | fetch new mail, then thread, filter and clean it. With `MAIL_SOURCE=file` it imports `MAIL_IMPORT_DIR` each time, skipping mail already stored; without it, only mail `import` stored is processed |
 | `classify` | at start, then every `CLASSIFY_INTERVAL_MINUTES` (1) | classify threads with new customer mail and set priorities; fails while the daily token limit is reached or threads fail |
 | `send` | at start, then every `SEND_INTERVAL_MINUTES` (1) | deliver finalized digests that have not gone out, such as a revision resent from the console; fails without retry when a digest's deliveries run out of attempts |
@@ -355,6 +356,54 @@ Historical metadata remains unchanged. Deleting a source cascades to example tex
 without copying bodies into version snapshots. Downgrading this migration discards unused
 example-bearing candidate configurations; it refuses if one is active or referenced by a
 result/annotation, preserving provenance rather than rewriting a used snapshot.
+
+### Mined suggestions
+
+The worker mines suggestions once a day in `TIMEZONE`, under the existing job lock,
+retry policy and `job_run` logging. Admins can also trigger mining through the API.
+Mining is deterministic and does not call an external model. It examines active,
+confirmed **example-purpose** corrections from the last `SUGGESTION_LOOKBACK_DAYS`
+(default 30); pending, revoked, superseded, withdrawn and held-out annotations do not
+contribute. A thread counts once per grouping. The defaults require 3 distinct threads
+(`SUGGESTION_MIN_SUPPORT`, range 2–1000), and filter/category votes must reach 80%
+agreement (`SUGGESTION_MIN_AGREEMENT`, greater than 0.5 and at most 1).
+
+The four proposal kinds are:
+
+- `domain_filter`: repeated marketing/non-marketing corrections suggest blocking/allowing
+  the customer domain. System-notification exclusions do not become advertising votes.
+- `category_hint`: repeated category corrections suggest a weak prior for the sender
+  and domain. A matched prior never overrides the actual request by itself.
+- `cleaning_rule`: repeated corrections that remove a tail paragraph suggest a literal,
+  case-insensitive, whole-line disclaimer-start rule. Only lines of 12–200 characters
+  without detected identifiers qualify. Arbitrary edits need manual analysis; mail text
+  is escaped and never executed as a regular expression.
+- `distinction`: repeated category-pair corrections suggest guidance based on the existing
+  category descriptions, with confirmed, redacted examples available for review. Admins
+  can edit this guidance on acceptance. Annotation reasons never become prompt instructions.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/suggestions?kind=&status=&page=&page_size=` | both roles inspect proposals, support/evidence and decision metadata |
+| `GET /api/suggestions/{id}` | inspect the proposal plus up to five still-eligible redacted examples |
+| `POST /api/suggestions/mine` | admins mine now; returns created/refreshed/stale counts |
+| `POST /api/suggestions/{id}/accept` | admins accept; optional `{"note": "...", "rule": "..."}` (`rule` only for distinctions) |
+| `POST /api/suggestions/{id}/reject` | admins reject; optional audit-only `{"note": "..."}` |
+
+Equivalent proposals reuse their hash/id on repeated runs. Pending proposals whose
+support expires or is withdrawn become `stale`; acceptance always rechecks current
+evidence, even before another mining run. Accepted/rejected decisions are immutable and
+do not reappear as fresh proposals. Decision metadata records the actor, time, original
+proposal, accepted payload and resulting configuration id; logs contain ids/counts only.
+
+Acceptance captures the initial active baseline first, then creates only a candidate,
+preserving its example-set/embedding version and other working settings. Filter proposals
+use the existing filter working copy. Approved prompt/cleaning rules compose into future
+working snapshots, so later settings saves and example builds preserve them. Conflicting
+opposite-domain filter entries or blocking a configured company domain return
+`409 suggestion_filter_conflict`; stale evidence returns `409 suggestion_evidence_stale`.
+Repeated identical decisions are safe; switching a completed decision returns
+`409 suggestion_already_decided`. Activation and the review UI belong to later features.
 
 ## Conventions
 

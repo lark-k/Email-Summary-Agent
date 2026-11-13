@@ -32,6 +32,7 @@ from app.delivery import EmailSender, create_email_sender
 from app.digest.issue import DELIVERY_FAILED, issue_digests, send_digest, send_pending
 from app.digest.periods import previous_business_day, previous_week_start
 from app.learning.configs import ensure_active
+from app.learning.suggestions import mine_suggestions
 from app.llm import LLMClient, create_llm_client
 from app.models.enums import DigestPeriod, DigestStatus, JobStatus
 from app.pipeline.classify import threads_to_classify
@@ -42,6 +43,7 @@ from app.worker.scheduler import ScheduledJob
 SYNC = "sync"
 CLASSIFY = "classify"
 SEND = "send"
+MINE_SUGGESTIONS = "mine_suggestions"
 DAILY_DIGEST = "daily_digest"
 WEEKLY_DIGEST = "weekly_digest"
 DIGEST_RETRIES = 3
@@ -295,12 +297,29 @@ def digest_triggers(at: dt_time, tz: ZoneInfo) -> dict[str, CronTrigger]:
     }
 
 
+def suggestion_job(services: WorkerServices) -> Job:
+    def run(context: JobContext) -> JobResult:
+        with session_scope(services.factory) as session:
+            counts = mine_suggestions(session, services.settings, now=context.scheduled_at)
+        return JobResult(processed=counts["created"], details=counts)
+
+    return run
+
+
 def default_jobs(services: WorkerServices, at: dt_time | None = None) -> list[ScheduledJob]:
     """The worker's jobs; digests go out at `at`, by default the current send time."""
     settings = services.settings
     tz = settings.tz
     triggers = digest_triggers(at or send_time(services), tz)
     return [
+        ScheduledJob(
+            MINE_SUGGESTIONS,
+            CronTrigger(
+                hour=settings.suggestion_hour, minute=settings.suggestion_minute, timezone=tz
+            ),
+            suggestion_job(services),
+            retries=3,
+        ),
         ScheduledJob(
             SYNC,
             IntervalTrigger(minutes=settings.sync_interval_minutes, timezone=tz),
