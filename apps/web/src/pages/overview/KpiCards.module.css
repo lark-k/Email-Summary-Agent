@@ -96,10 +96,15 @@
 }
 
 .spark {
-  position: relative;
   height: 56px;
   margin-top: auto;
   padding-top: 14px;
+}
+
+/* The line and its end dot share this box, so the dot's percentages match the line. */
+.sparkPlot {
+  position: relative;
+  height: 100%;
 }
 
 .spark svg {
@@ -123,7 +128,6 @@
   position: absolute;
   width: 9px;
   height: 9px;
-  margin-top: 7px;
   border-radius: 50%;
   background: #fff;
   transform: translate(-50%, -50%);

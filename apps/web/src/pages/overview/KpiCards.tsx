@@ -77,23 +77,25 @@ function TotalCard({ data }: { data: Overview }) {
       <p className={styles.heroHint}>{t('overview.kpi.totalHint')}</p>
 
       <div className={styles.spark} aria-hidden="true">
-        <svg viewBox={`0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`} preserveAspectRatio="none">
-          <defs>
-            <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#fff" stopOpacity="0.35" />
-              <stop offset="1" stopColor="#fff" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <path d={spark.area} fill={`url(#${gradient})`} />
-          <path d={spark.line} className={styles.sparkLine} />
-        </svg>
-        <span
-          className={styles.sparkDot}
-          style={{
-            left: `${(spark.last.x / SPARK_WIDTH) * 100}%`,
-            top: `${(spark.last.y / SPARK_HEIGHT) * 100}%`,
-          }}
-        />
+        <div className={styles.sparkPlot}>
+          <svg viewBox={`0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`} preserveAspectRatio="none">
+            <defs>
+              <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="#fff" stopOpacity="0.35" />
+                <stop offset="1" stopColor="#fff" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <path d={spark.area} fill={`url(#${gradient})`} />
+            <path d={spark.line} className={styles.sparkLine} />
+          </svg>
+          <span
+            className={styles.sparkDot}
+            style={{
+              left: `${(spark.last.x / SPARK_WIDTH) * 100}%`,
+              top: `${(spark.last.y / SPARK_HEIGHT) * 100}%`,
+            }}
+          />
+        </div>
       </div>
       <p className={styles.heroFoot}>
         {t('overview.kpi.fortnight', { count: format.number(fortnight) })}
