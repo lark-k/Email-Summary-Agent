@@ -1,5 +1,30 @@
 name: email-summary-agent
 
+# api, worker and migrate share one image and the settings in .env (or the file ENV_FILE names).
+# Inside the network the database is `postgres`, whatever DATABASE_URL says for running outside
+# docker.
+x-app: &app
+  build:
+    context: ./apps/api
+    args:
+      PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+  image: email-summary-agent-api:local
+  restart: unless-stopped
+  env_file:
+    - path: ${ENV_FILE:-.env}
+      required: false
+  environment:
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-email_digest}:${POSTGRES_PASSWORD:-email_digest}@postgres:5432/${POSTGRES_DB:-email_digest}
+    CONSOLE_BASE_URL: http://localhost:${WEB_PORT:-18080}
+    OUTBOX_DIR: /data/outbox
+  volumes:
+    # Sample mail for `email-digest import /samples/...`, read-only.
+    - ./evals/samples:/samples:ro
+    - outbox:/data/outbox
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
 services:
   postgres:
     image: pgvector/pgvector:0.8.1-pg17
@@ -10,7 +35,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-email_digest}
     ports:
       # Bound to localhost only; the database is not exposed to the network.
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-15432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -20,5 +45,50 @@ services:
       retries: 10
       start_period: 10s
 
+  # Applies database migrations, then exits; api and worker start after it succeeds.
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:${API_PORT:-18000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  worker:
+    <<: *app
+    command: ["email-digest-worker"]
+
+  web:
+    build:
+      context: ./apps/web
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.27-alpine}
+    image: email-summary-agent-web:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_PORT:-18080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   postgres-data:
+  # Local outbox of digests sent with EMAIL_SENDER=file.
+  outbox:

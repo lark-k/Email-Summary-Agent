@@ -4,7 +4,67 @@ English | [简体中文](#简体中文)
 
 An internal AI agent that reads mail sent to several Google Groups, filters out ads and system notifications, classifies each conversation by business category and priority, and emails daily and weekly digests to configurable recipients. A bilingual admin console shows each digest, how each conversation was classified, and who each digest was sent to.
 
-> Status: design only. This repository contains the architecture and this README. There is no application code yet. Mailbox details and real email samples will be provided later. The design lets the whole system be built and tested on local sample mail first, then switched to the real mailbox through configuration.
+> Status: milestone M1. The whole pipeline runs locally on synthetic sample mail, with a fake model, a local outbox and developer sign-in. Gmail, Google sign-in and the improvement center come in later milestones; see the [roadmap](#roadmap).
+
+## Quick start
+
+Requires Docker with Compose 2.24 or later. Everything runs in containers: `postgres`, `migrate` (applies database migrations and exits), `api`, `worker` and `web`.
+
+1. Create the settings file. The defaults run without any external service: file import, fake model, local outbox and developer sign-in.
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   For the synthetic samples, set the filter lists they expect in `.env`:
+
+   ```ini
+   ALLOWED_DOMAINS=northwind.example
+   BLOCKED_DOMAINS=promo-blast.example
+   BLOCKED_SENDERS=newsletter@deals.example
+   BLOCKED_KEYWORDS=限时特惠,Limited time offer
+   ```
+
+   Where Docker Hub cannot be reached, also set `PYTHON_IMAGE`, `NODE_IMAGE` and `NGINX_IMAGE` to a mirror (see `.env.example`).
+
+2. First run only: register the groups and an admin before the worker starts. The first processing configuration is captured from them, and until activation arrives in M2 later group changes stay candidates. `run` builds the image, starts Postgres and applies migrations first.
+
+   ```bash
+   docker compose run --rm api email-digest groups add sales@example.com --list-id sales.example.com --name Sales
+   docker compose run --rm api email-digest groups add support@example.com --list-id support.example.com --name Support
+   docker compose run --rm api email-digest groups add billing@example.com --list-id billing.example.com --name Billing
+   docker compose run --rm api email-digest users add admin@example.com --role admin --name Admin
+   ```
+
+3. Start everything:
+
+   ```bash
+   docker compose up -d --wait
+   ```
+
+   Open the console at <http://localhost:18080> and sign in as `admin@example.com`; no password is needed in developer sign-in. The API answers at <http://localhost:18000/health> and Postgres at `localhost:15432`. Change the ports with `WEB_PORT`, `API_PORT` and `POSTGRES_PORT`.
+
+4. Import the synthetic samples, then restart the worker so it syncs and classifies at once instead of on its next run (within five minutes):
+
+   ```bash
+   docker compose exec api email-digest import /samples/synthetic
+   docker compose restart worker
+   ```
+
+   About a minute later the console lists 28 customer threads, 8 excluded messages and the review queue. The samples are dated 3 to 6 November 2026; pick those days in the overview and the digest pages.
+
+5. Preview a digest. The daily and weekly digest pages show the content in the console. To render the email itself, or to send it to the local outbox once a recipient rule exists (Settings → Recipients):
+
+   ```bash
+   docker compose exec api email-digest preview daily --date 2026-11-05 --language zh-CN
+   docker compose cp api:/app/digest-preview ./digest-preview
+   docker compose exec worker email-digest send daily --date 2026-11-05
+   docker compose cp worker:/data/outbox ./outbox
+   ```
+
+   The Deliveries page shows each sent digest and opens its HTML.
+
+`docker compose down` stops the services and keeps the data; `docker compose down -v` also deletes the database and the outbox. After pulling new code, run `docker compose up -d --build --wait`; migrations apply on start. The worker logs with `docker compose logs -f worker`, and every job run is listed on the Job log page. To develop outside containers, see [apps/api](apps/api/README.md) and [apps/web](apps/web/README.md).
 
 ## Documents
 
@@ -83,7 +143,7 @@ This is a simplified flow. See [Docs/architecture.md](Docs/architecture.md) for 
 - Model: any OpenAI-compatible API; an embedding model is optional
 - Deployment: docker compose (`api`, `worker`, `web`, `postgres`)
 
-## Planned repository layout
+## Repository layout
 
 ```text
 apps/
@@ -135,7 +195,67 @@ Out of scope for phase 1: WeChat, Feishu, DingTalk, and Slack delivery (the chan
 
 一个内部使用的 AI 邮件整理 Agent。它读取发往多个 Google Group 的邮件，过滤广告和系统通知，按会话归入业务类别并标注优先级，再把每日和每周摘要发给配置好的收件人。管理界面支持中英文，可以查看每期摘要、每个会话的分类结果，以及摘要发给了谁。
 
-> 当前状态：只有设计文档，还没有实现。完整方案见 [架构说明](Docs/architecture.zh-CN.md)。先做架构和代码，邮箱信息和真实样本稍后提供：在此之前用本地样本邮件开发和测试，到位后改配置切换到真实邮箱，再补类别说明和优先级。
+> 当前状态：M1 里程碑。整条流水线可以在本地用合成样本邮件跑通，使用模拟模型、本地发件箱和开发登录。Gmail、Google 登录和优化中心在后续里程碑实现。完整方案见 [架构说明](Docs/architecture.zh-CN.md)。
+
+### 快速开始
+
+需要 Docker 和 Compose 2.24 及以上版本。所有服务都在容器里运行：`postgres`、`migrate`（执行数据库迁移后退出）、`api`、`worker` 和 `web`。
+
+1. 创建配置文件。默认配置不依赖任何外部服务：文件导入、模拟模型、本地发件箱、开发登录。
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   使用合成样本时，在 `.env` 里设置样本对应的过滤名单：
+
+   ```ini
+   ALLOWED_DOMAINS=northwind.example
+   BLOCKED_DOMAINS=promo-blast.example
+   BLOCKED_SENDERS=newsletter@deals.example
+   BLOCKED_KEYWORDS=限时特惠,Limited time offer
+   ```
+
+   如果访问不了 Docker Hub，再把 `PYTHON_IMAGE`、`NODE_IMAGE`、`NGINX_IMAGE` 设为镜像源（见 `.env.example`）。
+
+2. 仅首次运行：在 worker 启动前登记 Group 和管理员。第一份处理配置从这些数据生成；M2 提供激活功能之前，之后对 Group 的修改只会进入候选配置。`run` 会先构建镜像、启动 Postgres 并执行迁移。
+
+   ```bash
+   docker compose run --rm api email-digest groups add sales@example.com --list-id sales.example.com --name Sales
+   docker compose run --rm api email-digest groups add support@example.com --list-id support.example.com --name Support
+   docker compose run --rm api email-digest groups add billing@example.com --list-id billing.example.com --name Billing
+   docker compose run --rm api email-digest users add admin@example.com --role admin --name Admin
+   ```
+
+3. 启动全部服务：
+
+   ```bash
+   docker compose up -d --wait
+   ```
+
+   打开 <http://localhost:18080>，用 `admin@example.com` 登录（开发登录不需要密码）。API 地址是 <http://localhost:18000/health>，Postgres 在 `localhost:15432`。端口可以用 `WEB_PORT`、`API_PORT` 和 `POSTGRES_PORT` 修改。
+
+4. 导入合成样本，然后重启 worker，让它立即同步和分类，不用等下一次定时运行（最长 5 分钟）：
+
+   ```bash
+   docker compose exec api email-digest import /samples/synthetic
+   docker compose restart worker
+   ```
+
+   大约一分钟后，界面里会出现 28 个客户会话、8 封被排除的邮件和待复核队列。样本日期是 2026 年 11 月 3 日到 6 日，在总览和摘要页面选这几天查看。
+
+5. 查看摘要。每日、每周摘要页面可以直接查看内容。如果要渲染邮件本身，或者在配置了收件规则（设置 → 收件人）之后发送到本地发件箱：
+
+   ```bash
+   docker compose exec api email-digest preview daily --date 2026-11-05 --language zh-CN
+   docker compose cp api:/app/digest-preview ./digest-preview
+   docker compose exec worker email-digest send daily --date 2026-11-05
+   docker compose cp worker:/data/outbox ./outbox
+   ```
+
+   投递记录页面会列出每一份已发送的摘要，并可以打开它的 HTML。
+
+`docker compose down` 停止服务并保留数据；`docker compose down -v` 会同时删除数据库和发件箱。拉取新代码后运行 `docker compose up -d --build --wait`，启动时会自动执行迁移。worker 日志用 `docker compose logs -f worker` 查看，每次任务运行也会显示在任务日志页面。不用容器开发时，见 [apps/api](apps/api/README.md) 和 [apps/web](apps/web/README.md)。
 
 文档：
 
