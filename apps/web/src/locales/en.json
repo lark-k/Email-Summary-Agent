@@ -61,14 +61,28 @@
   },
   "login": {
     "title": "Sign in",
+    "console": "Admin console",
+    "trust": {
+      "label": "About signing in",
+      "registered": {
+        "title": "Registered only",
+        "body": "Unknown emails are refused"
+      },
+      "expiry": {
+        "title": "Sessions expire",
+        "body": "Sign in again afterwards"
+      },
+      "roles": {
+        "title": "Two roles",
+        "body": "Admins and viewers"
+      }
+    },
     "dev": {
       "subtitle": "Developer sign-in for local use. Enter a registered email address; no password is needed.",
       "email": "Email",
       "placeholder": "you@company.com",
       "emailRequired": "Enter your email address.",
-      "submit": "Continue",
-      "hint": "Accounts are added on the server with",
-      "command": "email-digest users add"
+      "submit": "Continue"
     },
     "google": {
       "subtitle": "Sign in with your company Google account.",

@@ -1,5 +1,15 @@
 import { Alert, Button, Form, Input, Skeleton } from 'antd';
-import { ArrowRight, Mail } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import {
+  ArrowRight,
+  Hourglass,
+  Inbox,
+  ListChecks,
+  Mail,
+  ShieldCheck,
+  Sparkles,
+  UsersRound,
+} from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useSearchParams } from 'react-router';
@@ -16,6 +26,20 @@ import { LoginShowcase } from './LoginShowcase';
 interface LoginValues {
   email: string;
 }
+
+const TRUST: { key: 'registered' | 'expiry' | 'roles'; icon: LucideIcon }[] = [
+  { key: 'registered', icon: ShieldCheck },
+  { key: 'expiry', icon: Hourglass },
+  { key: 'roles', icon: UsersRound },
+];
+
+/** Decorative tiles floating around the card; positions live in the stylesheet. */
+const TILES: { key: string; icon: LucideIcon }[] = [
+  { key: 'tileMail', icon: Mail },
+  { key: 'tileSpark', icon: Sparkles },
+  { key: 'tileInbox', icon: Inbox },
+  { key: 'tileChecks', icon: ListChecks },
+];
 
 export function LoginPage() {
   const { t } = useTranslation();
@@ -36,8 +60,29 @@ export function LoginPage() {
 
   return (
     <div className={styles.page}>
+      {/* One backdrop spans both columns so the page reads as a single scene. */}
+      <div className={styles.backdrop} aria-hidden="true">
+        <div className={styles.aurora}>
+          <span className={styles.orbA} />
+          <span className={styles.orbB} />
+          <span className={styles.orbC} />
+          <span className={styles.orbD} />
+        </div>
+        <span className={styles.grid} />
+        <span className={styles.grain} />
+      </div>
       <LoginShowcase />
       <main className={styles.panel}>
+        <div className={styles.scene} aria-hidden="true">
+          <span className={`${styles.ring} ${styles.ringOuter}`} />
+          <span className={`${styles.ring} ${styles.ringInner}`} />
+          {TILES.map(({ key, icon: Icon }) => (
+            <span key={key} className={`${styles.tile} ${styles[key]}`}>
+              <Icon size={16} />
+            </span>
+          ))}
+        </div>
+
         <div className={styles.toolbar}>
           <span className={styles.mobileBrand}>
             <BrandMark size={28} />
@@ -48,9 +93,12 @@ export function LoginPage() {
 
         <div className={styles.formWrap}>
           <div className={styles.card}>
-            <span className={styles.mark} aria-hidden="true">
-              <BrandMark size={40} />
-            </span>
+            <div className={styles.cardHead}>
+              <span className={styles.mark} aria-hidden="true">
+                <BrandMark size={40} />
+              </span>
+              <span className={styles.kicker}>{t('login.console')}</span>
+            </div>
             <h1 className={styles.title}>{t('login.title')}</h1>
             <p className={styles.subtitle}>{t(`login.${mode}.subtitle`)}</p>
 
@@ -66,6 +114,18 @@ export function LoginPage() {
                 title={t('login.google.unavailable')}
               />
             )}
+
+            <ul className={styles.trust} aria-label={t('login.trust.label')}>
+              {TRUST.map(({ key, icon: Icon }) => (
+                <li key={key}>
+                  <span className={styles.trustIcon} aria-hidden="true">
+                    <Icon size={16} />
+                  </span>
+                  <span className={styles.trustTitle}>{t(`login.trust.${key}.title`)}</span>
+                  <span className={styles.trustBody}>{t(`login.trust.${key}.body`)}</span>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
 
@@ -136,9 +196,6 @@ function DevSignIn() {
           <ArrowRight size={16} className={styles.submitArrow} aria-hidden="true" />
         </Button>
       </Form>
-      <p className={styles.hint}>
-        {t('login.dev.hint')} <code>{t('login.dev.command')}</code>
-      </p>
     </>
   );
 }

@@ -61,14 +61,28 @@
   },
   "login": {
     "title": "登录",
+    "console": "管理控制台",
+    "trust": {
+      "label": "登录说明",
+      "registered": {
+        "title": "仅限登记账号",
+        "body": "其他邮箱无法登录"
+      },
+      "expiry": {
+        "title": "会话自动过期",
+        "body": "到期后需重新登录"
+      },
+      "roles": {
+        "title": "两种角色",
+        "body": "管理员与只读成员"
+      }
+    },
     "dev": {
       "subtitle": "本地开发登录：输入已登记的邮箱即可，无需密码。",
       "email": "邮箱",
       "placeholder": "you@company.com",
       "emailRequired": "请输入邮箱地址。",
-      "submit": "继续",
-      "hint": "账号在服务器上通过以下命令添加：",
-      "command": "email-digest users add"
+      "submit": "继续"
     },
     "google": {
       "subtitle": "使用公司 Google 账号登录。",

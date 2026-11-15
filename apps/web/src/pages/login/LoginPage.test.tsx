@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -100,7 +100,24 @@ describe('sign-in page', () => {
     expect(await screen.findByText('Local · developer sign-in')).toBeInTheDocument();
     expect(await screen.findByText('API 0.1.0')).toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'About the console' })).toBeInTheDocument();
-    expect(screen.getByText('email-digest users add')).toBeInTheDocument();
+    expect(screen.queryByText('email-digest users add')).not.toBeInTheDocument();
+  });
+
+  it('labels the form and lists how sign-in works', async () => {
+    api();
+    renderApp('/login');
+
+    expect(await screen.findByText('Admin console')).toBeInTheDocument();
+    const trust = screen.getByRole('list', { name: 'About signing in' });
+    expect(
+      within(trust)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([
+      'Registered onlyUnknown emails are refused',
+      'Sessions expireSign in again afterwards',
+      'Two rolesAdmins and viewers',
+    ]);
   });
 
   it('has no form when Google sign-in is configured', async () => {

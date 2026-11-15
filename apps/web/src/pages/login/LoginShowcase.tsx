@@ -35,14 +35,6 @@ export function LoginShowcase() {
 
   return (
     <aside className={styles.showcase} aria-label={t('login.showcase.label')}>
-      <div className={styles.aurora} aria-hidden="true">
-        <span className={styles.blobA} />
-        <span className={styles.blobB} />
-        <span className={styles.blobC} />
-      </div>
-      <div className={styles.grid} aria-hidden="true" />
-      <div className={styles.grain} aria-hidden="true" />
-
       <div className={styles.content}>
         <div className={styles.brand}>
           <BrandMark size={34} />

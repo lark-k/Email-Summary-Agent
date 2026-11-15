@@ -1,89 +1,28 @@
+/* Transparent on purpose: the page backdrop runs behind both columns. */
 .showcase {
   position: relative;
-  isolation: isolate;
   display: flex;
-  overflow: hidden;
+  min-width: 0;
   color: #fff;
-  background:
-    radial-gradient(120% 80% at 0% 0%, #312e81 0%, transparent 60%),
-    linear-gradient(150deg, #1e1b4b 0%, #2e2a7a 48%, #4338ca 100%);
 }
 
-/* Slowly drifting light behind everything. */
-.aurora {
-  position: absolute;
-  inset: -20%;
-  z-index: -3;
-  filter: blur(70px);
-}
-
-.aurora span {
-  position: absolute;
-  border-radius: 50%;
-  opacity: 0.55;
-  mix-blend-mode: screen;
-}
-
-.blobA {
-  top: 8%;
-  left: 12%;
-  width: 46%;
-  height: 46%;
-  background: #6366f1;
-  animation: drift-a 18s ease-in-out infinite alternate;
-}
-
-.blobB {
-  right: 6%;
-  bottom: 14%;
-  width: 42%;
-  height: 42%;
-  background: #a855f7;
-  opacity: 0.4 !important;
-  animation: drift-b 22s ease-in-out infinite alternate;
-}
-
-.blobC {
-  top: 46%;
-  left: 40%;
-  width: 30%;
-  height: 30%;
-  background: #22d3ee;
-  opacity: 0.28 !important;
-  animation: drift-c 26s ease-in-out infinite alternate;
-}
-
-.grid {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
-  background-size: 36px 36px;
-  mask-image: radial-gradient(ellipse 70% 60% at 60% 55%, #000 10%, transparent 75%);
-}
-
-.grain {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  opacity: 0.09;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  pointer-events: none;
-}
-
+/* Vertical padding is symmetric so the copy centres on the same line as the sign-in card. */
 .content {
+  position: relative;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 36px;
   width: 100%;
   max-width: 640px;
   margin: 0 auto;
-  padding: 44px 56px 40px;
+  padding: 104px 56px;
 }
 
 .brand {
+  position: absolute;
+  top: 23px;
+  left: 56px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -100,7 +39,6 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 16px;
-  margin-top: auto;
 }
 
 .eyebrow,
@@ -410,26 +348,12 @@
   }
 }
 
-@keyframes drift-a {
-  to {
-    transform: translate(18%, 12%) scale(1.15);
-  }
-}
-
-@keyframes drift-b {
-  to {
-    transform: translate(-16%, -10%) scale(0.9);
-  }
-}
-
-@keyframes drift-c {
-  to {
-    transform: translate(-30%, 20%) scale(1.25);
-  }
-}
-
 @media (max-width: 1280px) {
   .content {
-    padding: 36px 40px 32px;
+    padding: 96px 40px;
+  }
+
+  .brand {
+    left: 40px;
   }
 }
