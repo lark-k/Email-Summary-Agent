@@ -1,0 +1,244 @@
+.live {
+  display: inline-flex;
+}
+
+.jobSelect {
+  min-width: 200px;
+  max-width: 320px;
+}
+
+.statusSelect {
+  min-width: 150px;
+  max-width: 240px;
+}
+
+.jobCell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 190px;
+}
+
+.jobIcon {
+  --accent: var(--color-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, #fff);
+  color: var(--accent);
+}
+
+.jobIcon[data-job='sync'] {
+  --accent: #0891b2;
+}
+
+.jobIcon[data-job='classify'] {
+  --accent: #7c3aed;
+}
+
+.jobIcon[data-job='send'] {
+  --accent: #059669;
+}
+
+.jobIcon[data-job='weekly_digest'] {
+  --accent: #0284c7;
+}
+
+.jobIcon[data-job='mine_suggestions'] {
+  --accent: #d97706;
+}
+
+.stack {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.4;
+}
+
+.stack strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.muted {
+  font-size: 12px;
+  color: var(--color-subtle);
+}
+
+.when {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.number {
+  font-weight: 650;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.retry {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-warning) 11%, #fff);
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.error {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  max-width: 360px;
+  font-size: 12px;
+}
+
+.error code {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.final {
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 30%, #fff);
+  border-radius: 5px;
+  color: #b42318;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.errorDetail {
+  flex-basis: 100%;
+  overflow: hidden;
+  color: var(--color-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.failedRow > td:first-child {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--color-danger) 65%, #fff);
+}
+
+/* Expanded run */
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 8px 8px;
+}
+
+.detailError {
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 22%, #fff);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-danger) 5%, #fff);
+}
+
+.detailError strong {
+  font-size: 12px;
+  color: #b42318;
+}
+
+.detailError p {
+  margin: 4px 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  color: var(--color-text);
+}
+
+.facts,
+.stepBody dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.facts > div,
+.stepBody dl > div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.facts dt,
+.stepBody dt {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--color-muted);
+}
+
+.facts dd,
+.stepBody dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  gap: 12px;
+}
+
+.stepIndex {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.stepBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stepBody strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  color: var(--color-ink);
+}
+
+@media (max-width: 768px) {
+  .jobSelect,
+  .statusSelect {
+    width: auto;
+    max-width: none;
+  }
+}

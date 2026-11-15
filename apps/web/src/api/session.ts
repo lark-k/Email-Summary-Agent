@@ -46,6 +46,11 @@ export function useMe() {
   });
 }
 
+/** Whether the signed-in user may change data; viewers only read. */
+export function useIsAdmin(): boolean {
+  return useMe().data?.role === 'admin';
+}
+
 export function useAuthConfig() {
   return useQuery({
     queryKey: sessionKeys.authConfig,

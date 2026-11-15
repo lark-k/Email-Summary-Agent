@@ -87,7 +87,7 @@ export function ConfidenceMeter({ value, review }: ConfidenceMeterProps) {
 }
 
 interface GroupTagsProps {
-  groups: GroupInfo[];
+  groups: Pick<GroupInfo, 'address' | 'name'>[];
   /** Groups shown before the rest collapse into a `+n`. */
   max?: number;
 }
@@ -102,7 +102,7 @@ export function GroupTags({ groups, max = 2 }: GroupTagsProps) {
   return (
     <span className={styles.groups}>
       {shown.map((group) => (
-        <Tooltip key={group.id} title={group.address}>
+        <Tooltip key={group.address} title={group.address}>
           <span className={styles.group}>{group.name}</span>
         </Tooltip>
       ))}

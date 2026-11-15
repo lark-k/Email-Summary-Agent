@@ -8,6 +8,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 
 import type { Page } from '@/api/client';
 import type { SortOrder, ThreadSort, ThreadSummary } from '@/api/threads';
+import { PAGE_SIZES } from '@/app/urlParams';
 import {
   CategoryTag,
   ConfidenceMeter,
@@ -19,7 +20,6 @@ import { useFormat } from '@/i18n/format';
 import { useCurrentLanguage } from '@/i18n/useLanguage';
 
 import type { ListState } from './listState';
-import { PAGE_SIZES } from './listState';
 import { hueOf, initials, summaryIn } from './text';
 import styles from './ThreadsPage.module.css';
 

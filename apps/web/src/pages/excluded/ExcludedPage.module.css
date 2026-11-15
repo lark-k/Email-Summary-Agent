@@ -1,0 +1,168 @@
+.kinds {
+  padding: 3px;
+}
+
+.kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 2px;
+}
+
+.kindCount {
+  min-width: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.groupSelect {
+  width: 190px;
+}
+
+.range {
+  width: 250px;
+}
+
+.selectIcon {
+  margin-inline-end: 2px;
+  color: var(--color-subtle);
+}
+
+.sender {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: hsl(var(--hue) 40% 95%);
+  color: hsl(var(--hue) 30% 40%);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.stack {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.stack strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--color-subtle);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.when {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.subjectCell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 220px;
+}
+
+.subject {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-text);
+}
+
+.threadLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  color: var(--color-subtle) !important;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.threadLink:hover {
+  background: var(--color-primary-soft);
+  color: var(--color-primary) !important;
+}
+
+.rule {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--color-ink);
+}
+
+.detail {
+  max-width: 220px;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--color-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: inline-flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.confirm {
+  display: block;
+  max-width: 300px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--color-muted);
+}
+
+.confirmIcon {
+  margin-top: 2px;
+  margin-inline-end: 8px;
+  color: var(--color-primary);
+}
+
+@media (max-width: 768px) {
+  .kinds,
+  .groupSelect,
+  .range {
+    width: auto;
+  }
+}

@@ -175,15 +175,24 @@ def weekly_view(
     week: date | None = None,
     group_id: Annotated[int | None, Query(ge=1)] = None,
     category: CategoryCode | None = None,
+    priority: Annotated[list[Priority] | None, Query()] = None,
 ) -> WeeklyDigestContent:
-    """The weekly digest of the week starting on Monday `week` (default last week)."""
+    """The weekly digest of the week starting on Monday `week` (default last week).
+
+    `priority` only narrows the unreplied list, as on the daily view; the counts and the
+    comparison stay those of the scope, as in the email.
+    """
     tz = settings.tz
     week = week or previous_week_start(datetime.now(UTC), tz)
     if week.weekday() != 0:
         raise AppError(
             ErrorCode.VALIDATION_FAILED, 422, [{"field": "query.week", "code": "not_monday"}]
         )
-    return build_weekly_digest(session, week, tz=tz, scope=_scope(session, group_id, category))
+    content = build_weekly_digest(session, week, tz=tz, scope=_scope(session, group_id, category))
+    if priority:
+        waiting = tuple(i for i in content.unreplied_high if i.priority in priority)
+        content = content.model_copy(update={"unreplied_high": waiting})
+    return content
 
 
 @router.get("/digests", response_model=Page[DigestIssue])

@@ -106,7 +106,6 @@
   background: #e0e3fb;
 }
 
-.pane,
 .table {
   border: 1px solid var(--color-border-soft);
   border-radius: 12px;
@@ -141,13 +140,6 @@
   height: 36px;
   border-top: none;
   background: #f8fafc;
-}
-
-.pane {
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-  padding: 16px;
 }
 
 .field {

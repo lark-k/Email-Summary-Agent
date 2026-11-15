@@ -62,7 +62,7 @@ describe('overview page', () => {
     expect(within(excluded).getByText('System notifications').nextSibling).toHaveTextContent('1');
     expect(within(excluded).getByRole('link', { name: /View/ })).toHaveAttribute(
       'href',
-      '/excluded',
+      '/excluded?from=2026-11-12&to=2026-11-12',
     );
 
     expect(screen.getByText('Thursday, November 12, 2026')).toBeInTheDocument();

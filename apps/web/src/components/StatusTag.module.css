@@ -1,0 +1,60 @@
+.tag {
+  --accent: var(--color-subtle);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 10px 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 10%, #fff);
+  color: color-mix(in srgb, var(--accent) 78%, #0f172a);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tag[data-tone='info'] {
+  --accent: var(--color-primary);
+}
+
+.tag[data-tone='success'] {
+  --accent: var(--color-success);
+}
+
+.tag[data-tone='warning'] {
+  --accent: var(--color-warning);
+}
+
+.tag[data-tone='danger'] {
+  --accent: var(--color-danger);
+}
+
+.dot {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.dot[data-live]::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  opacity: 0;
+  animation: pulse 1.6s ease-out infinite;
+}
+
+@keyframes pulse {
+  from {
+    opacity: 0.7;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}

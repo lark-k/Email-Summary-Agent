@@ -12,9 +12,9 @@ from app.digest.content import DigestScope
 from app.digest.daily import build_daily_digest
 from app.digest.periods import previous_business_day, previous_week_start
 from app.digest.weekly import build_weekly_digest
-from app.models import Category, Digest, MailGroup, RecipientRule
-from app.models.enums import DigestPeriod, DigestStatus, UserRole
-from tests.api_utils import DAY, SALES, seed_threads, sign_in
+from app.models import Category, Digest, MailGroup, RecipientRule, Thread
+from app.models.enums import DigestPeriod, DigestStatus, Priority, UserRole
+from tests.api_utils import DAY, SALES, seed_threads, sign_in, thread_of
 from tests.test_digest_issue import ALICE, BOB, Memory, issue, rule, send
 
 TZ = ZoneInfo("Asia/Shanghai")
@@ -147,6 +147,30 @@ class TestWeeklyView:
         scope = DigestScope(mail_group_id=groups[SALES].id)
         expected = build_weekly_digest(db_session, DAY, tz=TZ, scope=scope)
         assert body == expected.model_dump(mode="json")
+
+    def test_priority_narrows_the_unreplied_list_only(
+        self, viewer: TestClient, db_session: Session
+    ) -> None:
+        waiting = db_session.get_one(Thread, thread_of(db_session, "<o@x>"))
+        assert waiting.classification is not None
+        waiting.classification.priority = Priority.HIGH
+        db_session.flush()
+        everything = get(viewer, "/api/digests/weekly", week="2026-11-02")
+        assert [i["subject"] for i in everything["unreplied_high"]] == ["Old quote"]
+
+        high = get(viewer, "/api/digests/weekly", week="2026-11-02", priority=["high"])
+        others = get(viewer, "/api/digests/weekly", week="2026-11-02", priority=["medium", "low"])
+
+        assert high == everything
+        assert others["unreplied_high"] == []
+        assert others["category_counts"] == everything["category_counts"]
+        assert others["total"] == everything["total"]
+
+    def test_unknown_priority(self, viewer: TestClient) -> None:
+        response = viewer.get("/api/digests/weekly", params={"priority": "urgent"})
+
+        assert response.status_code == 422
+        assert response.json()["error"]["details"][0]["field"] == "query.priority.0"
 
     def test_week_starts_on_a_monday(self, viewer: TestClient) -> None:
         response = viewer.get("/api/digests/weekly", params={"week": "2026-11-03"})

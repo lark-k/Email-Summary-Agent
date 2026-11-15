@@ -173,6 +173,49 @@
     "ask": "Ask",
     "priority": "Priority"
   },
+  "list": {
+    "refresh": "Refresh",
+    "range": "{{first}}–{{last}} of {{total}}",
+    "clear": "Clear ({{count}})",
+    "clearFilters": "Clear filters",
+    "retry": "Try again",
+    "cancel": "Cancel",
+    "from": "From",
+    "to": "To"
+  },
+  "digestPeriods": {
+    "daily": "Daily",
+    "weekly": "Weekly"
+  },
+  "digestStatuses": {
+    "draft": "Draft",
+    "finalized": "Sending",
+    "sent": "Sent",
+    "failed": "Failed"
+  },
+  "deliveryStatuses": {
+    "pending": "Pending",
+    "sent": "Sent",
+    "failed": "Failed",
+    "bounced": "Bounced"
+  },
+  "digestLanguages": {
+    "en": "English",
+    "zh-CN": "Chinese"
+  },
+  "jobNames": {
+    "sync": "Sync mail",
+    "classify": "Classify",
+    "send": "Send digests",
+    "daily_digest": "Daily digest",
+    "weekly_digest": "Weekly digest",
+    "mine_suggestions": "Mine suggestions"
+  },
+  "jobStatuses": {
+    "running": "Running",
+    "succeeded": "Succeeded",
+    "failed": "Failed"
+  },
   "planned": {
     "badge": "In development",
     "heading": "What this page will show",
@@ -199,48 +242,23 @@
     },
     "dailyDigest": {
       "title": "Daily digest",
-      "description": "The content of a day's digest, exactly as it is sent.",
-      "features": [
-        "Pick a business day, group, category and priority",
-        "Sections by priority, then by category",
-        "Counts per category and excluded mail"
-      ]
+      "description": "The content of a day's digest, exactly as it is sent."
     },
     "weeklyDigest": {
       "title": "Weekly digest",
-      "description": "The Monday-to-Sunday summary with week-over-week comparison.",
-      "features": [
-        "Threads per category against the previous week",
-        "High-priority threads still unanswered",
-        "Filter by group and category"
-      ]
+      "description": "The Monday-to-Sunday summary with week-over-week comparison."
     },
     "deliveries": {
       "title": "Deliveries",
-      "description": "Who received each digest and whether it went out.",
-      "features": [
-        "Every issued digest with its recipients and delivery status",
-        "Errors and retry attempts per recipient",
-        "Resend a period as a new revision"
-      ]
+      "description": "Who received each digest and whether it went out."
     },
     "excluded": {
       "title": "Excluded mail",
-      "description": "Ads and system notifications kept out of classification.",
-      "features": [
-        "The rule that excluded each message",
-        "Restore a message with one click",
-        "Allow a sender or domain from now on"
-      ]
+      "description": "Ads and system notifications kept out of classification."
     },
     "jobs": {
       "title": "Job log",
-      "description": "Runs of the sync, classify, send and digest jobs.",
-      "features": [
-        "Start, end, duration and processed counts",
-        "Error codes and retry attempts",
-        "Filter by job and status"
-      ]
+      "description": "Runs of the sync, classify, send and digest jobs."
     },
     "settings": {
       "title": "Settings",
@@ -468,6 +486,270 @@
       "lastCustomer": "Last customer mail",
       "last": "Last activity",
       "claimed": "Claimed"
+    }
+  },
+  "digests": {
+    "listSeparator": ", ",
+    "filters": {
+      "label": "Digest scope",
+      "allCategories": "All categories",
+      "category": "Category",
+      "priority": "Priority"
+    },
+    "formats": {
+      "day": "dddd, MMMM D, YYYY",
+      "picker": "ddd, MMM D, YYYY",
+      "short": "MMM D",
+      "long": "MMM D, YYYY",
+      "time": "HH:mm",
+      "weekRange": "{{start}} – {{end}}"
+    },
+    "navigator": {
+      "previous": {
+        "day": "Previous day",
+        "week": "Previous week"
+      },
+      "next": {
+        "day": "Next day",
+        "week": "Next week"
+      },
+      "pick": {
+        "day": "Business day",
+        "week": "Week"
+      }
+    },
+    "priorityNote": "Showing {{priorities}} priority only.",
+    "showAllPriorities": "Show all priorities",
+    "section": "{{priority}} priority",
+    "threadCount_one": "{{count}} thread",
+    "threadCount_other": "{{count}} threads",
+    "item": {
+      "pending": "Not classified yet; listed as unclassified until the next run.",
+      "none": "The model gave no summary."
+    },
+    "excluded": {
+      "title": "Excluded",
+      "subtitle": "Kept out of the digest; open one to review or restore it",
+      "marketing": "Ads",
+      "system": "System notifications"
+    },
+    "categories": {
+      "title": "By category",
+      "subtitle": "{{active}} of {{total}} categories have threads · pick one to focus"
+    },
+    "daily": {
+      "priorityNote": "The counts beside the list cover every priority, as in the email.",
+      "emptyLabel": "No threads",
+      "empty": {
+        "title": "No customer mail on this day",
+        "hint": "The digest of this day lists nothing. Rules that skip empty digests send nothing for it.",
+        "filteredHint": "Nothing in this scope. Try another group or category."
+      },
+      "noPriority": {
+        "title": "No threads at the selected priority",
+        "hint": "The digest has {{count}} threads at other priorities."
+      },
+      "asideLabel": "Digest totals",
+      "total": "Threads in this digest",
+      "totalHint": "Customer threads with mail on this day, across {{categories}} categories",
+      "error": "The daily digest could not be loaded",
+      "loading": "Loading the daily digest…"
+    },
+    "weekly": {
+      "asideLabel": "Week totals",
+      "total": "Threads this week",
+      "delta": {
+        "up": "+{{count}} vs. previous week",
+        "down": "−{{count}} vs. previous week",
+        "same": "Same as previous week"
+      },
+      "previous": "{{count}} in the previous week",
+      "priorityNote": "The list holds high-priority threads only; the totals and comparison cover every priority.",
+      "unreplied": {
+        "title": "Still waiting for a reply",
+        "subtitle": "High-priority threads without a reply when the week ended",
+        "hidden": "The list is hidden by the priority filter",
+        "hiddenHint": "It holds high-priority threads only. Include High to see it.",
+        "none": "Every high-priority thread got a reply",
+        "noneHint": "Nothing was left waiting at the end of this week."
+      },
+      "categories": {
+        "title": "Week over week",
+        "subtitle": "Threads per category against the week before",
+        "category": "Category",
+        "chart": "Comparison",
+        "current": "This week",
+        "previousWeek": "Previous week",
+        "change": "Change",
+        "empty": "No threads in either week.",
+        "folded_one": "{{count}} more category had no threads in either week.",
+        "folded_other": "{{count}} more categories had no threads in either week."
+      },
+      "error": "The weekly digest could not be loaded",
+      "loading": "Loading the weekly digest…"
+    }
+  },
+  "deliveries": {
+    "total_one": "digest",
+    "total_other": "digests",
+    "hint": "Newest period first. Sent means the mail provider accepted the message, not that it reached the inbox.",
+    "error": "The deliveries could not be loaded",
+    "filters": {
+      "label": "Delivery filters",
+      "period": "Period",
+      "allPeriods": "All periods",
+      "rule": "Recipient rule",
+      "allRules": "All rules",
+      "disabledRule": "{{name}} (disabled)",
+      "status": "Status",
+      "dates": "Days covered"
+    },
+    "columns": {
+      "period": "Period",
+      "rule": "Rule",
+      "revision": "Revision",
+      "status": "Status",
+      "recipients": "Recipients",
+      "sent": "Sent",
+      "actions": "Actions"
+    },
+    "revision": "v{{revision}}",
+    "recipients": {
+      "none": "No recipients",
+      "sent": "{{sent}} of {{total}} sent",
+      "problems_one": "{{count}} not delivered",
+      "problems_other": "{{count}} not delivered"
+    },
+    "recipient": {
+      "address": "Recipient",
+      "status": "Status",
+      "attempts": "Attempts",
+      "messageId": "Provider message ID",
+      "error": "Error",
+      "updated": "Updated"
+    },
+    "resend": {
+      "action": "Resend",
+      "title": "Resend this digest?",
+      "description": "Revision v{{revision}} is built from the current mail and rule, then sent to the rule's recipients within a few minutes.",
+      "confirm": "Resend",
+      "done": "Revision v{{revision}} is queued for sending."
+    },
+    "preview": {
+      "action": "Email",
+      "title": "Digest email",
+      "language": "Language",
+      "finalized": "Finalized",
+      "config": "Configuration",
+      "view": "Email format",
+      "html": "HTML",
+      "text": "Plain text",
+      "frame": "The digest email as sent",
+      "noBody": "This digest has no email body yet; it is written when the digest is finalized.",
+      "error": "The digest could not be loaded"
+    },
+    "empty": {
+      "title": "No digests issued yet",
+      "hint": "Digests appear here once the worker finalizes them for a recipient rule.",
+      "filtered": "No digests match these filters",
+      "filteredHint": "Try a wider date range or fewer filters."
+    }
+  },
+  "jobs": {
+    "total_one": "run",
+    "total_other": "runs",
+    "hint": "Newest first. Expand a run for the counts of each step.",
+    "autoRefresh": "Refreshing while a job runs",
+    "error": "The job log could not be loaded",
+    "runId": "Run #{{id}}",
+    "running": "Running…",
+    "retry": "Retry {{attempt}}",
+    "firstTry": "First try",
+    "notRetried": "Not retried",
+    "filters": {
+      "label": "Job filters",
+      "job": "Job",
+      "status": "Status"
+    },
+    "columns": {
+      "job": "Job",
+      "status": "Status",
+      "started": "Started",
+      "duration": "Duration",
+      "processed": "Processed",
+      "attempt": "Attempt",
+      "error": "Error"
+    },
+    "details": {
+      "error": "Error detail",
+      "steps": "Steps",
+      "yes": "Yes",
+      "no": "No"
+    },
+    "empty": {
+      "title": "No job runs yet",
+      "hint": "Runs appear here once the worker is started.",
+      "filtered": "No runs match these filters",
+      "filteredHint": "Try another job or status."
+    }
+  },
+  "excluded": {
+    "total": {
+      "marketing_one": "ad",
+      "marketing_other": "ads",
+      "system_one": "system notification",
+      "system_other": "system notifications"
+    },
+    "hint": {
+      "marketing": "Matched by filter rules, latest first. Restore keeps a message after all; allow-listing also stops excluding the sender once the configuration is activated.",
+      "system": "Bounces and automatic replies, latest first. They can be restored but not allow-listed."
+    },
+    "filters": {
+      "label": "Excluded mail filters",
+      "kind": "Kind",
+      "dates": "Business days"
+    },
+    "kinds": {
+      "marketing": "Ads",
+      "system_notification": "System notifications"
+    },
+    "error": "The excluded mail could not be loaded",
+    "unknownSender": "Unknown sender",
+    "openThread": "Open thread",
+    "columns": {
+      "sender": "Sender",
+      "subject": "Subject",
+      "rule": "Matched rule",
+      "groups": "Groups",
+      "received": "Received",
+      "actions": "Actions"
+    },
+    "restore": {
+      "action": "Restore",
+      "title": "Restore this message?",
+      "description": "It joins its thread again and is classified on the next run. Other mail from the sender stays excluded.",
+      "confirm": "Restore",
+      "done": "Restored. The thread is classified again on the next run."
+    },
+    "allow": {
+      "action": "Allow",
+      "sender": "Allow sender {{value}}",
+      "domain": "Allow domain {{value}}",
+      "confirm": {
+        "sender": "Allow-list the sender {{value}}?",
+        "domain": "Allow-list the domain {{value}}?",
+        "content": "This message is restored now. The entry is added to the candidate configuration; other mail follows the allow list once that configuration is activated in Settings.",
+        "ok": "Allow and restore"
+      },
+      "done": "{{value}} was added to the allow list and this message was restored.",
+      "exists": "{{value}} is already on the allow list; this message was restored."
+    },
+    "empty": {
+      "marketing": "No ads were excluded",
+      "system": "No system notifications were excluded",
+      "hint": "Excluded mail appears here after the next sync.",
+      "filtered": "Nothing excluded matches these filters",
+      "filteredHint": "Try a wider date range or another group."
     }
   },
   "notFound": {

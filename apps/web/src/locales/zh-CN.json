@@ -173,6 +173,49 @@
     "ask": "对方诉求",
     "priority": "优先级"
   },
+  "list": {
+    "refresh": "刷新",
+    "range": "第 {{first}}–{{last}} 条，共 {{total}} 条",
+    "clear": "清除（{{count}}）",
+    "clearFilters": "清除筛选",
+    "retry": "重试",
+    "cancel": "取消",
+    "from": "开始日期",
+    "to": "结束日期"
+  },
+  "digestPeriods": {
+    "daily": "每日",
+    "weekly": "每周"
+  },
+  "digestStatuses": {
+    "draft": "草稿",
+    "finalized": "发送中",
+    "sent": "已发送",
+    "failed": "失败"
+  },
+  "deliveryStatuses": {
+    "pending": "待发送",
+    "sent": "已发送",
+    "failed": "失败",
+    "bounced": "退信"
+  },
+  "digestLanguages": {
+    "en": "英文",
+    "zh-CN": "中文"
+  },
+  "jobNames": {
+    "sync": "同步邮件",
+    "classify": "分类",
+    "send": "发送摘要",
+    "daily_digest": "每日摘要",
+    "weekly_digest": "每周摘要",
+    "mine_suggestions": "挖掘建议"
+  },
+  "jobStatuses": {
+    "running": "运行中",
+    "succeeded": "成功",
+    "failed": "失败"
+  },
   "planned": {
     "badge": "开发中",
     "heading": "本页将提供",
@@ -199,40 +242,23 @@
     },
     "dailyDigest": {
       "title": "每日摘要",
-      "description": "某一天摘要的内容，与实际发出的完全一致。",
-      "features": [
-        "选择工作日、Group、类别和优先级",
-        "先按优先级、再按类别分节",
-        "各类别数量和被排除的邮件"
-      ]
+      "description": "某一天摘要的内容，与实际发出的完全一致。"
     },
     "weeklyDigest": {
       "title": "每周摘要",
-      "description": "周一到周日的汇总，并与上周对比。",
-      "features": ["各类别会话数与上周对比", "仍未回复的高优先级会话", "按 Group 和类别筛选"]
+      "description": "周一到周日的汇总，并与上周对比。"
     },
     "deliveries": {
       "title": "投递记录",
-      "description": "每期摘要发给了谁，以及是否发送成功。",
-      "features": [
-        "每期摘要的收件人和投递状态",
-        "每个收件人的错误和重试次数",
-        "将某一期作为新版本重新发送"
-      ]
+      "description": "每期摘要发给了谁，以及是否发送成功。"
     },
     "excluded": {
       "title": "已排除邮件",
-      "description": "未进入分类的广告和系统通知。",
-      "features": [
-        "排除每封邮件所依据的规则",
-        "一键恢复邮件",
-        "将发件人或域名加入白名单，此后不再排除"
-      ]
+      "description": "未进入分类的广告和系统通知。"
     },
     "jobs": {
       "title": "任务日志",
-      "description": "同步、分类、发送和摘要任务的运行记录。",
-      "features": ["开始、结束、耗时和处理数量", "错误码和重试次数", "按任务和状态筛选"]
+      "description": "同步、分类、发送和摘要任务的运行记录。"
     },
     "settings": {
       "title": "设置",
@@ -456,6 +482,270 @@
       "lastCustomer": "最后客户来信",
       "last": "最后活动",
       "claimed": "认领时间"
+    }
+  },
+  "digests": {
+    "listSeparator": "、",
+    "filters": {
+      "label": "摘要范围",
+      "allCategories": "全部类别",
+      "category": "类别",
+      "priority": "优先级"
+    },
+    "formats": {
+      "day": "YYYY年M月D日 dddd",
+      "picker": "YYYY年M月D日 ddd",
+      "short": "M月D日",
+      "long": "YYYY年M月D日",
+      "time": "HH:mm",
+      "weekRange": "{{start}} – {{end}}"
+    },
+    "navigator": {
+      "previous": {
+        "day": "前一天",
+        "week": "上一周"
+      },
+      "next": {
+        "day": "后一天",
+        "week": "下一周"
+      },
+      "pick": {
+        "day": "业务日",
+        "week": "周"
+      }
+    },
+    "priorityNote": "只显示{{priorities}}优先级。",
+    "showAllPriorities": "显示全部优先级",
+    "section": "{{priority}}优先级",
+    "threadCount_one": "{{count}} 个会话",
+    "threadCount_other": "{{count}} 个会话",
+    "item": {
+      "pending": "尚未分类，下次运行前按未分类列出。",
+      "none": "模型没有给出摘要。"
+    },
+    "excluded": {
+      "title": "已排除",
+      "subtitle": "未进入摘要的邮件，点开可查看或恢复",
+      "marketing": "广告",
+      "system": "系统通知"
+    },
+    "categories": {
+      "title": "按类别",
+      "subtitle": "{{active}} / {{total}} 个类别有会话 · 点击可只看该类别"
+    },
+    "daily": {
+      "priorityNote": "旁边的数量统计包含全部优先级，与邮件一致。",
+      "emptyLabel": "没有会话",
+      "empty": {
+        "title": "当天没有客户邮件",
+        "hint": "这一天的摘要没有内容；设置了「无内容不发送」的规则不会发出。",
+        "filteredHint": "当前范围内没有会话，可以换一个 Group 或类别。"
+      },
+      "noPriority": {
+        "title": "所选优先级下没有会话",
+        "hint": "这期摘要在其他优先级下有 {{count}} 个会话。"
+      },
+      "asideLabel": "摘要统计",
+      "total": "本期会话",
+      "totalHint": "当天有客户来信的会话，涉及 {{categories}} 个类别",
+      "error": "每日摘要加载失败",
+      "loading": "正在加载每日摘要…"
+    },
+    "weekly": {
+      "asideLabel": "本周统计",
+      "total": "本周会话",
+      "delta": {
+        "up": "较上周 +{{count}}",
+        "down": "较上周 −{{count}}",
+        "same": "与上周持平"
+      },
+      "previous": "上周 {{count}} 个",
+      "priorityNote": "列表只包含高优先级会话；总数和对比包含全部优先级。",
+      "unreplied": {
+        "title": "仍在等待回复",
+        "subtitle": "截至周末仍未回复的高优先级会话",
+        "hidden": "列表被优先级筛选隐藏了",
+        "hiddenHint": "列表只包含高优先级会话，勾选「高」即可查看。",
+        "none": "高优先级会话都已回复",
+        "noneHint": "本周结束时没有遗留待回复的会话。"
+      },
+      "categories": {
+        "title": "周环比",
+        "subtitle": "各类别会话数与上周对比",
+        "category": "类别",
+        "chart": "对比",
+        "current": "本周",
+        "previousWeek": "上周",
+        "change": "变化",
+        "empty": "两周都没有会话。",
+        "folded_one": "另有 {{count}} 个类别两周都没有会话。",
+        "folded_other": "另有 {{count}} 个类别两周都没有会话。"
+      },
+      "error": "每周摘要加载失败",
+      "loading": "正在加载每周摘要…"
+    }
+  },
+  "deliveries": {
+    "total_one": "期摘要",
+    "total_other": "期摘要",
+    "hint": "按周期从新到旧排列。「已发送」表示邮件服务商已接收，不代表已送达收件箱。",
+    "error": "投递记录加载失败",
+    "filters": {
+      "label": "投递筛选",
+      "period": "周期",
+      "allPeriods": "全部周期",
+      "rule": "收件规则",
+      "allRules": "全部规则",
+      "disabledRule": "{{name}}（已停用）",
+      "status": "状态",
+      "dates": "覆盖日期"
+    },
+    "columns": {
+      "period": "周期",
+      "rule": "规则",
+      "revision": "版本",
+      "status": "状态",
+      "recipients": "收件人",
+      "sent": "发送时间",
+      "actions": "操作"
+    },
+    "revision": "v{{revision}}",
+    "recipients": {
+      "none": "没有收件人",
+      "sent": "已发送 {{sent}} / {{total}}",
+      "problems_one": "{{count}} 个未送达",
+      "problems_other": "{{count}} 个未送达"
+    },
+    "recipient": {
+      "address": "收件人",
+      "status": "状态",
+      "attempts": "尝试次数",
+      "messageId": "服务商消息 ID",
+      "error": "错误",
+      "updated": "更新时间"
+    },
+    "resend": {
+      "action": "重发",
+      "title": "重发这期摘要？",
+      "description": "将用当前的邮件和规则生成 v{{revision}}，几分钟内发给该规则的收件人。",
+      "confirm": "重发",
+      "done": "v{{revision}} 已进入发送队列。"
+    },
+    "preview": {
+      "action": "邮件",
+      "title": "摘要邮件",
+      "language": "语言",
+      "finalized": "定稿时间",
+      "config": "配置",
+      "view": "邮件格式",
+      "html": "HTML",
+      "text": "纯文本",
+      "frame": "实际发出的摘要邮件",
+      "noBody": "这期摘要还没有邮件正文，定稿时才会生成。",
+      "error": "摘要加载失败"
+    },
+    "empty": {
+      "title": "还没有发出过摘要",
+      "hint": "worker 为收件规则定稿摘要后，会出现在这里。",
+      "filtered": "没有符合筛选条件的摘要",
+      "filteredHint": "可以放宽日期范围或减少筛选条件。"
+    }
+  },
+  "jobs": {
+    "total_one": "次运行",
+    "total_other": "次运行",
+    "hint": "从新到旧排列。展开某次运行可查看各步骤的数量。",
+    "autoRefresh": "有任务运行时自动刷新",
+    "error": "任务日志加载失败",
+    "runId": "运行 #{{id}}",
+    "running": "运行中…",
+    "retry": "第 {{attempt}} 次尝试",
+    "firstTry": "首次",
+    "notRetried": "不再重试",
+    "filters": {
+      "label": "任务筛选",
+      "job": "任务",
+      "status": "状态"
+    },
+    "columns": {
+      "job": "任务",
+      "status": "状态",
+      "started": "开始时间",
+      "duration": "耗时",
+      "processed": "处理数量",
+      "attempt": "尝试",
+      "error": "错误"
+    },
+    "details": {
+      "error": "错误详情",
+      "steps": "步骤",
+      "yes": "是",
+      "no": "否"
+    },
+    "empty": {
+      "title": "还没有任务运行记录",
+      "hint": "启动 worker 后，运行记录会出现在这里。",
+      "filtered": "没有符合筛选条件的运行记录",
+      "filteredHint": "可以换一个任务或状态。"
+    }
+  },
+  "excluded": {
+    "total": {
+      "marketing_one": "封广告",
+      "marketing_other": "封广告",
+      "system_one": "封系统通知",
+      "system_other": "封系统通知"
+    },
+    "hint": {
+      "marketing": "由过滤规则命中，按时间从新到旧排列。「恢复」只保留这一封；「加白名单」在配置激活后，该发件人的其他邮件也不再被排除。",
+      "system": "退信和自动回复，按时间从新到旧排列。可以恢复，但不能加白名单。"
+    },
+    "filters": {
+      "label": "已排除邮件筛选",
+      "kind": "类型",
+      "dates": "业务日"
+    },
+    "kinds": {
+      "marketing": "广告",
+      "system_notification": "系统通知"
+    },
+    "error": "已排除邮件加载失败",
+    "unknownSender": "未知发件人",
+    "openThread": "打开会话",
+    "columns": {
+      "sender": "发件人",
+      "subject": "主题",
+      "rule": "命中规则",
+      "groups": "Group",
+      "received": "收到时间",
+      "actions": "操作"
+    },
+    "restore": {
+      "action": "恢复",
+      "title": "恢复这封邮件？",
+      "description": "它会重新加入所在会话，并在下次运行时分类。该发件人的其他邮件仍保持排除。",
+      "confirm": "恢复",
+      "done": "已恢复，会话将在下次运行时重新分类。"
+    },
+    "allow": {
+      "action": "加白名单",
+      "sender": "将发件人 {{value}} 加入白名单",
+      "domain": "将域名 {{value}} 加入白名单",
+      "confirm": {
+        "sender": "将发件人 {{value}} 加入白名单？",
+        "domain": "将域名 {{value}} 加入白名单？",
+        "content": "这封邮件会立即恢复。白名单条目写入候选配置，在「设置」中激活该配置后，其他邮件才会按白名单处理。",
+        "ok": "加入并恢复"
+      },
+      "done": "已将 {{value}} 加入白名单，并恢复了这封邮件。",
+      "exists": "{{value}} 已在白名单中，这封邮件已恢复。"
+    },
+    "empty": {
+      "marketing": "没有被排除的广告",
+      "system": "没有被排除的系统通知",
+      "hint": "下次同步后，被排除的邮件会出现在这里。",
+      "filtered": "没有符合筛选条件的已排除邮件",
+      "filteredHint": "可以放宽日期范围或换一个 Group。"
     }
   },
   "notFound": {

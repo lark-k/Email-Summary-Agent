@@ -2,10 +2,8 @@ import type { Priority } from '@/api/overview';
 import { PRIORITIES } from '@/api/overview';
 import type { SortOrder, ThreadSort, ThreadStatus } from '@/api/threads';
 import { THREAD_STATUSES } from '@/api/threads';
-import { parseDay } from '@/pages/overview/chart';
+import { dayRangeOf, oneOf, pageSizeOf, positive, writePaging } from '@/app/urlParams';
 
-export const PAGE_SIZES = [10, 20, 50, 100] as const;
-export const DEFAULT_PAGE_SIZE = 20;
 export const DEFAULT_SORT: ThreadSort = 'last_customer_message_at';
 export const DEFAULT_ORDER: SortOrder = 'desc';
 
@@ -32,22 +30,10 @@ export type Filters = Pick<
   'groupId' | 'categories' | 'priorities' | 'statuses' | 'needsReview' | 'dateFrom' | 'dateTo'
 >;
 
-function positive(value: string | null): number | undefined {
-  const n = Number(value);
-  return Number.isInteger(n) && n > 0 ? n : undefined;
-}
-
-function oneOf<T extends string>(values: string[], allowed: readonly T[]): T[] {
-  return [...new Set(values)].filter((v): v is T => allowed.includes(v as T));
-}
-
 /** The list state of an address; anything malformed falls back to its default. */
 export function readListState(search: URLSearchParams): ListState {
   const sort = search.get('sort');
-  const size = positive(search.get('size'));
-  let dateFrom = parseDay(search.get('from'));
-  let dateTo = parseDay(search.get('to'));
-  if (dateFrom && dateTo && dateFrom > dateTo) [dateFrom, dateTo] = [dateTo, dateFrom];
+  const { dateFrom, dateTo } = dayRangeOf(search.get('from'), search.get('to'));
   return {
     groupId: positive(search.get('group')),
     categories: [...new Set(search.getAll('category'))].filter((c) => CATEGORY_CODE.test(c)),
@@ -59,9 +45,7 @@ export function readListState(search: URLSearchParams): ListState {
     sort: SORTS.includes(sort as ThreadSort) ? (sort as ThreadSort) : DEFAULT_SORT,
     order: search.get('order') === 'asc' ? 'asc' : DEFAULT_ORDER,
     page: positive(search.get('page')) ?? 1,
-    pageSize: PAGE_SIZES.includes(size as (typeof PAGE_SIZES)[number])
-      ? (size as number)
-      : DEFAULT_PAGE_SIZE,
+    pageSize: pageSizeOf(search.get('size')),
   };
 }
 
@@ -79,8 +63,7 @@ export function writeListState(state: ListState): URLSearchParams {
     search.set('sort', state.sort);
     search.set('order', state.order);
   }
-  if (state.page > 1) search.set('page', String(state.page));
-  if (state.pageSize !== DEFAULT_PAGE_SIZE) search.set('size', String(state.pageSize));
+  writePaging(search, state.page, state.pageSize);
   return search;
 }
 

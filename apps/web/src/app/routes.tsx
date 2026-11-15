@@ -3,6 +3,11 @@ import type { RouteObject } from 'react-router';
 
 import { AppLayout } from '@/components/layout/AppLayout';
 import { PlannedPage } from '@/components/PlannedPage';
+import { DeliveriesPage } from '@/pages/deliveries/DeliveriesPage';
+import { DailyDigestPage } from '@/pages/digests/DailyDigestPage';
+import { WeeklyDigestPage } from '@/pages/digests/WeeklyDigestPage';
+import { ExcludedPage } from '@/pages/excluded/ExcludedPage';
+import { JobsPage } from '@/pages/jobs/JobsPage';
 import { LoginPage } from '@/pages/login/LoginPage';
 import { NotFound } from '@/pages/NotFound';
 import { OverviewPage } from '@/pages/overview/OverviewPage';
@@ -21,6 +26,16 @@ function page(key: NavKey) {
       return <OverviewPage />;
     case 'threads':
       return <ThreadsPage />;
+    case 'dailyDigest':
+      return <DailyDigestPage />;
+    case 'weeklyDigest':
+      return <WeeklyDigestPage />;
+    case 'deliveries':
+      return <DeliveriesPage />;
+    case 'excluded':
+      return <ExcludedPage />;
+    case 'jobs':
+      return <JobsPage />;
     default:
       return <PlannedPage page={key} />;
   }

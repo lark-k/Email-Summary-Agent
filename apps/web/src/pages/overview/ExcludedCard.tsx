@@ -6,6 +6,7 @@ import type { Overview } from '@/api/overview';
 import { AnimatedNumber } from '@/components/AnimatedNumber';
 import { Panel, PanelHeader } from '@/components/Panel';
 import { useFormat } from '@/i18n/format';
+import { excludedLink } from '@/pages/excluded/excludedState';
 
 import styles from './ExcludedCard.module.css';
 
@@ -27,7 +28,10 @@ export function ExcludedCard({ data, index }: { data: Overview; index: number })
         title={t('overview.excluded.title')}
         subtitle={t('overview.excluded.subtitle')}
         extra={
-          <Link to="/excluded" className={styles.link}>
+          <Link
+            to={excludedLink('marketing', data.date, data.date, data.group?.id)}
+            className={styles.link}
+          >
             {t('overview.excluded.view')}
             <ArrowUpRight size={14} aria-hidden="true" />
           </Link>

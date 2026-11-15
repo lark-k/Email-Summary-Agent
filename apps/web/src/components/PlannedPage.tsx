@@ -4,18 +4,12 @@ import { useTranslation } from 'react-i18next';
 import { PageHeader } from './PageHeader';
 import styles from './PlannedPage.module.css';
 
-export type PlannedPageKey =
-  'review' | 'dailyDigest' | 'weeklyDigest' | 'deliveries' | 'excluded' | 'jobs' | 'settings';
+export type PlannedPageKey = 'review' | 'settings';
 
-type PreviewKind = 'table' | 'document' | 'form';
+type PreviewKind = 'table' | 'form';
 
 const PREVIEWS: Record<PlannedPageKey, PreviewKind> = {
   review: 'table',
-  dailyDigest: 'document',
-  weeklyDigest: 'document',
-  deliveries: 'table',
-  excluded: 'table',
-  jobs: 'table',
   settings: 'form',
 };
 
@@ -88,23 +82,6 @@ function Preview({ kind }: { kind: PreviewKind }) {
             </div>
           ))}
         </div>
-      </div>
-    );
-  }
-  if (kind === 'document') {
-    return (
-      <div className={styles.preview} aria-hidden="true">
-        {['High', 'Medium'].map((section) => (
-          <div key={section} className={styles.pane}>
-            <div className={styles.filters}>
-              <Bar w="10%" h={18} tone="accent" />
-              <Bar w="24%" h={10} />
-            </div>
-            <Bar w="90%" tone="soft" />
-            <Bar w="78%" tone="soft" />
-            <Bar w="84%" tone="soft" />
-          </div>
-        ))}
       </div>
     );
   }

@@ -1,0 +1,54 @@
+import dayjs from 'dayjs';
+
+import type { Priority } from '@/api/overview';
+import { PRIORITIES } from '@/api/overview';
+import { oneOf, positive } from '@/app/urlParams';
+import { parseDay } from '@/pages/overview/chart';
+
+const DAY_FORMAT = 'YYYY-MM-DD';
+const CATEGORY_PATTERN = /^[a-z_]+$/;
+
+/** What a digest view is scoped to, as a recipient rule would scope it. */
+export interface DigestFilters {
+  groupId: number | undefined;
+  category: string | undefined;
+  /** Narrows the listed threads only; the counts stay those of the scope. */
+  priorities: Priority[];
+}
+
+export const NO_DIGEST_FILTERS: DigestFilters = {
+  groupId: undefined,
+  category: undefined,
+  priorities: [],
+};
+
+export function readDigestFilters(search: URLSearchParams): DigestFilters {
+  const category = search.get('category');
+  return {
+    groupId: positive(search.get('group')),
+    category: category && CATEGORY_PATTERN.test(category) ? category : undefined,
+    priorities: oneOf(search.getAll('priority'), PRIORITIES),
+  };
+}
+
+export function writeDigestFilters(search: URLSearchParams, filters: DigestFilters): void {
+  if (filters.groupId) search.set('group', String(filters.groupId));
+  if (filters.category) search.set('category', filters.category);
+  for (const p of filters.priorities) search.append('priority', p);
+}
+
+export function activeDigestFilters(filters: DigestFilters): number {
+  return [filters.groupId, filters.category, filters.priorities.length > 0].filter(Boolean).length;
+}
+
+/** The Monday of the week that `day` falls in. */
+export function mondayOf(day: string): string {
+  const date = dayjs(day);
+  return date.subtract((date.day() + 6) % 7, 'day').format(DAY_FORMAT);
+}
+
+/** The week of the address as its Monday; any day of a week stands for that week. */
+export function readWeek(search: URLSearchParams): string | undefined {
+  const day = parseDay(search.get('week'));
+  return day && mondayOf(day);
+}
