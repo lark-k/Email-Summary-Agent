@@ -2,8 +2,10 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 
 import type { Page } from './client';
 import { api } from './client';
+import { configKeys } from './configs';
 import { digestKeys } from './digests';
 import type { GroupInfo } from './overview';
+import { settingsKeys } from './settings';
 import type { ExclusionKind, ResultSource } from './threads';
 import { threadKeys } from './threads';
 
@@ -101,10 +103,16 @@ export function useRestoreExclusion() {
 
 /** Allow-lists the sender or their domain and restores this message. */
 export function useAllowSender() {
+  const client = useQueryClient();
   const refresh = useRefreshAfterRestore();
   return useMutation({
     mutationFn: ({ id, target }: { id: number; target: AllowTarget }) =>
       api.post<AllowResult>(`/api/exclusions/${id}/allow`, { target }),
-    onSuccess: refresh,
+    onSuccess: () =>
+      Promise.all([
+        refresh(),
+        client.invalidateQueries({ queryKey: settingsKeys.filters }),
+        client.invalidateQueries({ queryKey: configKeys.status }),
+      ]),
   });
 }

@@ -1,11 +1,8 @@
-import { App as AntApp } from 'antd';
 import { useEffect } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import { isApiError } from '@/api/client';
 import type { ErrorReporter } from '@/api/queryClient';
 
-import { describeError } from './errorMessage';
+import { useReportError } from './useReportError';
 
 interface ErrorNotifierProps {
   register: (report: ErrorReporter | undefined) => void;
@@ -13,20 +10,12 @@ interface ErrorNotifierProps {
 
 /** Shows failed requests as notifications; renders nothing. */
 export function ErrorNotifier({ register }: ErrorNotifierProps) {
-  const { notification } = AntApp.useApp();
-  const { t } = useTranslation();
+  const report = useReportError();
 
   useEffect(() => {
-    register((error) => {
-      notification.error({
-        key: isApiError(error) ? `${error.status}:${error.code}` : 'unknown',
-        title: t('errors.requestFailed'),
-        description: describeError(error, t),
-        placement: 'bottomRight',
-      });
-    });
+    register(report);
     return () => register(undefined);
-  }, [notification, register, t]);
+  }, [register, report]);
 
   return null;
 }

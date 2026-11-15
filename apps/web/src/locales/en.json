@@ -262,12 +262,7 @@
     },
     "settings": {
       "title": "Settings",
-      "description": "Groups, recipients, filters and the schedule.",
-      "features": [
-        "Register groups and company domains",
-        "Default priorities and recipient rules",
-        "Allow and block lists, send time and retention"
-      ]
+      "description": "Groups, recipients, filters and the schedule."
     }
   },
   "overview": {
@@ -738,7 +733,7 @@
       "confirm": {
         "sender": "Allow-list the sender {{value}}?",
         "domain": "Allow-list the domain {{value}}?",
-        "content": "This message is restored now. The entry is added to the candidate configuration; other mail follows the allow list once that configuration is activated in Settings.",
+        "content": "This message is restored now. The entry is added to the candidate configuration; other mail follows the allow list once that configuration is activated.",
         "ok": "Allow and restore"
       },
       "done": "{{value}} was added to the allow list and this message was restored.",
@@ -750,6 +745,267 @@
       "hint": "Excluded mail appears here after the next sync.",
       "filtered": "Nothing excluded matches these filters",
       "filteredHint": "Try a wider date range or another group."
+    }
+  },
+  "settings": {
+    "nav": "Settings sections",
+    "sections": {
+      "general": {
+        "title": "General",
+        "hint": "Company domains, send time and retention"
+      },
+      "groups": {
+        "title": "Groups",
+        "hint": "Mailing lists that customer mail arrives through"
+      },
+      "priorities": {
+        "title": "Default priorities",
+        "hint": "The priority of each category"
+      },
+      "recipients": {
+        "title": "Recipient rules",
+        "hint": "Who receives which digest"
+      },
+      "filters": {
+        "title": "Allow and block lists",
+        "hint": "Senders, domains and keywords"
+      }
+    },
+    "apply": {
+      "candidate": "Candidate configuration",
+      "candidateHint": "Saved to the candidate configuration. New mail is processed with the active configuration until the candidate passes evaluation and an admin activates it.",
+      "now": "Applies now",
+      "nowHint": "Takes effect as soon as it is saved."
+    },
+    "config": {
+      "pending": "Saved changes are waiting for activation",
+      "pendingHint": "Changes to company domains, groups, default priorities and the allow and block lists are in the candidate configuration. New mail is processed with the active configuration until the candidate passes evaluation and an admin activates it.",
+      "clean": "Processing uses the latest settings",
+      "cleanHint": "No saved changes are waiting. Changes that shape processing results go to a candidate configuration first; the send time, retention and recipient rules apply at once.",
+      "active": "Active",
+      "candidate": "Candidate"
+    },
+    "formats": {
+      "savedAt": "[saved] MMM D, HH:mm"
+    },
+    "error": "The settings could not be loaded",
+    "none": "none",
+    "viewerHint": "Only admins can change settings.",
+    "enabled": "On",
+    "disabled": "Off",
+    "edit": "Edit",
+    "delete": "Delete",
+    "save": "Save",
+    "columns": {
+      "actions": "Actions"
+    },
+    "unsaved": {
+      "title": "Leave without saving?",
+      "content": "Your changes on this page have not been saved and will be lost.",
+      "leave": "Discard changes",
+      "stay": "Keep editing"
+    },
+    "general": {
+      "saved": "Settings saved. They apply now.",
+      "savedCandidate": "Settings saved. Company domain changes wait in the candidate configuration.",
+      "resetDone": "Back to the default value.",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "daysUnit": "days",
+      "fromEnv": "Uses the default from the environment.",
+      "envDefault": "Default from the environment: {{value}}",
+      "reset": "Use default",
+      "unsaved_one": "{{count}} unsaved change",
+      "unsaved_other": "{{count}} unsaved changes",
+      "allSaved": "All changes are saved.",
+      "discard": "Discard",
+      "save": "Save changes",
+      "domains": {
+        "title": "Company domains",
+        "hint": "Mail from these domains counts as internal, not customer mail; replies from them mark a thread as replied. List each subdomain separately.",
+        "label": "Domains",
+        "placeholder": "Type a domain and press Enter, e.g. example.com",
+        "invalid": "Not a valid domain: {{values}}",
+        "tooMany": "At most {{max}} domains."
+      },
+      "schedule": {
+        "title": "Send time",
+        "hint": "Daily digests go out every day at this time; weekly digests on Mondays at this time.",
+        "label": "Time of day",
+        "required": "Choose a time.",
+        "timezone": "Time zone {{timezone}}"
+      },
+      "retention": {
+        "title": "Data retention",
+        "hint": "How long each kind of data is kept before it is cleaned up.",
+        "required": "Enter a number of days.",
+        "range": "Enter a whole number from 1 to {{max}}.",
+        "fields": {
+          "body_retention_days": {
+            "label": "Mail bodies",
+            "hint": "Original and cleaned bodies; metadata and results stay"
+          },
+          "example_retention_days": {
+            "label": "Example texts",
+            "hint": "Redacted bodies of retrieval examples"
+          },
+          "eval_retention_days": {
+            "label": "Evaluation snapshots",
+            "hint": "Inputs frozen for the held-out set"
+          },
+          "log_retention_days": {
+            "label": "Delivery and job logs",
+            "hint": "Detailed errors; totals stay"
+          },
+          "audit_retention_days": {
+            "label": "Audit records",
+            "hint": "Who changed what in the console"
+          }
+        }
+      }
+    },
+    "groups": {
+      "title_one": "{{count}} group",
+      "title_other": "{{count}} groups",
+      "hint": "Mail sent to a group's address or carrying its List-Id belongs to the group. A disabled group still matches mail and is marked as disabled in the console.",
+      "add": "Add group",
+      "addTitle": "Add a group",
+      "editTitle": "Edit group",
+      "candidateNote": "Saved to the candidate configuration. New mail is assigned with the active configuration until the candidate is activated.",
+      "empty": "No groups registered yet",
+      "emptyHint": "Register the mailing lists customer mail arrives through, so mail can be filtered and summarized by group.",
+      "addedDone": "{{name}} was added.",
+      "savedDone": "{{name}} was saved.",
+      "enabledDone": "{{name}} is on.",
+      "disabledDone": "{{name}} is off.",
+      "noListId": "Address only",
+      "toggle": "Turn {{name}} on or off",
+      "columns": {
+        "group": "Group",
+        "listId": "List-Id",
+        "enabled": "Status",
+        "updated": "Updated"
+      },
+      "fields": {
+        "name": "Name",
+        "namePlaceholder": "e.g. Sales",
+        "nameRequired": "Enter a name.",
+        "address": "Group address",
+        "addressHint": "The address customers write to.",
+        "addressRequired": "Enter the group address.",
+        "listId": "List-Id (optional)",
+        "listIdHint": "Matches forwarded mail too. A full header such as Sales <sales.example.com> is fine; only the part in angle brackets is kept.",
+        "enabled": "On",
+        "enabledHint": "Off marks the group as disabled; its mail is still assigned to it."
+      }
+    },
+    "priorities": {
+      "title": "Default priority by category",
+      "hint": "A newly classified thread gets the default priority of its category. Threads whose priority was changed by hand keep it.",
+      "totals": "Categories by priority",
+      "of": "Priority of {{name}}",
+      "saved": "{{name}} now defaults to {{priority}}."
+    },
+    "rules": {
+      "title_one": "{{count}} recipient rule",
+      "title_other": "{{count}} recipient rules",
+      "hint": "Each rule sends its own digest. A change applies from the next digest; issued digests keep the rule as it was.",
+      "add": "Add rule",
+      "addTitle": "Add a recipient rule",
+      "editTitle": "Edit recipient rule",
+      "nowNote": "Applies from the next digest. Digests already issued keep the rule as it was.",
+      "empty": "No recipient rules yet",
+      "emptyHint": "Add a rule to send the daily or weekly digest to a list of addresses.",
+      "addedDone": "{{name}} was added.",
+      "savedDone": "{{name}} was saved.",
+      "deletedDone": "{{name}} was deleted.",
+      "enabledDone": "{{name}} is on.",
+      "disabledDone": "{{name}} is off.",
+      "everything": "All threads",
+      "allCategories": "All categories",
+      "moreRecipients_one": "+{{count}} more",
+      "moreRecipients_other": "+{{count}} more",
+      "skipIfEmpty": "Skip when empty",
+      "alwaysSend": "Always sends",
+      "toggle": "Turn {{name}} on or off",
+      "delete": "Delete {{name}}",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteHint": "A rule that has issued digests cannot be deleted; turn it off instead.",
+      "columns": {
+        "rule": "Rule",
+        "scope": "Scope",
+        "recipients": "Recipients",
+        "options": "When empty",
+        "enabled": "Status"
+      },
+      "fields": {
+        "name": "Name",
+        "namePlaceholder": "e.g. Sales daily",
+        "nameRequired": "Enter a name.",
+        "period": "Period",
+        "language": "Language",
+        "scope": "Scope",
+        "scopeHint": "Leave both on “All” for every thread. With a group and a category, only threads matching both are included.",
+        "group": "Group",
+        "category": "Category",
+        "recipients": "Recipients",
+        "recipientsPlaceholder": "Type an address and press Enter",
+        "recipientsHint": "Up to {{max}} addresses. Paste several separated by commas or spaces.",
+        "recipientsRequired": "Add at least one address.",
+        "invalidRecipients": "Not a valid address: {{values}}",
+        "tooManyRecipients": "At most {{max}} addresses.",
+        "skipIfEmpty": "Skip when empty",
+        "skipIfEmptyHint": "Send nothing for a period without threads in scope.",
+        "enabled": "On",
+        "enabledHint": "A rule that is off sends no digests."
+      }
+    },
+    "filters": {
+      "title": "Allow and block lists",
+      "hint": "The block lists exclude mail as ads; the allow lists keep mail that any ad rule would exclude, the block lists included. System notifications such as bounces are excluded either way. A domain also covers its subdomains, and keywords match subjects ignoring case.",
+      "empty": "No entries",
+      "environment": "Environment",
+      "environmentHint": "Set in the environment configuration; it cannot be changed here.",
+      "add": "Add",
+      "addTo": "Add to {{list}}",
+      "edit": "Edit {{value}}",
+      "delete": "Delete {{value}}",
+      "deleteTitle": "Remove {{value}} from the list?",
+      "addedDone": "{{value}} was added.",
+      "savedDone": "{{value}} was saved.",
+      "deletedDone": "{{value}} was removed.",
+      "lists": {
+        "allow_sender": {
+          "title": "Allowed senders",
+          "hint": "Never excluded as ads"
+        },
+        "allow_domain": {
+          "title": "Allowed domains",
+          "hint": "Mail from these domains is never excluded as ads"
+        },
+        "block_sender": {
+          "title": "Blocked senders",
+          "hint": "Excluded as ads"
+        },
+        "block_domain": {
+          "title": "Blocked domains",
+          "hint": "Mail from these domains is excluded as ads"
+        },
+        "block_keyword": {
+          "title": "Blocked keywords",
+          "hint": "Mail with one of these in the subject is excluded as an ad"
+        }
+      },
+      "required": {
+        "sender": "Enter an address.",
+        "domain": "Enter a domain.",
+        "keyword": "Enter a keyword."
+      },
+      "placeholder": {
+        "sender": "name@example.com",
+        "domain": "example.com",
+        "keyword": "e.g. unsubscribe"
+      }
     }
   },
   "notFound": {

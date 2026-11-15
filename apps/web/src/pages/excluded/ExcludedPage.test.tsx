@@ -166,7 +166,7 @@ describe('excluded mail page', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Allow-list the sender deals@ads.example?');
-    expect(dialog).toHaveTextContent('once that configuration is activated in Settings');
+    expect(dialog).toHaveTextContent('once that configuration is activated.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Allow and restore' }));
 
     expect(

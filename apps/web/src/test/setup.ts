@@ -1,8 +1,12 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
 import i18n from '@/i18n';
+
+// The first render in each test file also builds Ant Design's styles, which under a full
+// parallel run can take longer than the default second.
+configure({ asyncUtilTimeout: 3000 });
 
 // jsdom lacks the layout APIs Ant Design reads for responsive behaviour. Reduced motion is
 // on, so animated numbers show their final value at once.

@@ -1,8 +1,42 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { QueryKey } from '@tanstack/react-query';
 
 import { api } from './client';
+import { configKeys } from './configs';
 import type { DigestLanguage, DigestPeriod } from './digests';
 import type { GroupInfo, Priority } from './overview';
+
+export const MAX_RETENTION_DAYS = 3650;
+export const MAX_COMPANY_DOMAINS = 50;
+export const MAX_RECIPIENTS = 100;
+
+export const RETENTION_FIELDS = [
+  'body_retention_days',
+  'example_retention_days',
+  'eval_retention_days',
+  'log_retention_days',
+  'audit_retention_days',
+] as const;
+export type RetentionField = (typeof RETENTION_FIELDS)[number];
+
+export interface GeneralValues extends Record<RetentionField, number> {
+  company_domains: string[];
+  /** `HH:MM:SS` in `timezone`; daily digests go out every day, weekly ones on Mondays. */
+  digest_send_time: string;
+}
+
+export type GeneralField = keyof GeneralValues;
+
+export interface GeneralSettings extends GeneralValues {
+  timezone: string;
+  /** Fields saved in the console; the others come from the environment. */
+  saved: GeneralField[];
+  /** The environment values, which a reset goes back to. */
+  defaults: GeneralValues;
+}
+
+/** Fields left out stay as they are; null goes back to the environment value. */
+export type GeneralUpdate = { [K in GeneralField]?: GeneralValues[K] | null };
 
 export interface GroupItem {
   id: number;
@@ -13,6 +47,14 @@ export interface GroupItem {
   enabled: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface GroupInput {
+  address: string;
+  /** Null removes the List-Id. */
+  list_id: string | null;
+  name: string;
+  enabled: boolean;
 }
 
 export interface CategoryPriority {
@@ -37,11 +79,87 @@ export interface RecipientRuleItem {
   updated_at: string;
 }
 
+export interface RecipientRuleInput {
+  name: string;
+  period: DigestPeriod;
+  /** Null means every group, or every category; both set narrow to their intersection. */
+  group_id: number | null;
+  category: string | null;
+  recipients: string[];
+  language: DigestLanguage;
+  skip_if_empty: boolean;
+  enabled: boolean;
+}
+
+export type FilterAction = 'allow' | 'block';
+export type FilterTarget = 'sender' | 'domain' | 'keyword';
+
+/** The lists in display order; keywords can only be blocked. */
+export const FILTER_LISTS = [
+  { key: 'allow_sender', action: 'allow', target: 'sender' },
+  { key: 'allow_domain', action: 'allow', target: 'domain' },
+  { key: 'block_sender', action: 'block', target: 'sender' },
+  { key: 'block_domain', action: 'block', target: 'domain' },
+  { key: 'block_keyword', action: 'block', target: 'keyword' },
+] as const satisfies readonly { key: string; action: FilterAction; target: FilterTarget }[];
+export type FilterList = (typeof FILTER_LISTS)[number];
+
+export interface FilterItem {
+  /** Null for an entry from the environment, which cannot be changed here. */
+  id: number | null;
+  action: FilterAction;
+  target: FilterTarget;
+  value: string;
+  source: 'console' | 'environment';
+  created_at: string | null;
+  created_by_id: number | null;
+}
+
+export interface FilterInput {
+  action: FilterAction;
+  target: FilterTarget;
+  value: string;
+}
+
 export const settingsKeys = {
+  general: ['settings', 'general'] as const,
   groups: ['settings', 'groups'] as const,
   priorities: ['settings', 'priorities'] as const,
   recipientRules: ['settings', 'recipient-rules'] as const,
+  filters: ['settings', 'filters'] as const,
 };
+
+/** For mutations used by forms, which show their own field errors. */
+export interface MutationOptions {
+  silent?: boolean;
+}
+
+function useRefresh(...keys: QueryKey[]) {
+  const client = useQueryClient();
+  return () => Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
+}
+
+export function useGeneralSettings() {
+  return useQuery({
+    queryKey: settingsKeys.general,
+    queryFn: ({ signal }) => api.get<GeneralSettings>('/api/settings/general', { signal }),
+  });
+}
+
+/** Company domains go to the candidate configuration; the send time and retention apply now. */
+export function useUpdateGeneral({ silent }: MutationOptions = {}) {
+  const client = useQueryClient();
+  const refresh = useRefresh(configKeys.status);
+  return useMutation({
+    mutationFn: (update: GeneralUpdate) =>
+      api.patch<GeneralSettings>('/api/settings/general', update),
+    onSuccess: (settings) => {
+      client.setQueryData(settingsKeys.general, settings);
+      return refresh();
+    },
+    meta: { silent },
+  });
+}
 
 /** Every registered group, disabled ones too, by address. */
 export function useGroups() {
@@ -49,6 +167,56 @@ export function useGroups() {
     queryKey: settingsKeys.groups,
     queryFn: ({ signal }) => api.get<GroupItem[]>('/api/settings/groups', { signal }),
     staleTime: 5 * 60_000,
+  });
+}
+
+export function useCreateGroup({ silent }: MutationOptions = {}) {
+  const refresh = useRefresh(settingsKeys.groups, configKeys.status);
+  return useMutation({
+    mutationFn: (group: GroupInput) => api.post<GroupItem>('/api/settings/groups', group),
+    onSuccess: refresh,
+    meta: { silent },
+  });
+}
+
+export function useUpdateGroup({ silent }: MutationOptions = {}) {
+  const refresh = useRefresh(settingsKeys.groups, configKeys.status);
+  return useMutation({
+    mutationFn: ({ id, ...changes }: Partial<GroupInput> & { id: number }) =>
+      api.patch<GroupItem>(`/api/settings/groups/${id}`, changes),
+    onSuccess: refresh,
+    meta: { silent },
+  });
+}
+
+/** Every category in display order with its default priority. */
+export function useCategoryPriorities() {
+  return useQuery({
+    queryKey: settingsKeys.priorities,
+    queryFn: ({ signal }) => api.get<CategoryPriority[]>('/api/settings/priorities', { signal }),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Shows the new priority at once and puts the previous one back if saving fails. */
+export function useUpdatePriority() {
+  const client = useQueryClient();
+  const refresh = useRefresh(settingsKeys.priorities, configKeys.status);
+  return useMutation({
+    mutationFn: ({ category, priority }: { category: string; priority: Priority }) =>
+      api.put<CategoryPriority>(`/api/settings/priorities/${category}`, { priority }),
+    onMutate: async ({ category, priority }) => {
+      await client.cancelQueries({ queryKey: settingsKeys.priorities });
+      const previous = client.getQueryData<CategoryPriority[]>(settingsKeys.priorities);
+      client.setQueryData<CategoryPriority[]>(settingsKeys.priorities, (rows) =>
+        rows?.map((row) => (row.category === category ? { ...row, priority } : row)),
+      );
+      return { previous };
+    },
+    onError: (_error, _variables, context) => {
+      client.setQueryData(settingsKeys.priorities, context?.previous);
+    },
+    onSettled: refresh,
   });
 }
 
@@ -62,11 +230,66 @@ export function useRecipientRules() {
   });
 }
 
-/** Every category in display order with its default priority. */
-export function useCategoryPriorities() {
+export function useCreateRecipientRule({ silent }: MutationOptions = {}) {
+  const refresh = useRefresh(settingsKeys.recipientRules);
+  return useMutation({
+    mutationFn: (rule: RecipientRuleInput) =>
+      api.post<RecipientRuleItem>('/api/settings/recipient-rules', rule),
+    onSuccess: refresh,
+    meta: { silent },
+  });
+}
+
+export function useUpdateRecipientRule({ silent }: MutationOptions = {}) {
+  const refresh = useRefresh(settingsKeys.recipientRules);
+  return useMutation({
+    mutationFn: ({ id, ...changes }: Partial<RecipientRuleInput> & { id: number }) =>
+      api.patch<RecipientRuleItem>(`/api/settings/recipient-rules/${id}`, changes),
+    onSuccess: refresh,
+    meta: { silent },
+  });
+}
+
+/** Refused with `rule_has_digests` once the rule issued a digest; it can be disabled instead. */
+export function useDeleteRecipientRule() {
+  const refresh = useRefresh(settingsKeys.recipientRules);
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/api/settings/recipient-rules/${id}`),
+    onSuccess: refresh,
+  });
+}
+
+/** Grouped by list; within each, the environment entries come first. */
+export function useFilters() {
   return useQuery({
-    queryKey: settingsKeys.priorities,
-    queryFn: ({ signal }) => api.get<CategoryPriority[]>('/api/settings/priorities', { signal }),
-    staleTime: 5 * 60_000,
+    queryKey: settingsKeys.filters,
+    queryFn: ({ signal }) => api.get<FilterItem[]>('/api/settings/filters', { signal }),
+  });
+}
+
+export function useCreateFilter({ silent }: MutationOptions = {}) {
+  const refresh = useRefresh(settingsKeys.filters, configKeys.status);
+  return useMutation({
+    mutationFn: (entry: FilterInput) => api.post<FilterItem>('/api/settings/filters', entry),
+    onSuccess: refresh,
+    meta: { silent },
+  });
+}
+
+export function useUpdateFilter({ silent }: MutationOptions = {}) {
+  const refresh = useRefresh(settingsKeys.filters, configKeys.status);
+  return useMutation({
+    mutationFn: ({ id, value }: { id: number; value: string }) =>
+      api.patch<FilterItem>(`/api/settings/filters/${id}`, { value }),
+    onSuccess: refresh,
+    meta: { silent },
+  });
+}
+
+export function useDeleteFilter() {
+  const refresh = useRefresh(settingsKeys.filters, configKeys.status);
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/api/settings/filters/${id}`),
+    onSuccess: refresh,
   });
 }

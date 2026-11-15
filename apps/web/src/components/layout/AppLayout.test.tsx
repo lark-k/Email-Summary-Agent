@@ -62,9 +62,9 @@ describe('console layout', () => {
   });
 
   it('shows the planned features of a page', async () => {
-    renderApp('/settings');
+    renderApp('/review');
 
-    expect(await screen.findByText('Register groups and company domains')).toBeInTheDocument();
+    expect(await screen.findByText('Low-confidence and unclassified threads')).toBeInTheDocument();
     expect(screen.getByText('In development')).toBeInTheDocument();
   });
 

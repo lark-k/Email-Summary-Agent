@@ -4,14 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { PageHeader } from './PageHeader';
 import styles from './PlannedPage.module.css';
 
-export type PlannedPageKey = 'review' | 'settings';
-
-type PreviewKind = 'table' | 'form';
-
-const PREVIEWS: Record<PlannedPageKey, PreviewKind> = {
-  review: 'table',
-  settings: 'form',
-};
+export type PlannedPageKey = 'review';
 
 /** A page whose content is built in a later step: what it will show and a layout preview. */
 export function PlannedPage({ page }: { page: PlannedPageKey }) {
@@ -50,7 +43,7 @@ export function PlannedPage({ page }: { page: PlannedPageKey }) {
           aria-label={t('planned.preview')}
         >
           <span className={styles.previewLabel}>{t('planned.preview')}</span>
-          <Preview kind={PREVIEWS[page]} />
+          <TablePreview />
         </section>
       </div>
     </>
@@ -61,42 +54,25 @@ function Bar({ w, h = 10, tone }: { w: string; h?: number; tone?: 'soft' | 'acce
   return <span className={styles.bar} data-tone={tone} style={{ width: w, height: h }} />;
 }
 
-function Preview({ kind }: { kind: PreviewKind }) {
-  if (kind === 'table') {
-    return (
-      <div className={styles.preview} aria-hidden="true">
-        <div className={styles.filters}>
-          <Bar w="22%" h={26} tone="soft" />
-          <Bar w="16%" h={26} tone="soft" />
-          <Bar w="16%" h={26} tone="soft" />
-          <span className={styles.spacer} />
-          <Bar w="12%" h={26} tone="accent" />
-        </div>
-        <div className={styles.table}>
-          {[0, 1, 2, 3, 4, 5].map((row) => (
-            <div key={row} className={styles.row} data-head={row === 0 || undefined}>
-              <Bar w="34%" h={row === 0 ? 8 : 10} tone={row === 0 ? 'soft' : undefined} />
-              <Bar w="14%" h={row === 0 ? 8 : 10} tone="soft" />
-              <Bar w="12%" h={row === 0 ? 8 : 16} tone={row === 0 ? 'soft' : 'accent'} />
-              <Bar w="18%" h={row === 0 ? 8 : 10} tone="soft" />
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
+function TablePreview() {
   return (
     <div className={styles.preview} aria-hidden="true">
-      {[0, 1, 2].map((field) => (
-        <div key={field} className={styles.field}>
-          <Bar w="26%" h={9} tone="soft" />
-          <Bar w="100%" h={30} tone="soft" />
-        </div>
-      ))}
       <div className={styles.filters}>
+        <Bar w="22%" h={26} tone="soft" />
+        <Bar w="16%" h={26} tone="soft" />
+        <Bar w="16%" h={26} tone="soft" />
         <span className={styles.spacer} />
-        <Bar w="14%" h={30} tone="soft" />
-        <Bar w="16%" h={30} tone="accent" />
+        <Bar w="12%" h={26} tone="accent" />
+      </div>
+      <div className={styles.table}>
+        {[0, 1, 2, 3, 4, 5].map((row) => (
+          <div key={row} className={styles.row} data-head={row === 0 || undefined}>
+            <Bar w="34%" h={row === 0 ? 8 : 10} tone={row === 0 ? 'soft' : undefined} />
+            <Bar w="14%" h={row === 0 ? 8 : 10} tone="soft" />
+            <Bar w="12%" h={row === 0 ? 8 : 16} tone={row === 0 ? 'soft' : 'accent'} />
+            <Bar w="18%" h={row === 0 ? 8 : 10} tone="soft" />
+          </div>
+        ))}
       </div>
     </div>
   );

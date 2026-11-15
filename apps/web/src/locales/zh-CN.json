@@ -262,8 +262,7 @@
     },
     "settings": {
       "title": "设置",
-      "description": "Group、收件人、过滤规则和发送时间。",
-      "features": ["登记 Group 和公司域名", "默认优先级和收件人规则", "黑白名单、发送时刻和保留期"]
+      "description": "Group、收件人、过滤规则和发送时间。"
     }
   },
   "overview": {
@@ -734,7 +733,7 @@
       "confirm": {
         "sender": "将发件人 {{value}} 加入白名单？",
         "domain": "将域名 {{value}} 加入白名单？",
-        "content": "这封邮件会立即恢复。白名单条目写入候选配置，在「设置」中激活该配置后，其他邮件才会按白名单处理。",
+        "content": "这封邮件会立即恢复。白名单条目写入候选配置，该配置激活后，其他邮件才会按白名单处理。",
         "ok": "加入并恢复"
       },
       "done": "已将 {{value}} 加入白名单，并恢复了这封邮件。",
@@ -746,6 +745,267 @@
       "hint": "下次同步后，被排除的邮件会出现在这里。",
       "filtered": "没有符合筛选条件的已排除邮件",
       "filteredHint": "可以放宽日期范围或换一个 Group。"
+    }
+  },
+  "settings": {
+    "nav": "设置分区",
+    "sections": {
+      "general": {
+        "title": "常规",
+        "hint": "公司域名、发送时刻和保留期"
+      },
+      "groups": {
+        "title": "Group",
+        "hint": "客户邮件经由的邮件组"
+      },
+      "priorities": {
+        "title": "默认优先级",
+        "hint": "各类别的默认优先级"
+      },
+      "recipients": {
+        "title": "收件人规则",
+        "hint": "哪些人收到哪份摘要"
+      },
+      "filters": {
+        "title": "黑白名单",
+        "hint": "发件人、域名和关键词"
+      }
+    },
+    "apply": {
+      "candidate": "进入候选配置",
+      "candidateHint": "保存后进入候选配置。候选配置通过评测并由管理员激活之前，新邮件仍按当前激活的配置处理。",
+      "now": "立即生效",
+      "nowHint": "保存后马上生效。"
+    },
+    "config": {
+      "pending": "有已保存的修改等待激活",
+      "pendingHint": "公司域名、Group、默认优先级和黑白名单的修改已保存在候选配置中。候选配置通过评测并由管理员激活之前，新邮件仍按当前激活的配置处理。",
+      "clean": "处理使用的是最新设置",
+      "cleanHint": "没有等待激活的修改。会影响处理结果的修改会先进入候选配置；发送时刻、保留期和收件人规则保存后立即生效。",
+      "active": "当前配置",
+      "candidate": "候选配置"
+    },
+    "formats": {
+      "savedAt": "M月D日 HH:mm [保存]"
+    },
+    "error": "设置加载失败",
+    "none": "无",
+    "viewerHint": "只有管理员可以修改设置。",
+    "enabled": "启用",
+    "disabled": "停用",
+    "edit": "编辑",
+    "delete": "删除",
+    "save": "保存",
+    "columns": {
+      "actions": "操作"
+    },
+    "unsaved": {
+      "title": "不保存就离开？",
+      "content": "本页的修改还没有保存，离开后会丢失。",
+      "leave": "放弃修改",
+      "stay": "继续编辑"
+    },
+    "general": {
+      "saved": "设置已保存，立即生效。",
+      "savedCandidate": "设置已保存。公司域名的修改进入候选配置，激活后生效。",
+      "resetDone": "已恢复为默认值。",
+      "days_one": "{{count}} 天",
+      "days_other": "{{count}} 天",
+      "daysUnit": "天",
+      "fromEnv": "使用环境配置中的默认值。",
+      "envDefault": "环境默认值：{{value}}",
+      "reset": "恢复默认",
+      "unsaved_one": "有 {{count}} 项修改未保存",
+      "unsaved_other": "有 {{count}} 项修改未保存",
+      "allSaved": "所有修改都已保存。",
+      "discard": "放弃修改",
+      "save": "保存修改",
+      "domains": {
+        "title": "公司域名",
+        "hint": "来自这些域名的邮件算作公司内部邮件，不算客户来信；从这些域名发出的回复会把会话标为已回复。子域名需要单独填写。",
+        "label": "域名",
+        "placeholder": "输入域名后按回车，例如 example.com",
+        "invalid": "不是有效的域名：{{values}}",
+        "tooMany": "最多 {{max}} 个域名。"
+      },
+      "schedule": {
+        "title": "发送时刻",
+        "hint": "每日摘要每天在这个时间发送，每周摘要在每周一的这个时间发送。",
+        "label": "发送时间",
+        "required": "请选择时间。",
+        "timezone": "时区 {{timezone}}"
+      },
+      "retention": {
+        "title": "数据保留期",
+        "hint": "各类数据保留多久后清理。",
+        "required": "请输入天数。",
+        "range": "请输入 1 到 {{max}} 之间的整数。",
+        "fields": {
+          "body_retention_days": {
+            "label": "邮件正文",
+            "hint": "原文和清洗后正文；元数据和分类结果保留"
+          },
+          "example_retention_days": {
+            "label": "样例正文",
+            "hint": "检索样例的脱敏正文"
+          },
+          "eval_retention_days": {
+            "label": "评测快照",
+            "hint": "留出集冻结的输入"
+          },
+          "log_retention_days": {
+            "label": "投递与任务日志",
+            "hint": "详细错误信息；汇总数据保留"
+          },
+          "audit_retention_days": {
+            "label": "审计记录",
+            "hint": "谁在控制台改了什么"
+          }
+        }
+      }
+    },
+    "groups": {
+      "title_one": "{{count}} 个 Group",
+      "title_other": "{{count}} 个 Group",
+      "hint": "发到 Group 地址或带有其 List-Id 的邮件归入该 Group。停用的 Group 仍会识别邮件归属，只在控制台中标为已停用。",
+      "add": "添加 Group",
+      "addTitle": "添加 Group",
+      "editTitle": "编辑 Group",
+      "candidateNote": "保存后进入候选配置。候选配置激活之前，新邮件仍按当前配置识别 Group。",
+      "empty": "还没有登记 Group",
+      "emptyHint": "登记客户邮件经由的邮件组后，就可以按 Group 筛选邮件和生成摘要。",
+      "addedDone": "已添加 {{name}}。",
+      "savedDone": "已保存 {{name}}。",
+      "enabledDone": "已启用 {{name}}。",
+      "disabledDone": "已停用 {{name}}。",
+      "noListId": "仅按地址识别",
+      "toggle": "启用或停用 {{name}}",
+      "columns": {
+        "group": "Group",
+        "listId": "List-Id",
+        "enabled": "状态",
+        "updated": "更新时间"
+      },
+      "fields": {
+        "name": "名称",
+        "namePlaceholder": "例如 Sales",
+        "nameRequired": "请输入名称。",
+        "address": "Group 地址",
+        "addressHint": "客户写信用的地址。",
+        "addressRequired": "请输入 Group 地址。",
+        "listId": "List-Id（可选）",
+        "listIdHint": "转发来的邮件也能识别。可以粘贴完整的头，例如 Sales <sales.example.com>，只保留尖括号里的部分。",
+        "enabled": "启用",
+        "enabledHint": "停用后在控制台中标为已停用，邮件仍会归入该 Group。"
+      }
+    },
+    "priorities": {
+      "title": "各类别的默认优先级",
+      "hint": "新分类的会话使用所属类别的默认优先级；人工改过优先级的会话保持不变。",
+      "totals": "各优先级的类别数",
+      "of": "{{name}} 的优先级",
+      "saved": "{{name}} 的默认优先级已改为{{priority}}。"
+    },
+    "rules": {
+      "title_one": "{{count}} 条收件人规则",
+      "title_other": "{{count}} 条收件人规则",
+      "hint": "每条规则单独生成和发送摘要。修改从下一期摘要开始生效，已生成的摘要保持原样。",
+      "add": "添加规则",
+      "addTitle": "添加收件人规则",
+      "editTitle": "编辑收件人规则",
+      "nowNote": "从下一期摘要开始生效，已生成的摘要保持原样。",
+      "empty": "还没有收件人规则",
+      "emptyHint": "添加规则，把每日或每周摘要发给一组邮箱地址。",
+      "addedDone": "已添加 {{name}}。",
+      "savedDone": "已保存 {{name}}。",
+      "deletedDone": "已删除 {{name}}。",
+      "enabledDone": "已启用 {{name}}。",
+      "disabledDone": "已停用 {{name}}。",
+      "everything": "全部会话",
+      "allCategories": "全部类别",
+      "moreRecipients_one": "还有 {{count}} 个",
+      "moreRecipients_other": "还有 {{count}} 个",
+      "skipIfEmpty": "无内容不发",
+      "alwaysSend": "总是发送",
+      "toggle": "启用或停用 {{name}}",
+      "delete": "删除 {{name}}",
+      "deleteTitle": "删除 {{name}}？",
+      "deleteHint": "已经发出过摘要的规则不能删除，可以改为停用。",
+      "columns": {
+        "rule": "规则",
+        "scope": "范围",
+        "recipients": "收件人",
+        "options": "无内容时",
+        "enabled": "状态"
+      },
+      "fields": {
+        "name": "名称",
+        "namePlaceholder": "例如 Sales 每日",
+        "nameRequired": "请输入名称。",
+        "period": "周期",
+        "language": "语言",
+        "scope": "范围",
+        "scopeHint": "两项都选「全部」表示所有会话；同时选择 Group 和类别时，只包含两者都满足的会话。",
+        "group": "Group",
+        "category": "类别",
+        "recipients": "收件人",
+        "recipientsPlaceholder": "输入邮箱地址后按回车",
+        "recipientsHint": "最多 {{max}} 个地址，可以粘贴用逗号或空格分隔的多个地址。",
+        "recipientsRequired": "请至少添加一个地址。",
+        "invalidRecipients": "不是有效的邮箱地址：{{values}}",
+        "tooManyRecipients": "最多 {{max}} 个地址。",
+        "skipIfEmpty": "无内容不发",
+        "skipIfEmptyHint": "范围内没有会话的那一期不发送。",
+        "enabled": "启用",
+        "enabledHint": "停用的规则不生成摘要。"
+      }
+    },
+    "filters": {
+      "title": "黑白名单",
+      "hint": "黑名单把邮件当作广告排除；白名单让邮件不被任何广告规则排除，包括黑名单。退信等系统通知无论如何都会排除。域名同时匹配其子域名，关键词匹配主题且不区分大小写。",
+      "empty": "暂无条目",
+      "environment": "环境配置",
+      "environmentHint": "在环境配置中设置，这里不能修改。",
+      "add": "添加",
+      "addTo": "添加到{{list}}",
+      "edit": "编辑 {{value}}",
+      "delete": "删除 {{value}}",
+      "deleteTitle": "从名单中移除 {{value}}？",
+      "addedDone": "已添加 {{value}}。",
+      "savedDone": "已保存 {{value}}。",
+      "deletedDone": "已移除 {{value}}。",
+      "lists": {
+        "allow_sender": {
+          "title": "白名单发件人",
+          "hint": "不会被当作广告排除"
+        },
+        "allow_domain": {
+          "title": "白名单域名",
+          "hint": "来自这些域名的邮件不会被当作广告排除"
+        },
+        "block_sender": {
+          "title": "黑名单发件人",
+          "hint": "当作广告排除"
+        },
+        "block_domain": {
+          "title": "黑名单域名",
+          "hint": "来自这些域名的邮件当作广告排除"
+        },
+        "block_keyword": {
+          "title": "屏蔽关键词",
+          "hint": "主题含有这些词的邮件当作广告排除"
+        }
+      },
+      "required": {
+        "sender": "请输入邮箱地址。",
+        "domain": "请输入域名。",
+        "keyword": "请输入关键词。"
+      },
+      "placeholder": {
+        "sender": "name@example.com",
+        "domain": "example.com",
+        "keyword": "例如 unsubscribe"
+      }
     }
   },
   "notFound": {

@@ -12,6 +12,7 @@ import { LoginPage } from '@/pages/login/LoginPage';
 import { NotFound } from '@/pages/NotFound';
 import { OverviewPage } from '@/pages/overview/OverviewPage';
 import { RouteError } from '@/pages/RouteError';
+import { SettingsPage } from '@/pages/settings/SettingsPage';
 import { ThreadDetailPage } from '@/pages/threads/ThreadDetailPage';
 import { ThreadsPage } from '@/pages/threads/ThreadsPage';
 
@@ -36,6 +37,8 @@ function page(key: NavKey) {
       return <ExcludedPage />;
     case 'jobs':
       return <JobsPage />;
+    case 'settings':
+      return <SettingsPage />;
     default:
       return <PlannedPage page={key} />;
   }

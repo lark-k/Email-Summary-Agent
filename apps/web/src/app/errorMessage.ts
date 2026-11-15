@@ -21,3 +21,34 @@ export function describeError(error: unknown, t: TFunction): string {
   if (error.isServerSide) return t('errors.codes.internal_error');
   return t('errors.unknown', { code: error.code });
 }
+
+export interface FieldError<F extends string> {
+  name: F;
+  errors: string[];
+}
+
+/**
+ * The details of a refused save as errors of form fields, for `form.setFields`. A detail
+ * names its field as `body.<field>[.<index>]`; a conflict has no field, so `conflicts` says
+ * which field each conflict code belongs to. Details of other fields are left out.
+ */
+export function fieldErrorsOf<F extends string>(
+  error: unknown,
+  t: TFunction,
+  fields: readonly F[],
+  conflicts: Partial<Record<string, F>> = {},
+): FieldError<F>[] {
+  if (!isApiError(error)) return [];
+  const byField = new Map<F, Set<string>>();
+  for (const detail of error.details) {
+    const [location, name] = detail.field?.split('.') ?? [];
+    const field =
+      location === 'body' && fields.includes(name as F) ? (name as F) : conflicts[detail.code];
+    if (!field) continue;
+    const message = isDetailCode(detail.code)
+      ? t(`errors.details.${detail.code}`)
+      : t('errors.codes.validation_failed');
+    byField.set(field, (byField.get(field) ?? new Set()).add(message));
+  }
+  return [...byField].map(([name, messages]) => ({ name, errors: [...messages] }));
+}
