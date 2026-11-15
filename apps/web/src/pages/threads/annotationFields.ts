@@ -1,5 +1,6 @@
 import type { AnnotationField, MessageField, ThreadField } from '@/api/annotations';
 import { MESSAGE_FIELDS } from '@/api/annotations';
+import type { QueueReason } from '@/api/review';
 import type { MessageDetail, ThreadDetail } from '@/api/threads';
 
 /** What an annotation corrects: a field of the thread, or of one of its messages. */
@@ -66,6 +67,31 @@ export function normalizeValue(field: AnnotationField, value: unknown): unknown 
 
 export function sameValue(field: AnnotationField, a: unknown, b: unknown): boolean {
   return JSON.stringify(normalizeValue(field, a)) === JSON.stringify(normalizeValue(field, b));
+}
+
+/**
+ * The correction that settles a queue reason; an unknown group is corrected on the latest
+ * kept customer mail that reached none. Null when the thread offers nothing to correct.
+ */
+export function reviewTarget(reason: QueueReason, thread: ThreadDetail): AnnotationTarget | null {
+  switch (reason) {
+    case 'low_confidence':
+    case 'invalid_output':
+    case 'unclassified':
+      return { field: 'category' };
+    case 'possible_marketing':
+      return { field: 'is_marketing' };
+    case 'unknown_group': {
+      const message = thread.messages.findLast(
+        (m) =>
+          !m.exclusion &&
+          m.sender_kind === 'customer' &&
+          m.groups.length === 0 &&
+          !m.locked_fields.includes('group_ids'),
+      );
+      return message ? { field: 'group_ids', message } : null;
+    }
+  }
 }
 
 /** Long text fields, which history shows clipped and the editor shows as a text area. */

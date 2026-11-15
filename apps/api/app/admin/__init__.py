@@ -11,6 +11,7 @@ from app.admin.filter_entries import router as filter_entries_router
 from app.admin.jobs import router as jobs_router
 from app.admin.overview import router as overview_router
 from app.admin.recipient_rules import router as recipient_rules_router
+from app.admin.review import router as review_router
 from app.admin.settings import router as settings_router
 from app.admin.suggestions import router as suggestions_router
 from app.admin.threads import router as threads_router
@@ -23,6 +24,7 @@ router.include_router(annotations_router)
 router.include_router(auth_router)
 router.include_router(overview_router)
 router.include_router(threads_router)
+router.include_router(review_router)
 router.include_router(digests_router)
 router.include_router(jobs_router)
 router.include_router(exclusions_router)

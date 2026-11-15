@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS, overviewFixture } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
+import { reviewPage } from '@/test/review';
 import { threadDetail } from '@/test/threads';
 
 const ADMIN = {
@@ -61,11 +62,17 @@ describe('console layout', () => {
     expect(item).toHaveClass('ant-menu-item-selected');
   });
 
-  it('shows the planned features of a page', async () => {
-    renderApp('/review');
+  it('opens the review queue from the side menu', async () => {
+    api({ '/api/review': () => jsonResponse(reviewPage()) });
+    const { router } = renderApp('/overview');
 
-    expect(await screen.findByText('Low-confidence and unclassified threads')).toBeInTheDocument();
-    expect(screen.getByText('In development')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('link', { name: 'Review queue' }));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Review queue' }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/review');
+    expect(await screen.findByText('Question about invoices')).toBeInTheDocument();
   });
 
   it('shows a not-found page for unknown paths', async () => {

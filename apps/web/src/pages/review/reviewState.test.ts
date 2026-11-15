@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+
+import { activeReviewFilters, readReviewState, riskLevel, writeReviewState } from './reviewState';
+
+describe('review queue address', () => {
+  it('reads every reason and the group by default', () => {
+    expect(readReviewState(new URLSearchParams())).toEqual({
+      reason: undefined,
+      groupId: undefined,
+      page: 1,
+      pageSize: 20,
+    });
+  });
+
+  it('round-trips a reason, a group and paging', () => {
+    const search = new URLSearchParams('reason=unknown_group&group=2&page=3&size=50');
+    const state = readReviewState(search);
+
+    expect(state).toEqual({ reason: 'unknown_group', groupId: 2, page: 3, pageSize: 50 });
+    expect(writeReviewState(state).toString()).toBe(search.toString());
+    expect(activeReviewFilters(state)).toBe(2);
+  });
+
+  it('ignores an unknown reason and a bad group', () => {
+    const state = readReviewState(new URLSearchParams('reason=spam&group=-1'));
+
+    expect(state.reason).toBeUndefined();
+    expect(state.groupId).toBeUndefined();
+    expect(writeReviewState(state).toString()).toBe('');
+    expect(activeReviewFilters(state)).toBe(0);
+  });
+});
+
+describe('risk level', () => {
+  it.each([
+    [1, 'high'],
+    [0.8, 'high'],
+    [0.79, 'medium'],
+    [0.5, 'medium'],
+    [0.49, 'low'],
+    [0, 'low'],
+  ])('reads %s as %s', (risk, level) => {
+    expect(riskLevel(risk)).toBe(level);
+  });
+});

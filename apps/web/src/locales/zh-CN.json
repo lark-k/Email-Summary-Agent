@@ -216,12 +216,6 @@
     "succeeded": "成功",
     "failed": "失败"
   },
-  "planned": {
-    "badge": "开发中",
-    "heading": "本页将提供",
-    "note": "右侧预览展示了内容的大致布局。",
-    "preview": "预览"
-  },
   "pages": {
     "overview": {
       "title": "总览",
@@ -233,12 +227,7 @@
     },
     "review": {
       "title": "复核队列",
-      "description": "最可能出错的会话，按优先程度排列，等待人工检查。",
-      "features": [
-        "低置信度和未分类的会话",
-        "疑似广告的边界邮件和来自未知 Group 的邮件",
-        "就地标注并确认"
-      ]
+      "description": "最可能出错的会话排在前面，等待人工检查。"
     },
     "dailyDigest": {
       "title": "每日摘要",
@@ -390,6 +379,7 @@
   },
   "threadDetail": {
     "back": "全部会话",
+    "backToReview": "复核队列",
     "loading": "正在加载会话…",
     "unknownSender": "未知发件人",
     "messageFrom": "来自 {{sender}} 的邮件",
@@ -866,6 +856,62 @@
       "hint": "下次同步后，被排除的邮件会出现在这里。",
       "filtered": "没有符合筛选条件的已排除邮件",
       "filteredHint": "可以放宽日期范围或换一个 Group。"
+    }
+  },
+  "review": {
+    "total_one": "个会话待复核",
+    "total_other": "个会话待复核",
+    "hints": {
+      "all": "最可能出错的排在前面。标注被标记的字段后，会话即复核完成并移出队列。",
+      "low_confidence": "模型对类别把握不足。确认或修正类别即可完成复核。",
+      "unclassified": "模型没有给出类别。选择正确的类别即可完成复核。",
+      "invalid_output": "模型输出两次都没通过校验。手动设置类别即可完成复核。",
+      "possible_marketing": "过滤规则保留了这些邮件，但模型认为是广告。标注是否为广告即可完成复核。",
+      "unknown_group": "客户邮件没有到达任何已登记的 Group。为邮件指定 Group 即可完成复核。"
+    },
+    "filters": {
+      "label": "复核队列筛选",
+      "reason": "原因"
+    },
+    "allReasons": "全部",
+    "reasons": {
+      "low_confidence": "置信度低",
+      "unclassified": "未归类",
+      "invalid_output": "输出不合法",
+      "possible_marketing": "疑似广告",
+      "unknown_group": "未知 Group"
+    },
+    "settle": {
+      "low_confidence": "修正类别即可完成复核",
+      "unclassified": "选择类别即可完成复核",
+      "invalid_output": "设置类别即可完成复核",
+      "possible_marketing": "标注是否为广告即可完成复核",
+      "unknown_group": "为邮件指定 Group 即可完成复核"
+    },
+    "risk": {
+      "high": "高",
+      "medium": "中",
+      "low": "低"
+    },
+    "riskHint": "结果出错的可能性",
+    "columns": {
+      "risk": "风险",
+      "thread": "会话",
+      "reasons": "原因",
+      "category": "类别",
+      "groups": "Group",
+      "lastCustomerMail": "最近客户来信",
+      "actions": "操作"
+    },
+    "annotate": "标注",
+    "view": "查看",
+    "error": "复核队列加载失败",
+    "empty": {
+      "title": "暂无待复核的会话",
+      "hint": "所有已分类会话的置信度都足够，且都属于已知 Group。下次分类运行后，新的待复核会话会出现在这里。",
+      "action": "浏览全部会话",
+      "filtered": "这里没有待复核的会话",
+      "filteredHint": "可以换一个原因或 Group。"
     }
   },
   "settings": {

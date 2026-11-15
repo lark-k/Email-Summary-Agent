@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { message, threadDetail } from '@/test/threads';
 
-import { currentValue, isMessageField, normalizeValue, sameValue } from './annotationFields';
+import {
+  currentValue,
+  isMessageField,
+  normalizeValue,
+  reviewTarget,
+  sameValue,
+} from './annotationFields';
 
 describe('annotation fields', () => {
   it('reads the current value of thread fields', () => {
@@ -61,5 +67,33 @@ describe('annotation fields', () => {
   it('tells message fields from thread fields', () => {
     expect(isMessageField('cleaned_body')).toBe(true);
     expect(isMessageField('category')).toBe(false);
+  });
+
+  it('corrects the field that settles a queue reason', () => {
+    const thread = threadDetail();
+    expect(reviewTarget('low_confidence', thread)).toEqual({ field: 'category' });
+    expect(reviewTarget('invalid_output', thread)).toEqual({ field: 'category' });
+    expect(reviewTarget('unclassified', thread)).toEqual({ field: 'category' });
+    expect(reviewTarget('possible_marketing', thread)).toEqual({ field: 'is_marketing' });
+  });
+
+  it('corrects the groups of the latest customer mail that reached none', () => {
+    const older = message({ id: 81, groups: [] });
+    const latest = message({ id: 82, groups: [] });
+    const thread = threadDetail({
+      messages: [
+        older,
+        latest,
+        message({ id: 83, groups: [], sender_kind: 'internal' }),
+        message({ id: 84, groups: [], locked_fields: ['group_ids'] }),
+        message({
+          id: 85,
+          groups: [],
+          exclusion: { kind: 'marketing', rule: 'blocked_domain', detail: null, source: 'live' },
+        }),
+      ],
+    });
+    expect(reviewTarget('unknown_group', thread)).toEqual({ field: 'group_ids', message: latest });
+    expect(reviewTarget('unknown_group', threadDetail())).toBeNull();
   });
 });

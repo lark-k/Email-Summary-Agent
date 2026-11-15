@@ -216,12 +216,6 @@
     "succeeded": "Succeeded",
     "failed": "Failed"
   },
-  "planned": {
-    "badge": "In development",
-    "heading": "What this page will show",
-    "note": "The preview shows where the content will go.",
-    "preview": "Preview"
-  },
   "pages": {
     "overview": {
       "title": "Overview",
@@ -233,12 +227,7 @@
     },
     "review": {
       "title": "Review queue",
-      "description": "Threads most likely to be wrong, ranked for a human check.",
-      "features": [
-        "Low-confidence and unclassified threads",
-        "Borderline ads and mail from unknown groups",
-        "Annotate and confirm in place"
-      ]
+      "description": "Threads most likely to be wrong, ranked for a human check."
     },
     "dailyDigest": {
       "title": "Daily digest",
@@ -390,6 +379,7 @@
   },
   "threadDetail": {
     "back": "All threads",
+    "backToReview": "Review queue",
     "loading": "Loading the thread…",
     "unknownSender": "Unknown sender",
     "messageFrom": "Message from {{sender}}",
@@ -866,6 +856,62 @@
       "hint": "Excluded mail appears here after the next sync.",
       "filtered": "Nothing excluded matches these filters",
       "filteredHint": "Try a wider date range or another group."
+    }
+  },
+  "review": {
+    "total_one": "thread to review",
+    "total_other": "threads to review",
+    "hints": {
+      "all": "Most likely wrong first. Correcting the flagged field settles a thread and takes it off the queue.",
+      "low_confidence": "The model was unsure of the category. Confirm or correct the category to settle them.",
+      "unclassified": "The model found no category. Pick the right one to settle them.",
+      "invalid_output": "The model output failed validation twice. Set the category by hand to settle them.",
+      "possible_marketing": "The model calls these ads although the filter rules kept them. Say whether they are ads to settle them.",
+      "unknown_group": "Customer mail that reached no registered group. Assign its groups to settle them."
+    },
+    "filters": {
+      "label": "Review queue filters",
+      "reason": "Reason"
+    },
+    "allReasons": "All",
+    "reasons": {
+      "low_confidence": "Low confidence",
+      "unclassified": "Unclassified",
+      "invalid_output": "Invalid output",
+      "possible_marketing": "Possible ad",
+      "unknown_group": "Unknown group"
+    },
+    "settle": {
+      "low_confidence": "Correct the category to settle it",
+      "unclassified": "Pick a category to settle it",
+      "invalid_output": "Set the category to settle it",
+      "possible_marketing": "Mark whether it is an ad to settle it",
+      "unknown_group": "Assign groups to the message to settle it"
+    },
+    "risk": {
+      "high": "High",
+      "medium": "Medium",
+      "low": "Low"
+    },
+    "riskHint": "How likely the result is wrong",
+    "columns": {
+      "risk": "Risk",
+      "thread": "Thread",
+      "reasons": "Reasons",
+      "category": "Category",
+      "groups": "Groups",
+      "lastCustomerMail": "Last customer mail",
+      "actions": "Actions"
+    },
+    "annotate": "Annotate",
+    "view": "View",
+    "error": "The review queue could not be loaded",
+    "empty": {
+      "title": "Nothing to review",
+      "hint": "Every classified thread is confident and in a known group. New flags appear after the next classification run.",
+      "action": "Browse all threads",
+      "filtered": "No threads to review here",
+      "filteredHint": "Try another reason or group."
     }
   },
   "settings": {

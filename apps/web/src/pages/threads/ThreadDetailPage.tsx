@@ -7,12 +7,14 @@ import {
   MessagesSquare,
   SearchX,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 
 import { useAnnotations } from '@/api/annotations';
 import { isApiError } from '@/api/client';
+import type { QueueReason } from '@/api/review';
+import { isQueueReason } from '@/api/review';
 import { useIsAdmin } from '@/api/session';
 import type { MessageDetail, ThreadDetail } from '@/api/threads';
 import { useThread } from '@/api/threads';
@@ -23,6 +25,7 @@ import { CategoryTag, GroupTags, PriorityBadge, StatusBadge } from '@/components
 
 import { AnnotateDialog } from './AnnotateDialog';
 import type { AnnotationTarget } from './annotationFields';
+import { reviewTarget } from './annotationFields';
 import { AnnotationsPanel } from './AnnotationsPanel';
 import type { BodyMode } from './bodyMode';
 import { BODY_MODES, storeBodyMode, storedBodyMode } from './bodyMode';
@@ -45,11 +48,40 @@ function initiallyOpen(messages: MessageDetail[]): Set<number> {
   return new Set(open);
 }
 
-/** The list address this page was opened from, so going back keeps its filters. */
+/** What a list puts in the history state when it opens a thread. */
+export interface DetailState {
+  /** The list address, so going back keeps its filters. */
+  from?: string;
+  /** A queue reason whose correction opens at once. */
+  annotate?: QueueReason;
+}
+
+const LISTS = ['/threads', '/review'];
+
 function useBackTo(): string {
   const { state } = useLocation();
-  const from = (state as { from?: unknown } | null)?.from;
-  return typeof from === 'string' && from.startsWith('/threads') ? from : '/threads';
+  const from = (state as DetailState | null)?.from;
+  return typeof from === 'string' && LISTS.some((list) => from.startsWith(list))
+    ? from
+    : '/threads';
+}
+
+/** The correction a list asked to open; asked once, so a reload leaves it closed. */
+function useRequestedTarget(thread: ThreadDetail): AnnotationTarget | null {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const admin = useIsAdmin();
+  const state = location.state as DetailState | null;
+  const requested: unknown = state?.annotate;
+  const from = state?.from;
+  const [target] = useState(() =>
+    admin && isQueueReason(requested) ? reviewTarget(requested, thread) : null,
+  );
+  useEffect(() => {
+    if (requested === undefined) return;
+    void navigate(`${location.pathname}${location.search}`, { replace: true, state: { from } });
+  }, [requested, from, navigate, location.pathname, location.search]);
+  return target;
 }
 
 export function ThreadDetailPage() {
@@ -58,11 +90,14 @@ export function ThreadDetailPage() {
   const backTo = useBackTo();
   const id = parseId(useParams().threadId);
   const thread = useThread(id);
+  const backLabel = t(
+    backTo.startsWith('/review') ? 'threadDetail.backToReview' : 'threadDetail.back',
+  );
 
   const back = (
     <Link to={backTo} className={styles.back}>
       <ArrowLeft size={15} aria-hidden="true" />
-      {t('threadDetail.back')}
+      {backLabel}
     </Link>
   );
 
@@ -75,7 +110,7 @@ export function ThreadDetailPage() {
         description={t('threadDetail.notFound.description')}
         actions={
           <Button type="primary" onClick={() => void navigate(backTo)}>
-            {t('threadDetail.back')}
+            {backLabel}
           </Button>
         }
       />
@@ -126,7 +161,8 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
   const { t } = useTranslation();
   const admin = useIsAdmin();
   const annotations = useAnnotations(thread.id);
-  const [editing, setEditing] = useState<AnnotationTarget | null>(null);
+  const requested = useRequestedTarget(thread);
+  const [editing, setEditing] = useState(requested);
   const [mode, setMode] = useState<BodyMode>(storedBodyMode);
   const [open, setOpen] = useState(() => initiallyOpen(thread.messages));
   const allOpen = thread.messages.every((m) => open.has(m.id));
