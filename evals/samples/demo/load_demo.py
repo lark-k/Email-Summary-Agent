@@ -34,7 +34,7 @@ from generate import GROUPS, OUT, TZ, generate
 ROOT = Path(__file__).resolve().parents[3]
 OUTBOX = Path(__file__).with_name("outbox")
 CONTAINER_MAIL = "/samples/demo/mail"
-ADMIN = "admin@example.com"
+ADMIN = "ke.liang@doublebridge.com"
 CLASSIFY_TIMEOUT_SECONDS = 15 * 60
 
 GROUP_NAMES = {
@@ -43,7 +43,7 @@ GROUP_NAMES = {
     "billing@example.com": "财务组",
 }
 USERS = [
-    (ADMIN, "admin", "管理员"),
+    (ADMIN, "admin", "梁科"),
     ("manager@example.com", "viewer", "部门经理"),
 ]
 # Sales opportunities first, general questions last; the rest stays medium.
