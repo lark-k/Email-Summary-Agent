@@ -1,0 +1,91 @@
+import { Quote, Sparkles, Target } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+
+import type { ThreadDetail } from '@/api/threads';
+import { Panel } from '@/components/Panel';
+import { isSignal } from '@/i18n/codes';
+import { useFormat } from '@/i18n/format';
+import { useCurrentLanguage } from '@/i18n/useLanguage';
+
+import styles from './ThreadDetailPage.module.css';
+
+const RING_RADIUS = 30;
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
+
+/** The model's reading of the thread: summary in the console language, ask, signals. */
+export function SummaryCard({ thread }: { thread: ThreadDetail }) {
+  const { t } = useTranslation();
+  const format = useFormat();
+  const language = useCurrentLanguage();
+  const row = thread.classification;
+  const preferred = language === 'zh-CN' ? thread.summary_zh : thread.summary_en;
+  const fallback = language === 'zh-CN' ? thread.summary_en : thread.summary_zh;
+  const summary = preferred || fallback;
+  const shownLanguage = preferred ? language : language === 'zh-CN' ? 'en' : 'zh-CN';
+  const confidence = row?.confidence ?? null;
+
+  return (
+    <Panel index={0} tone="accent" className={styles.summaryCard} aria-labelledby="thread-summary">
+      <div className={styles.summaryMain}>
+        <h2 id="thread-summary" className={styles.summaryEyebrow}>
+          <Sparkles size={14} aria-hidden="true" />
+          {t('threadDetail.summary.title')}
+          {summary && <span className={styles.langChip}>{t(`language.${shownLanguage}`)}</span>}
+        </h2>
+        {summary ? (
+          <p className={styles.summaryText}>
+            <Quote size={16} className={styles.quoteMark} aria-hidden="true" />
+            {summary}
+          </p>
+        ) : (
+          <p className={styles.summaryEmpty}>
+            {thread.pending ? t('threadDetail.summary.pending') : t('threadDetail.summary.none')}
+          </p>
+        )}
+        {row?.ask && (
+          <p className={styles.ask}>
+            <Target size={14} aria-hidden="true" />
+            <span>
+              <strong>{t('threadDetail.summary.ask')}</strong> {row.ask}
+            </span>
+          </p>
+        )}
+        {row && row.signals.length > 0 && (
+          <ul className={styles.signals} aria-label={t('threadDetail.summary.signals')}>
+            {row.signals.map((signal) => (
+              <li key={signal}>{isSignal(signal) ? t(`signals.${signal}`) : signal}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div
+        className={styles.ring}
+        role="img"
+        aria-label={
+          confidence === null
+            ? t('threadDetail.summary.noConfidence')
+            : t('threadDetail.summary.confidence', { value: format.percent(confidence) })
+        }
+        data-review={thread.needs_review || undefined}
+      >
+        <svg viewBox="0 0 72 72" aria-hidden="true">
+          <circle cx="36" cy="36" r={RING_RADIUS} className={styles.ringTrack} />
+          <circle
+            cx="36"
+            cy="36"
+            r={RING_RADIUS}
+            className={styles.ringValue}
+            strokeDasharray={RING_LENGTH}
+            strokeDashoffset={RING_LENGTH * (1 - (confidence ?? 0))}
+          />
+        </svg>
+        <span className={styles.ringLabel}>
+          <strong className="tabular">
+            {confidence === null ? '–' : format.percent(confidence)}
+          </strong>
+          <span>{t('threadDetail.summary.confidenceLabel')}</span>
+        </span>
+      </div>
+    </Panel>
+  );
+}

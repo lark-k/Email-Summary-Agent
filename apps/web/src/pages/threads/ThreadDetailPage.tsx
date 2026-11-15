@@ -1,0 +1,241 @@
+import { Button, Segmented } from 'antd';
+import {
+  ArrowLeft,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  CloudOff,
+  MessagesSquare,
+  SearchX,
+} from 'lucide-react';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
+
+import type { MessageDetail, ThreadDetail } from '@/api/threads';
+import { useThread } from '@/api/threads';
+import { isApiError } from '@/api/client';
+import { describeError } from '@/app/errorMessage';
+import { Panel, PanelHeader } from '@/components/Panel';
+import { StatusScreen } from '@/components/StatusScreen';
+import { CategoryTag, GroupTags, PriorityBadge, StatusBadge } from '@/components/ThreadBadges';
+
+import type { BodyMode } from './bodyMode';
+import { BODY_MODES, storeBodyMode, storedBodyMode } from './bodyMode';
+import { DetailSidebar } from './DetailSidebar';
+import { MessageCard } from './MessageCard';
+import { SummaryCard } from './SummaryCard';
+import styles from './ThreadDetailPage.module.css';
+
+function parseId(value: string | undefined): number | undefined {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : undefined;
+}
+
+/** Customer mail and the latest kept message start open; other replies and excluded mail closed. */
+function initiallyOpen(messages: MessageDetail[]): Set<number> {
+  const kept = messages.filter((m) => !m.exclusion);
+  const open = kept.filter((m) => m.sender_kind === 'customer').map((m) => m.id);
+  const last = kept.at(-1);
+  if (last) open.push(last.id);
+  return new Set(open);
+}
+
+/** The list address this page was opened from, so going back keeps its filters. */
+function useBackTo(): string {
+  const { state } = useLocation();
+  const from = (state as { from?: unknown } | null)?.from;
+  return typeof from === 'string' && from.startsWith('/threads') ? from : '/threads';
+}
+
+export function ThreadDetailPage() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const backTo = useBackTo();
+  const id = parseId(useParams().threadId);
+  const thread = useThread(id);
+
+  const back = (
+    <Link to={backTo} className={styles.back}>
+      <ArrowLeft size={15} aria-hidden="true" />
+      {t('threadDetail.back')}
+    </Link>
+  );
+
+  const missing = id === undefined || (isApiError(thread.error) && thread.error.status === 404);
+  if (missing) {
+    return (
+      <StatusScreen
+        icon={SearchX}
+        title={t('threadDetail.notFound.title')}
+        description={t('threadDetail.notFound.description')}
+        actions={
+          <Button type="primary" onClick={() => void navigate(backTo)}>
+            {t('threadDetail.back')}
+          </Button>
+        }
+      />
+    );
+  }
+
+  if (thread.error && !thread.data) {
+    return (
+      <>
+        {back}
+        <StatusScreen
+          icon={CloudOff}
+          tone="danger"
+          title={t('threadDetail.error.title')}
+          description={describeError(thread.error, t)}
+          actions={
+            <Button
+              type="primary"
+              loading={thread.isFetching}
+              onClick={() => void thread.refetch()}
+            >
+              {t('threadDetail.error.retry')}
+            </Button>
+          }
+        />
+      </>
+    );
+  }
+
+  if (!thread.data) {
+    return (
+      <>
+        {back}
+        <DetailSkeleton />
+      </>
+    );
+  }
+
+  return (
+    <>
+      {back}
+      <ThreadView key={thread.data.id} thread={thread.data} />
+    </>
+  );
+}
+
+function ThreadView({ thread }: { thread: ThreadDetail }) {
+  const { t } = useTranslation();
+  const [mode, setMode] = useState<BodyMode>(storedBodyMode);
+  const [open, setOpen] = useState(() => initiallyOpen(thread.messages));
+  const allOpen = thread.messages.every((m) => open.has(m.id));
+
+  const changeMode = (next: BodyMode) => {
+    setMode(next);
+    storeBodyMode(next);
+  };
+  const toggle = (messageId: number) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(messageId)) next.add(messageId);
+      return next;
+    });
+
+  return (
+    <>
+      <header className={styles.header}>
+        <h1 className={styles.title}>{thread.subject || t('threads.noSubject')}</h1>
+        <div className={styles.badges}>
+          <CategoryTag
+            code={thread.category}
+            name={thread.category_name}
+            pending={thread.pending}
+          />
+          <PriorityBadge priority={thread.priority} />
+          <StatusBadge status={thread.status} />
+          {thread.needs_review && (
+            <span className={styles.reviewTag}>{t('threads.needsReview')}</span>
+          )}
+        </div>
+        <p className={styles.meta}>
+          <span>{thread.customer ?? t('threads.unknownCustomer')}</span>
+          <span className={styles.metaDot} aria-hidden="true" />
+          <span>{t('threads.messageCount', { count: thread.message_count })}</span>
+          <span className={styles.metaDot} aria-hidden="true" />
+          <GroupTags groups={thread.groups} max={3} />
+        </p>
+      </header>
+
+      <div className={styles.layout}>
+        <div className={styles.main}>
+          <SummaryCard thread={thread} />
+
+          <Panel index={1} className={styles.messages} aria-labelledby="thread-messages">
+            <PanelHeader
+              id="thread-messages"
+              title={
+                <span className={styles.messagesTitle}>
+                  <MessagesSquare size={16} aria-hidden="true" />
+                  {t('threadDetail.messages.title', { count: thread.messages.length })}
+                </span>
+              }
+              subtitle={t('threadDetail.messages.subtitle')}
+              extra={
+                <div className={styles.messageTools}>
+                  <Segmented<BodyMode>
+                    size="small"
+                    value={mode}
+                    onChange={changeMode}
+                    options={BODY_MODES.map((value) => ({
+                      value,
+                      label: t(`threadDetail.body.modes.${value}`),
+                    }))}
+                    aria-label={t('threadDetail.body.view')}
+                  />
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={allOpen ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />}
+                    onClick={() =>
+                      setOpen(allOpen ? new Set() : new Set(thread.messages.map((m) => m.id)))
+                    }
+                  >
+                    {allOpen
+                      ? t('threadDetail.messages.collapse')
+                      : t('threadDetail.messages.expand')}
+                  </Button>
+                </div>
+              }
+            />
+            <ol className={styles.timeline}>
+              {thread.messages.map((message) => (
+                <li key={message.id}>
+                  <MessageCard
+                    message={message}
+                    mode={mode}
+                    expanded={open.has(message.id)}
+                    onToggle={() => toggle(message.id)}
+                  />
+                </li>
+              ))}
+            </ol>
+          </Panel>
+        </div>
+
+        <DetailSidebar thread={thread} />
+      </div>
+    </>
+  );
+}
+
+function DetailSkeleton() {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.skeleton} role="status" aria-label={t('threadDetail.loading')}>
+      <span className={styles.block} data-size="title" />
+      <div className={styles.layout}>
+        <div className={styles.main}>
+          <span className={styles.block} data-size="summary" />
+          <span className={styles.block} data-size="messages" />
+        </div>
+        <div className={styles.main}>
+          <span className={styles.block} data-size="side" />
+          <span className={styles.block} data-size="side" />
+        </div>
+      </div>
+    </div>
+  );
+}

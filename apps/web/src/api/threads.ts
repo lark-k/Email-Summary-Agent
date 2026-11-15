@@ -1,0 +1,158 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+
+import type { Page } from './client';
+import { api } from './client';
+import type { GroupInfo, Priority } from './overview';
+
+export type ThreadStatus = 'new' | 'in_progress' | 'replied' | 'reopened';
+
+export const THREAD_STATUSES: readonly ThreadStatus[] = [
+  'new',
+  'in_progress',
+  'reopened',
+  'replied',
+];
+
+export type ThreadSort = 'last_customer_message_at' | 'priority' | 'confidence';
+export type SortOrder = 'asc' | 'desc';
+
+export type SenderKind = 'customer' | 'internal';
+export type ExclusionKind = 'marketing' | 'system_notification';
+export type ResultSource = 'live' | 'reprocess' | 'annotation_override';
+
+export interface ThreadSummary {
+  id: number;
+  subject: string | null;
+  /** Named by the model, else the sender of the latest kept customer mail. */
+  customer: string | null;
+  groups: GroupInfo[];
+  category: string;
+  category_name: string;
+  priority: Priority;
+  status: ThreadStatus;
+  /** Not classified yet. */
+  pending: boolean;
+  needs_review: boolean;
+  confidence: number | null;
+  summary_en: string | null;
+  summary_zh: string | null;
+  last_customer_message_at: string | null;
+  last_message_at: string | null;
+  message_count: number;
+}
+
+export interface ExclusionInfo {
+  kind: ExclusionKind;
+  rule: string;
+  detail: string | null;
+  source: ResultSource;
+}
+
+export interface MessageDetail {
+  id: number;
+  rfc_message_id: string | null;
+  subject: string | null;
+  from_address: string | null;
+  from_name: string | null;
+  to_addresses: string[];
+  cc_addresses: string[];
+  sender_kind: SenderKind | null;
+  sent_at: string | null;
+  internal_date: string;
+  /** The original text and what cleaning kept; null once retention removed them. */
+  body_text: string | null;
+  cleaned_body: string | null;
+  signature: string | null;
+  locked_fields: string[];
+  result_source: ResultSource;
+  attachment_names: string[];
+  groups: GroupInfo[];
+  exclusion: ExclusionInfo | null;
+}
+
+/** One retrieved example the prompt used; recorded once example retrieval is on. */
+export interface ExampleUsed {
+  example_id?: number;
+  example_set_version_id?: number;
+  method?: string;
+  score?: number;
+  [key: string]: unknown;
+}
+
+export interface ClassificationDetail {
+  confidence: number | null;
+  is_marketing: boolean | null;
+  customer: string | null;
+  ask: string | null;
+  signals: string[];
+  review_reasons: string[];
+  source: ResultSource;
+  locked_fields: string[];
+  effective_config_hash: string | null;
+  effective_config_id: number | null;
+  examples_used: ExampleUsed[];
+  updated_at: string;
+}
+
+export interface ThreadDetail extends ThreadSummary {
+  claimed_at: string | null;
+  first_message_at: string | null;
+  /** The stored model output; null until the thread is classified. */
+  classification: ClassificationDetail | null;
+  /** Oldest first, excluded mail included. */
+  messages: MessageDetail[];
+}
+
+export interface ThreadListParams {
+  groupId?: number;
+  categories?: readonly string[];
+  priorities?: readonly Priority[];
+  statuses?: readonly ThreadStatus[];
+  needsReview?: boolean;
+  /** Local business days, both included. */
+  dateFrom?: string;
+  dateTo?: string;
+  sort?: ThreadSort;
+  order?: SortOrder;
+  page?: number;
+  pageSize?: number;
+}
+
+export const threadKeys = {
+  all: ['threads'] as const,
+  list: (params: ThreadListParams) => ['threads', 'list', params] as const,
+  detail: (id: number) => ['threads', 'detail', id] as const,
+};
+
+/** A page of threads; the previous page stays on screen while the next loads. */
+export function useThreads(params: ThreadListParams) {
+  return useQuery({
+    queryKey: threadKeys.list(params),
+    queryFn: ({ signal }) =>
+      api.get<Page<ThreadSummary>>('/api/threads', {
+        query: {
+          group_id: params.groupId,
+          category: params.categories,
+          priority: params.priorities,
+          status: params.statuses,
+          needs_review: params.needsReview || undefined,
+          date_from: params.dateFrom,
+          date_to: params.dateTo,
+          sort: params.sort,
+          order: params.order,
+          page: params.page,
+          page_size: params.pageSize,
+        },
+        signal,
+      }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useThread(id: number | undefined) {
+  return useQuery({
+    queryKey: threadKeys.detail(id ?? 0),
+    queryFn: ({ signal }) => api.get<ThreadDetail>(`/api/threads/${id}`, { signal }),
+    enabled: id !== undefined,
+  });
+}

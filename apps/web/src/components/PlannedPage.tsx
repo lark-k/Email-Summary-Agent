@@ -5,21 +5,11 @@ import { PageHeader } from './PageHeader';
 import styles from './PlannedPage.module.css';
 
 export type PlannedPageKey =
-  | 'threads'
-  | 'threadDetail'
-  | 'review'
-  | 'dailyDigest'
-  | 'weeklyDigest'
-  | 'deliveries'
-  | 'excluded'
-  | 'jobs'
-  | 'settings';
+  'review' | 'dailyDigest' | 'weeklyDigest' | 'deliveries' | 'excluded' | 'jobs' | 'settings';
 
-type PreviewKind = 'table' | 'detail' | 'document' | 'form';
+type PreviewKind = 'table' | 'document' | 'form';
 
 const PREVIEWS: Record<PlannedPageKey, PreviewKind> = {
-  threads: 'table',
-  threadDetail: 'detail',
   review: 'table',
   dailyDigest: 'document',
   weeklyDigest: 'document',
@@ -97,35 +87,6 @@ function Preview({ kind }: { kind: PreviewKind }) {
               <Bar w="18%" h={row === 0 ? 8 : 10} tone="soft" />
             </div>
           ))}
-        </div>
-      </div>
-    );
-  }
-  if (kind === 'detail') {
-    return (
-      <div className={styles.preview} aria-hidden="true">
-        <div className={styles.split}>
-          <div className={styles.pane}>
-            <Bar w="40%" h={9} tone="soft" />
-            <Bar w="92%" />
-            <Bar w="84%" />
-            <Bar w="88%" />
-            <Bar w="60%" />
-          </div>
-          <div className={styles.pane}>
-            <Bar w="40%" h={9} tone="soft" />
-            <Bar w="76%" />
-            <Bar w="68%" />
-            <Bar w="52%" />
-          </div>
-        </div>
-        <div className={styles.pane}>
-          <Bar w="28%" h={9} tone="soft" />
-          <div className={styles.filters}>
-            <Bar w="14%" h={20} tone="accent" />
-            <Bar w="10%" h={20} tone="soft" />
-            <Bar w="18%" h={20} tone="soft" />
-          </div>
         </div>
       </div>
     );

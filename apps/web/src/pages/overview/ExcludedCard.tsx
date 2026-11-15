@@ -4,10 +4,10 @@ import { Link } from 'react-router';
 
 import type { Overview } from '@/api/overview';
 import { AnimatedNumber } from '@/components/AnimatedNumber';
+import { Panel, PanelHeader } from '@/components/Panel';
 import { useFormat } from '@/i18n/format';
 
 import styles from './ExcludedCard.module.css';
-import { Panel, PanelHeader } from './Panel';
 
 export function ExcludedCard({ data, index }: { data: Overview; index: number }) {
   const { t } = useTranslation();

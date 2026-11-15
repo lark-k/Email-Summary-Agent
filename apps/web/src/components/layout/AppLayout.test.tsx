@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS, overviewFixture } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
+import { threadDetail } from '@/test/threads';
 
 const ADMIN = {
   id: 1,
@@ -50,9 +51,12 @@ describe('console layout', () => {
   });
 
   it('keeps the list selected on a nested page', async () => {
-    renderApp('/threads/42');
+    api({ '/api/threads/7': () => jsonResponse(threadDetail()) });
+    renderApp('/threads/7');
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Thread' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Renewal quote for 50 seats' }),
+    ).toBeInTheDocument();
     const item = screen.getByRole('link', { name: 'Threads' }).closest('li');
     expect(item).toHaveClass('ant-menu-item-selected');
   });

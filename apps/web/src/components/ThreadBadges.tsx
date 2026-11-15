@@ -1,0 +1,118 @@
+import { Tooltip } from 'antd';
+import type { LucideIcon } from 'lucide-react';
+import { ChevronsDown, ChevronsUp, Equal, Flag } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+
+import type { GroupInfo, Priority } from '@/api/overview';
+import { UNCLASSIFIED } from '@/api/overview';
+import type { ThreadStatus } from '@/api/threads';
+import { useFormat } from '@/i18n/format';
+
+import styles from './ThreadBadges.module.css';
+
+const PRIORITY_ICONS: Record<Priority, LucideIcon> = {
+  high: ChevronsUp,
+  medium: Equal,
+  low: ChevronsDown,
+};
+
+export function PriorityBadge({ priority }: { priority: Priority }) {
+  const { t } = useTranslation();
+  const Icon = PRIORITY_ICONS[priority];
+  return (
+    <span className={styles.priority} data-priority={priority}>
+      <Icon size={13} strokeWidth={2.4} aria-hidden="true" />
+      {t(`priorities.${priority}`)}
+    </span>
+  );
+}
+
+export function StatusBadge({ status }: { status: ThreadStatus }) {
+  const { t } = useTranslation();
+  return (
+    <span className={styles.status} data-status={status}>
+      <span className={styles.dot} aria-hidden="true" />
+      {t(`statuses.${status}`)}
+    </span>
+  );
+}
+
+interface CategoryTagProps {
+  code: string;
+  name: string;
+  /** Not classified yet, as opposed to classified as unclassified. */
+  pending?: boolean;
+}
+
+/** A category in its original English name. */
+export function CategoryTag({ code, name, pending }: CategoryTagProps) {
+  const { t } = useTranslation();
+  if (pending) {
+    return (
+      <span className={styles.category} data-pending>
+        {t('threads.pending')}
+      </span>
+    );
+  }
+  return (
+    <span className={styles.category} data-unclassified={code === UNCLASSIFIED || undefined}>
+      {name}
+    </span>
+  );
+}
+
+interface ConfidenceMeterProps {
+  value: number | null;
+  /** Flagged for review, which tints the meter. */
+  review?: boolean;
+}
+
+export function ConfidenceMeter({ value, review }: ConfidenceMeterProps) {
+  const { t } = useTranslation();
+  const format = useFormat();
+  if (value === null) return <span className={styles.none}>–</span>;
+  return (
+    <span className={styles.confidence} data-review={review || undefined}>
+      <span className={styles.meter} aria-hidden="true">
+        <span style={{ width: `${Math.round(value * 100)}%` }} />
+      </span>
+      <span className="tabular">{format.percent(value)}</span>
+      {review && (
+        <Tooltip title={t('threads.needsReview')}>
+          <Flag size={13} className={styles.flag} aria-label={t('threads.needsReview')} />
+        </Tooltip>
+      )}
+    </span>
+  );
+}
+
+interface GroupTagsProps {
+  groups: GroupInfo[];
+  /** Groups shown before the rest collapse into a `+n`. */
+  max?: number;
+}
+
+export function GroupTags({ groups, max = 2 }: GroupTagsProps) {
+  const { t } = useTranslation();
+  if (groups.length === 0) {
+    return <span className={styles.unknownGroup}>{t('threads.unknownGroup')}</span>;
+  }
+  const shown = groups.slice(0, max);
+  const rest = groups.slice(max);
+  return (
+    <span className={styles.groups}>
+      {shown.map((group) => (
+        <Tooltip key={group.id} title={group.address}>
+          <span className={styles.group}>{group.name}</span>
+        </Tooltip>
+      ))}
+      {rest.length > 0 && (
+        <Tooltip title={rest.map((g) => g.name).join(', ')}>
+          <span className={styles.group} data-more>
+            +{rest.length}
+          </span>
+        </Tooltip>
+      )}
+    </span>
+  );
+}

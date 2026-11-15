@@ -1,0 +1,134 @@
+import { Button, DatePicker, Select } from 'antd';
+import dayjs from 'dayjs';
+import { CalendarRange, Flag, Users, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+
+import type { Priority } from '@/api/overview';
+import { PRIORITIES } from '@/api/overview';
+import { useCategoryPriorities, useGroups } from '@/api/settings';
+import type { ThreadStatus } from '@/api/threads';
+import { THREAD_STATUSES } from '@/api/threads';
+import { PriorityBadge, StatusBadge } from '@/components/ThreadBadges';
+
+import type { Filters } from './listState';
+import { activeFilters, NO_FILTERS } from './listState';
+import styles from './ThreadsPage.module.css';
+
+const ALL_GROUPS = 0;
+const DAY = 'YYYY-MM-DD';
+
+interface ThreadFiltersProps {
+  value: Filters;
+  onChange: (changes: Partial<Filters>) => void;
+}
+
+export function ThreadFilters({ value, onChange }: ThreadFiltersProps) {
+  const { t } = useTranslation();
+  const groups = useGroups();
+  const categories = useCategoryPriorities();
+  const active = activeFilters(value);
+
+  const groupOptions = [
+    { value: ALL_GROUPS, label: t('overview.filters.allGroups') },
+    ...(groups.data ?? []).map((group) => ({
+      value: group.id,
+      label: group.enabled ? group.name : t('overview.filters.disabledGroup', { name: group.name }),
+    })),
+  ];
+
+  return (
+    <div className={styles.filters} role="search" aria-label={t('threads.filters.label')}>
+      <Select
+        className={styles.groupSelect}
+        value={value.groupId ?? ALL_GROUPS}
+        options={groupOptions}
+        onChange={(id: number) => onChange({ groupId: id === ALL_GROUPS ? undefined : id })}
+        loading={groups.isPending}
+        showSearch={{ optionFilterProp: 'label' }}
+        prefix={<Users size={15} className={styles.selectIcon} aria-hidden="true" />}
+        aria-label={t('overview.filters.group')}
+        popupMatchSelectWidth={false}
+      />
+      <DatePicker.RangePicker
+        className={styles.range}
+        value={[
+          value.dateFrom ? dayjs(value.dateFrom) : null,
+          value.dateTo ? dayjs(value.dateTo) : null,
+        ]}
+        onChange={(range) =>
+          onChange({
+            dateFrom: range?.[0]?.format(DAY) ?? undefined,
+            dateTo: range?.[1]?.format(DAY) ?? undefined,
+          })
+        }
+        allowEmpty={[true, true]}
+        placeholder={[t('threads.filters.from'), t('threads.filters.to')]}
+        suffix={<CalendarRange size={15} aria-hidden="true" />}
+        aria-label={t('threads.filters.dates')}
+      />
+      <Select<string[]>
+        mode="multiple"
+        className={styles.categorySelect}
+        value={value.categories}
+        options={(categories.data ?? []).map((c) => ({
+          value: c.category,
+          label: c.category_name,
+        }))}
+        onChange={(codes) => onChange({ categories: codes })}
+        loading={categories.isPending}
+        placeholder={t('threads.filters.category')}
+        aria-label={t('threads.filters.category')}
+        maxTagCount="responsive"
+        allowClear
+        showSearch={{ optionFilterProp: 'label' }}
+        popupMatchSelectWidth={false}
+      />
+      <Select<Priority[]>
+        mode="multiple"
+        className={styles.smallSelect}
+        value={value.priorities}
+        options={PRIORITIES.map((p) => ({ value: p, label: t(`priorities.${p}`) }))}
+        optionRender={(option) => <PriorityBadge priority={option.value as Priority} />}
+        onChange={(priorities) => onChange({ priorities })}
+        placeholder={t('threads.filters.priority')}
+        aria-label={t('threads.filters.priority')}
+        maxTagCount="responsive"
+        allowClear
+        showSearch={false}
+      />
+      <Select<ThreadStatus[]>
+        mode="multiple"
+        className={styles.smallSelect}
+        value={value.statuses}
+        options={THREAD_STATUSES.map((s) => ({ value: s, label: t(`statuses.${s}`) }))}
+        optionRender={(option) => <StatusBadge status={option.value as ThreadStatus} />}
+        onChange={(statuses) => onChange({ statuses })}
+        placeholder={t('threads.filters.status')}
+        aria-label={t('threads.filters.status')}
+        maxTagCount="responsive"
+        allowClear
+        showSearch={false}
+        popupMatchSelectWidth={false}
+      />
+      <button
+        type="button"
+        className={styles.toggle}
+        aria-pressed={value.needsReview}
+        onClick={() => onChange({ needsReview: !value.needsReview })}
+      >
+        <Flag size={14} aria-hidden="true" />
+        {t('threads.filters.needsReview')}
+      </button>
+      {active > 0 && (
+        <Button
+          type="text"
+          className={styles.clear}
+          icon={<X size={14} />}
+          onClick={() => onChange(NO_FILTERS)}
+        >
+          {t('threads.filters.clear', { count: active })}
+        </Button>
+      )}
+    </div>
+  );
+}

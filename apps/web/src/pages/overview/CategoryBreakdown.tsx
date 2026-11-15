@@ -3,10 +3,10 @@ import { useTranslation } from 'react-i18next';
 
 import type { CategoryCount } from '@/api/overview';
 import { UNCLASSIFIED } from '@/api/overview';
+import { Panel, PanelHeader } from '@/components/Panel';
 import { useFormat } from '@/i18n/format';
 
 import styles from './CategoryBreakdown.module.css';
-import { Panel, PanelHeader } from './Panel';
 
 interface CategoryBreakdownProps {
   categories: CategoryCount[];

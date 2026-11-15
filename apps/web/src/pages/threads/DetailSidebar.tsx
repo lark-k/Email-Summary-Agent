@@ -1,0 +1,233 @@
+import { Tooltip, Typography } from 'antd';
+import dayjs from 'dayjs';
+import { BookOpenCheck, Fingerprint, Lock } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import type { ClassificationDetail, ThreadDetail } from '@/api/threads';
+import { Panel, PanelHeader } from '@/components/Panel';
+import { CategoryTag, GroupTags, PriorityBadge, StatusBadge } from '@/components/ThreadBadges';
+import { isFieldName, isReviewReason } from '@/i18n/codes';
+import { useFormat } from '@/i18n/format';
+
+import styles from './ThreadDetailPage.module.css';
+
+const HASH_PREVIEW = 12;
+
+function Row({ label, children }: { label: ReactNode; children: ReactNode }) {
+  return (
+    <div className={styles.fact}>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function useDate() {
+  const { t } = useTranslation();
+  return (value: string | null) =>
+    value ? dayjs(value).format(t('threads.formats.dateTime')) : '–';
+}
+
+/** Category, review state and the other stored model fields. */
+function ModelOutput({ thread, index }: { thread: ThreadDetail; index: number }) {
+  const { t } = useTranslation();
+  const date = useDate();
+  const row = thread.classification;
+  const field = (name: string) => (isFieldName(name) ? t(`fields.${name}`) : name);
+  const locked = (name: string) =>
+    row?.locked_fields.includes(name) ? (
+      <Tooltip title={t('threadDetail.model.lockedHint')}>
+        <Lock size={12} className={styles.lock} aria-label={t('threadDetail.model.locked')} />
+      </Tooltip>
+    ) : null;
+
+  return (
+    <Panel index={index} aria-labelledby="thread-model">
+      <PanelHeader
+        id="thread-model"
+        title={t('threadDetail.model.title')}
+        subtitle={
+          row
+            ? t('threadDetail.model.updated', { date: date(row.updated_at) })
+            : t('threadDetail.model.pending')
+        }
+      />
+      <dl className={styles.facts}>
+        <Row label={t('threads.columns.category')}>
+          <CategoryTag
+            code={thread.category}
+            name={thread.category_name}
+            pending={thread.pending}
+          />
+          {locked('category')}
+        </Row>
+        <Row label={t('threads.columns.priority')}>
+          <PriorityBadge priority={thread.priority} />
+          {locked('priority')}
+        </Row>
+        <Row label={t('threads.columns.status')}>
+          <StatusBadge status={thread.status} />
+        </Row>
+        {row && (
+          <>
+            <Row label={t('threadDetail.model.customer')}>
+              {row.customer ?? '–'}
+              {locked('customer')}
+            </Row>
+            <Row label={t('threadDetail.model.marketing')}>
+              {row.is_marketing === null
+                ? '–'
+                : t(row.is_marketing ? 'threadDetail.model.yes' : 'threadDetail.model.no')}
+              {locked('is_marketing')}
+            </Row>
+            <Row label={t('threadDetail.model.source')}>{t(`sources.${row.source}`)}</Row>
+          </>
+        )}
+      </dl>
+      {row && row.review_reasons.length > 0 && (
+        <div className={styles.review}>
+          <strong>{t('threads.needsReview')}</strong>
+          <ul>
+            {row.review_reasons.map((reason) => (
+              <li key={reason}>{isReviewReason(reason) ? t(`reviewReasons.${reason}`) : reason}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {row && row.locked_fields.length > 0 && (
+        <p className={styles.lockedNote}>
+          <Lock size={12} aria-hidden="true" />
+          {t('threadDetail.model.lockedFields', {
+            fields: row.locked_fields.map(field).join(t('threadDetail.listSeparator')),
+          })}
+        </p>
+      )}
+    </Panel>
+  );
+}
+
+/** The immutable configuration snapshot that produced the result. */
+function Configuration({ row, index }: { row: ClassificationDetail | null; index: number }) {
+  const { t } = useTranslation();
+  const hash = row?.effective_config_hash;
+  return (
+    <Panel index={index} aria-labelledby="thread-config">
+      <PanelHeader
+        id="thread-config"
+        title={t('threadDetail.config.title')}
+        subtitle={t('threadDetail.config.subtitle')}
+      />
+      {hash ? (
+        <div className={styles.hash}>
+          <Fingerprint size={16} aria-hidden="true" />
+          <Typography.Text
+            className={styles.mono}
+            copyable={{ text: hash, tooltips: [t('threadDetail.copy'), t('threadDetail.copied')] }}
+          >
+            <Tooltip title={hash}>
+              <span>{hash.slice(0, HASH_PREVIEW)}…</span>
+            </Tooltip>
+          </Typography.Text>
+          {row?.effective_config_id && (
+            <span className={styles.configId}>
+              {t('threadDetail.config.id', { id: row.effective_config_id })}
+            </span>
+          )}
+        </div>
+      ) : (
+        <p className={styles.placeholder}>
+          {row ? t('threadDetail.config.legacy') : t('threadDetail.config.pending')}
+        </p>
+      )}
+    </Panel>
+  );
+}
+
+/** The labelled examples the prompt was shown, with their retrieval scores. */
+function Examples({ row, index }: { row: ClassificationDetail | null; index: number }) {
+  const { t } = useTranslation();
+  const format = useFormat();
+  const examples = row?.examples_used ?? [];
+  return (
+    <Panel index={index} aria-labelledby="thread-examples">
+      <PanelHeader
+        id="thread-examples"
+        title={t('threadDetail.examples.title')}
+        subtitle={t('threadDetail.examples.subtitle')}
+      />
+      {examples.length === 0 ? (
+        <div className={styles.examplesEmpty}>
+          <BookOpenCheck size={18} aria-hidden="true" />
+          <p>{t('threadDetail.examples.empty')}</p>
+        </div>
+      ) : (
+        <ol className={styles.examples}>
+          {examples.map((example, i) => (
+            <li key={example.example_id ?? i}>
+              <span className={styles.exampleId}>
+                {example.example_id !== undefined
+                  ? t('threadDetail.examples.id', { id: example.example_id })
+                  : t('threadDetail.examples.unnamed')}
+              </span>
+              <span className={styles.exampleMeta}>
+                {[
+                  example.method,
+                  example.example_set_version_id !== undefined &&
+                    t('threadDetail.examples.version', { id: example.example_set_version_id }),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+              {typeof example.score === 'number' && (
+                <span className={styles.score}>
+                  <span className={styles.scoreBar} aria-hidden="true">
+                    <span style={{ width: `${Math.min(1, Math.max(0, example.score)) * 100}%` }} />
+                  </span>
+                  <span className="tabular">
+                    {format.number(Math.round(example.score * 100) / 100)}
+                  </span>
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </Panel>
+  );
+}
+
+/** Where the thread came from and when things happened. */
+function Facts({ thread, index }: { thread: ThreadDetail; index: number }) {
+  const { t } = useTranslation();
+  const date = useDate();
+  return (
+    <Panel index={index} aria-labelledby="thread-facts">
+      <PanelHeader id="thread-facts" title={t('threadDetail.facts.title')} />
+      <dl className={styles.facts}>
+        <Row label={t('threads.columns.groups')}>
+          <GroupTags groups={thread.groups} max={4} />
+        </Row>
+        <Row label={t('threadDetail.facts.first')}>{date(thread.first_message_at)}</Row>
+        <Row label={t('threadDetail.facts.lastCustomer')}>
+          {date(thread.last_customer_message_at)}
+        </Row>
+        <Row label={t('threadDetail.facts.last')}>{date(thread.last_message_at)}</Row>
+        {thread.claimed_at && (
+          <Row label={t('threadDetail.facts.claimed')}>{date(thread.claimed_at)}</Row>
+        )}
+      </dl>
+    </Panel>
+  );
+}
+
+export function DetailSidebar({ thread }: { thread: ThreadDetail }) {
+  return (
+    <aside className={styles.sidebar}>
+      <ModelOutput thread={thread} index={2} />
+      <Configuration row={thread.classification} index={3} />
+      <Examples row={thread.classification} index={4} />
+      <Facts thread={thread} index={5} />
+    </aside>
+  );
+}

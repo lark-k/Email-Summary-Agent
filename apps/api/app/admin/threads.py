@@ -7,11 +7,12 @@ digests: a thread not classified yet is `unclassified` with the default priority
 
 from collections.abc import Sequence
 from datetime import date, datetime
+from enum import StrEnum
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import ColumnElement, false, func, or_, select
+from sqlalchemy import ColumnElement, case, false, func, or_, select
 from sqlalchemy.orm import Session, load_only, selectinload
 
 from app.admin.auth import AppSettings, CurrentUser, DbSession
@@ -39,6 +40,43 @@ from app.models.enums import (
     ThreadStatus,
 )
 from app.pipeline.priority import DEFAULT_PRIORITY
+
+
+class ThreadSort(StrEnum):
+    LAST_CUSTOMER_MESSAGE = "last_customer_message_at"
+    PRIORITY = "priority"
+    CONFIDENCE = "confidence"
+
+
+class SortOrder(StrEnum):
+    ASC = "asc"
+    DESC = "desc"
+
+
+_effective_priority = func.coalesce(Classification.priority, DEFAULT_PRIORITY)
+# Low < medium < high, so descending puts high first.
+_PRIORITY_RANK = case(
+    (_effective_priority == Priority.HIGH, 3),
+    (_effective_priority == Priority.MEDIUM, 2),
+    else_=1,
+)
+LATEST_FIRST: tuple[ColumnElement[Any], ...] = (
+    Thread.last_customer_message_at.desc(),
+    Thread.id.desc(),
+)
+
+
+def thread_order(sort: ThreadSort, order: SortOrder) -> tuple[ColumnElement[Any], ...]:
+    """Threads without a confidence come last either way; ties keep the latest mail first."""
+    if sort == ThreadSort.LAST_CUSTOMER_MESSAGE:
+        if order == SortOrder.ASC:
+            return (Thread.last_customer_message_at.asc(), Thread.id.asc())
+        return LATEST_FIRST
+    key: ColumnElement[Any] = (
+        _PRIORITY_RANK if sort == ThreadSort.PRIORITY else Classification.confidence
+    )
+    first = key.asc() if order == SortOrder.ASC else key.desc()
+    return (first.nulls_last(), *LATEST_FIRST)
 
 
 class ThreadSummary(BaseModel):
@@ -169,7 +207,11 @@ def _message_options(*columns: Any) -> Any:
 
 
 def list_threads(
-    session: Session, *, conditions: Sequence[ColumnElement[bool]], paging: Paging
+    session: Session,
+    *,
+    conditions: Sequence[ColumnElement[bool]],
+    paging: Paging,
+    order_by: Sequence[ColumnElement[Any]] = LATEST_FIRST,
 ) -> Page[ThreadSummary]:
     base = (
         select(Thread.id)
@@ -178,8 +220,9 @@ def list_threads(
     )
     query = (
         select(Thread)
+        .outerjoin(Classification, Classification.thread_id == Thread.id)
         .where(Thread.id.in_(base))
-        .order_by(Thread.last_customer_message_at.desc(), Thread.id.desc())
+        .order_by(*order_by)
     )
     threads = session.scalars(
         paging.apply(query).options(
@@ -260,11 +303,14 @@ def threads(
     needs_review: bool | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    sort: ThreadSort = ThreadSort.LAST_CUSTOMER_MESSAGE,
+    order: SortOrder = SortOrder.DESC,
 ) -> Page[ThreadSummary]:
     """Repeat `category`, `priority` or `status` to match any of the values.
 
     `date_from` and `date_to` are local business dates, both included and each optional:
     threads with kept customer mail on those days, as the overview counts them.
+    Latest customer mail comes first unless `sort` and `order` say otherwise.
     """
     conditions: list[ColumnElement[bool]] = []
     if group_id is not None:
@@ -285,7 +331,9 @@ def threads(
         start, end = local_days(date_from, date_to, settings.tz)
         active = select(Message.thread_id).where(*kept_customer_mail(start, end))
         conditions.append(Thread.id.in_(active))
-    return list_threads(session, conditions=conditions, paging=paging)
+    return list_threads(
+        session, conditions=conditions, paging=paging, order_by=thread_order(sort, order)
+    )
 
 
 @router.get("/threads/{thread_id}", response_model=ThreadDetail)

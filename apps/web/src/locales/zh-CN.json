@@ -115,6 +115,64 @@
     "medium": "中",
     "low": "低"
   },
+  "statuses": {
+    "new": "新",
+    "in_progress": "跟进中",
+    "replied": "已回复",
+    "reopened": "重新打开"
+  },
+  "senderKinds": {
+    "customer": "客户",
+    "internal": "内部",
+    "unknown": "未知"
+  },
+  "exclusionKinds": {
+    "marketing": "广告",
+    "system_notification": "系统通知"
+  },
+  "sources": {
+    "live": "实时处理",
+    "reprocess": "重跑",
+    "annotation_override": "人工标注"
+  },
+  "signals": {
+    "awaiting_reply": "待回复",
+    "follow_up": "催促跟进",
+    "mentions_amount": "提到金额",
+    "mentions_deadline": "提到截止日期",
+    "has_attachment": "有附件"
+  },
+  "reviewReasons": {
+    "low_confidence": "置信度低",
+    "invalid_output": "模型输出不合法",
+    "possible_marketing": "疑似广告"
+  },
+  "filterRules": {
+    "bounce": "退信",
+    "auto_submitted": "自动回复（Auto-Submitted）",
+    "out_of_office": "外出自动回复",
+    "blocked_sender": "黑名单发件人",
+    "blocked_domain": "黑名单域名",
+    "blocked_keyword": "黑名单关键词",
+    "gmail_spam": "Gmail 垃圾邮件",
+    "gmail_promotions": "Gmail 推广邮件",
+    "list_unsubscribe_bulk": "带退订链接的群发邮件",
+    "annotation_override": "管理员标注"
+  },
+  "fields": {
+    "group_ids": "Group",
+    "sender_kind": "发件人类型",
+    "cleaned_body": "清洗后正文",
+    "customer": "客户",
+    "exclusion": "排除",
+    "is_marketing": "广告",
+    "category": "类别",
+    "needs_reply": "需要回复",
+    "summary_en": "英文摘要",
+    "summary_zh": "中文摘要",
+    "ask": "对方诉求",
+    "priority": "优先级"
+  },
   "planned": {
     "badge": "开发中",
     "heading": "本页将提供",
@@ -128,21 +186,7 @@
     },
     "threads": {
       "title": "会话",
-      "description": "每一个客户会话及其类别、优先级和状态。",
-      "features": [
-        "按 Group、类别、优先级、状态和日期筛选",
-        "按最新客户来信排序，分页浏览",
-        "打开会话查看每封邮件和模型输出"
-      ]
-    },
-    "threadDetail": {
-      "title": "会话详情",
-      "description": "逐封查看一个会话。",
-      "features": [
-        "原文与清洗后正文左右对比",
-        "模型给出的类别、置信度、摘要和信号",
-        "产生该结果的配置"
-      ]
+      "description": "每一个客户会话及其类别、优先级和状态。"
     },
     "review": {
       "title": "复核队列",
@@ -253,6 +297,165 @@
       "title": "总览加载失败",
       "retry": "重试",
       "allGroups": "查看全部 Group"
+    }
+  },
+  "threads": {
+    "total_one": "个会话",
+    "total_other": "个会话",
+    "sortedBy": {
+      "last_customer_message_at": {
+        "desc": "按最新客户来信排序",
+        "asc": "按最早客户来信排序"
+      },
+      "priority": {
+        "desc": "优先级从高到低",
+        "asc": "优先级从低到高"
+      },
+      "confidence": {
+        "desc": "置信度从高到低",
+        "asc": "置信度从低到高"
+      }
+    },
+    "refresh": "刷新",
+    "range": "第 {{first}}–{{last}} 条，共 {{total}} 条",
+    "pending": "尚未分类",
+    "needsReview": "待复核",
+    "unknownGroup": "未知 Group",
+    "noSubject": "（无主题）",
+    "unknownCustomer": "未知发件人",
+    "messageCount_one": "{{count}} 封邮件",
+    "messageCount_other": "{{count}} 封邮件",
+    "formats": {
+      "day": "M月D日",
+      "dateTime": "YYYY年M月D日 HH:mm",
+      "full": "YYYY年M月D日 dddd HH:mm"
+    },
+    "columns": {
+      "thread": "会话",
+      "category": "类别",
+      "priority": "优先级",
+      "status": "状态",
+      "confidence": "置信度",
+      "groups": "Group",
+      "lastCustomerMail": "最后客户来信"
+    },
+    "filters": {
+      "label": "会话筛选",
+      "dates": "业务日",
+      "from": "开始日期",
+      "to": "结束日期",
+      "category": "类别",
+      "priority": "优先级",
+      "status": "状态",
+      "needsReview": "待复核",
+      "clear": "清除（{{count}}）"
+    },
+    "empty": {
+      "title": "还没有客户会话",
+      "hint": "邮件导入并处理后，会话会显示在这里。",
+      "filtered": "没有符合筛选条件的会话",
+      "filteredHint": "试试放宽日期范围或减少筛选条件。",
+      "clear": "清除筛选"
+    },
+    "error": {
+      "title": "会话列表加载失败",
+      "retry": "重试",
+      "clear": "清除筛选"
+    }
+  },
+  "threadDetail": {
+    "back": "全部会话",
+    "loading": "正在加载会话…",
+    "unknownSender": "未知发件人",
+    "messageFrom": "来自 {{sender}} 的邮件",
+    "excluded": "已排除 · {{kind}}",
+    "listSeparator": "、",
+    "copy": "复制",
+    "copied": "已复制",
+    "notFound": {
+      "title": "会话不存在",
+      "description": "它可能已被删除，或者地址输入有误。"
+    },
+    "error": {
+      "title": "会话加载失败",
+      "retry": "重试"
+    },
+    "envelope": {
+      "to": "收件人",
+      "cc": "抄送",
+      "groups": "Group",
+      "messageId": "Message-ID",
+      "attachments": "附件"
+    },
+    "summary": {
+      "title": "摘要",
+      "pending": "尚未分类，下一次分类运行后会生成摘要。",
+      "none": "模型没有给出摘要。",
+      "ask": "对方诉求：",
+      "signals": "信号",
+      "confidence": "置信度 {{value}}",
+      "noConfidence": "暂无置信度",
+      "confidenceLabel": "置信度"
+    },
+    "messages": {
+      "title_one": "{{count}} 封邮件",
+      "title_other": "{{count}} 封邮件",
+      "subtitle": "按时间先后排列，可对比原文与清洗后正文",
+      "expand": "全部展开",
+      "collapse": "全部收起"
+    },
+    "body": {
+      "view": "正文视图",
+      "modes": {
+        "compare": "对比",
+        "cleaned": "清洗后",
+        "original": "原文"
+      },
+      "original": "原文",
+      "cleaned": "清洗后",
+      "removed": "{{total}} 行中去除了 {{removed}} 行",
+      "retained": "正文已按保留期删除，元数据和处理结果仍保留。",
+      "noText": "这封邮件没有纯文本部分。",
+      "notCleaned": "尚未清洗。",
+      "cleanedEmpty": "清洗后没有保留任何文本。",
+      "corrected": "已修正",
+      "correctedHint": "管理员修正了清洗后正文，重跑时会保留。",
+      "signature": "签名（单独保存）"
+    },
+    "model": {
+      "title": "模型输出",
+      "updated": "更新于 {{date}}",
+      "pending": "等待分类",
+      "customer": "客户",
+      "marketing": "广告",
+      "yes": "是",
+      "no": "否",
+      "source": "结果来源",
+      "locked": "已锁定",
+      "lockedHint": "已通过标注修正，重跑时保留该值。",
+      "lockedFields": "已被标注锁定：{{fields}}"
+    },
+    "config": {
+      "title": "生效配置",
+      "subtitle": "产生该结果的生效配置",
+      "id": "快照 #{{id}}",
+      "legacy": "分类时尚未记录配置快照。",
+      "pending": "会话分类后记录。"
+    },
+    "examples": {
+      "title": "参考样例",
+      "subtitle": "提供给模型的已确认样例及检索分数",
+      "empty": "本次没有使用样例。启用样例检索后，相似的已确认样例会显示在这里。",
+      "id": "样例 #{{id}}",
+      "unnamed": "样例",
+      "version": "样例集 v{{id}}"
+    },
+    "facts": {
+      "title": "时间线",
+      "first": "第一封邮件",
+      "lastCustomer": "最后客户来信",
+      "last": "最后活动",
+      "claimed": "认领时间"
     }
   },
   "notFound": {

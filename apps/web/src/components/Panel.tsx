@@ -9,7 +9,7 @@ interface PanelProps extends HTMLAttributes<HTMLElement> {
   tone?: 'default' | 'accent';
 }
 
-/** A card of the overview; a soft light follows the pointer across it. */
+/** A card of a console page; a soft light follows the pointer across it. */
 export function Panel({ index, tone, className, style, children, ...rest }: PanelProps) {
   const follow = (event: PointerEvent<HTMLElement>) => {
     const target = event.currentTarget;

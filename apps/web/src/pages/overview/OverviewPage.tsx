@@ -7,6 +7,7 @@ import { useSearchParams } from 'react-router';
 import { useOverview } from '@/api/overview';
 import { describeError } from '@/app/errorMessage';
 import { PageHeader } from '@/components/PageHeader';
+import { Panel, PanelHeader } from '@/components/Panel';
 import { StatusScreen } from '@/components/StatusScreen';
 
 import { CategoryBreakdown } from './CategoryBreakdown';
@@ -15,7 +16,6 @@ import { ExcludedCard } from './ExcludedCard';
 import { KpiCards } from './KpiCards';
 import { OverviewFilters } from './OverviewFilters';
 import styles from './OverviewPage.module.css';
-import { Panel, PanelHeader } from './Panel';
 import { TrendChart } from './TrendChart';
 
 function parseGroup(value: string | null): number | undefined {

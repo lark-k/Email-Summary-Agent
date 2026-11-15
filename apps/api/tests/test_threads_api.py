@@ -134,6 +134,53 @@ class TestList:
         assert page(viewer, category="demo", page_size=1)["total"] == 2
 
 
+@pytest.mark.usefixtures("groups")
+class TestSort:
+    def test_oldest_customer_mail_first(self, viewer: TestClient) -> None:
+        assert subjects(viewer, sort="last_customer_message_at", order="asc") == ALL[::-1]
+
+    def test_priority(self, viewer: TestClient) -> None:
+        # Quote is high and demos are low; ties keep the latest customer mail first.
+        assert subjects(viewer, sort="priority") == [
+            "Quote",
+            "Inquiry",
+            "Old quote",
+            "Demo elsewhere",
+            "Demo",
+        ]
+        assert subjects(viewer, sort="priority", order="asc") == [
+            "Demo elsewhere",
+            "Demo",
+            "Inquiry",
+            "Old quote",
+            "Quote",
+        ]
+
+    def test_confidence_leaves_unclassified_last(
+        self, viewer: TestClient, db_session: Session
+    ) -> None:
+        for rfc_id, confidence in [("<d@x>", 0.4), ("<q@x>", 0.6)]:
+            db_session.execute(
+                update(Classification)
+                .where(Classification.thread_id == thread_of(db_session, rfc_id))
+                .values(confidence=confidence)
+            )
+        prepare(db_session, msg("<p@x>", at(2, 17), subject="Pending"))
+
+        assert subjects(viewer, sort="confidence", order="asc") == [
+            "Demo",
+            "Quote",
+            "Demo elsewhere",
+            "Inquiry",
+            "Old quote",
+            "Pending",
+        ]
+        assert subjects(viewer, sort="confidence")[-1] == "Pending"
+
+    def test_sorts_before_paging(self, viewer: TestClient) -> None:
+        assert subjects(viewer, sort="priority", page=1, page_size=1) == ["Quote"]
+
+
 class TestPending:
     def test_listed_as_unclassified_medium(self, viewer: TestClient, db_session: Session) -> None:
         prepare(db_session, msg("<p@x>", at(3, 9), subject="Pending", from_name="Pat Buyer"))
@@ -162,6 +209,8 @@ class TestInvalidQuery:
             ({"page": "0"}, "query.page"),
             ({"page_size": "101"}, "query.page_size"),
             ({"date_from": "yesterday"}, "query.date_from"),
+            ({"sort": "subject"}, "query.sort"),
+            ({"order": "up"}, "query.order"),
         ],
     )
     def test_rejected(self, viewer: TestClient, params: dict[str, str], field: str) -> None:

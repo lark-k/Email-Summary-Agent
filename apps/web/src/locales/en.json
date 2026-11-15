@@ -115,6 +115,64 @@
     "medium": "Medium",
     "low": "Low"
   },
+  "statuses": {
+    "new": "New",
+    "in_progress": "In progress",
+    "replied": "Replied",
+    "reopened": "Reopened"
+  },
+  "senderKinds": {
+    "customer": "Customer",
+    "internal": "Internal",
+    "unknown": "Unknown"
+  },
+  "exclusionKinds": {
+    "marketing": "Ad",
+    "system_notification": "System notification"
+  },
+  "sources": {
+    "live": "Live run",
+    "reprocess": "Reprocessing",
+    "annotation_override": "Annotation"
+  },
+  "signals": {
+    "awaiting_reply": "Awaiting reply",
+    "follow_up": "Follow-up",
+    "mentions_amount": "Mentions an amount",
+    "mentions_deadline": "Mentions a deadline",
+    "has_attachment": "Has attachment"
+  },
+  "reviewReasons": {
+    "low_confidence": "Low confidence",
+    "invalid_output": "The model output was invalid",
+    "possible_marketing": "Possibly marketing"
+  },
+  "filterRules": {
+    "bounce": "Bounce",
+    "auto_submitted": "Automatic reply (Auto-Submitted)",
+    "out_of_office": "Out-of-office reply",
+    "blocked_sender": "Blocked sender",
+    "blocked_domain": "Blocked domain",
+    "blocked_keyword": "Blocked keyword",
+    "gmail_spam": "Gmail spam",
+    "gmail_promotions": "Gmail promotions",
+    "list_unsubscribe_bulk": "Bulk mail with an unsubscribe link",
+    "annotation_override": "Marked by an admin"
+  },
+  "fields": {
+    "group_ids": "Groups",
+    "sender_kind": "Sender type",
+    "cleaned_body": "Cleaned body",
+    "customer": "Customer",
+    "exclusion": "Exclusion",
+    "is_marketing": "Marketing",
+    "category": "Category",
+    "needs_reply": "Needs reply",
+    "summary_en": "English summary",
+    "summary_zh": "Chinese summary",
+    "ask": "Ask",
+    "priority": "Priority"
+  },
   "planned": {
     "badge": "In development",
     "heading": "What this page will show",
@@ -128,21 +186,7 @@
     },
     "threads": {
       "title": "Threads",
-      "description": "Every customer conversation with its category, priority and status.",
-      "features": [
-        "Filter by group, category, priority, status and date",
-        "Latest customer mail first, paged",
-        "Open a thread to see each message and the model output"
-      ]
-    },
-    "threadDetail": {
-      "title": "Thread",
-      "description": "One conversation, message by message.",
-      "features": [
-        "Original and cleaned body side by side",
-        "Category, confidence, summary and signals from the model",
-        "The configuration that produced the result"
-      ]
+      "description": "Every customer conversation with its category, priority and status."
     },
     "review": {
       "title": "Review queue",
@@ -265,6 +309,165 @@
       "title": "The overview could not be loaded",
       "retry": "Try again",
       "allGroups": "Show all groups"
+    }
+  },
+  "threads": {
+    "total_one": "thread",
+    "total_other": "threads",
+    "sortedBy": {
+      "last_customer_message_at": {
+        "desc": "Latest customer mail first",
+        "asc": "Oldest customer mail first"
+      },
+      "priority": {
+        "desc": "Highest priority first",
+        "asc": "Lowest priority first"
+      },
+      "confidence": {
+        "desc": "Highest confidence first",
+        "asc": "Lowest confidence first"
+      }
+    },
+    "refresh": "Refresh",
+    "range": "{{first}}–{{last}} of {{total}}",
+    "pending": "Not classified yet",
+    "needsReview": "Needs review",
+    "unknownGroup": "Unknown group",
+    "noSubject": "(no subject)",
+    "unknownCustomer": "Unknown sender",
+    "messageCount_one": "{{count}} message",
+    "messageCount_other": "{{count}} messages",
+    "formats": {
+      "day": "MMM D",
+      "dateTime": "MMM D, YYYY HH:mm",
+      "full": "dddd, MMMM D, YYYY HH:mm"
+    },
+    "columns": {
+      "thread": "Thread",
+      "category": "Category",
+      "priority": "Priority",
+      "status": "Status",
+      "confidence": "Confidence",
+      "groups": "Groups",
+      "lastCustomerMail": "Last customer mail"
+    },
+    "filters": {
+      "label": "Thread filters",
+      "dates": "Business days",
+      "from": "From",
+      "to": "To",
+      "category": "Category",
+      "priority": "Priority",
+      "status": "Status",
+      "needsReview": "Needs review",
+      "clear": "Clear ({{count}})"
+    },
+    "empty": {
+      "title": "No customer threads yet",
+      "hint": "Threads appear here once mail is imported and processed.",
+      "filtered": "No threads match these filters",
+      "filteredHint": "Try a wider date range or fewer filters.",
+      "clear": "Clear filters"
+    },
+    "error": {
+      "title": "The threads could not be loaded",
+      "retry": "Try again",
+      "clear": "Clear filters"
+    }
+  },
+  "threadDetail": {
+    "back": "All threads",
+    "loading": "Loading the thread…",
+    "unknownSender": "Unknown sender",
+    "messageFrom": "Message from {{sender}}",
+    "excluded": "Excluded · {{kind}}",
+    "listSeparator": ", ",
+    "copy": "Copy",
+    "copied": "Copied",
+    "notFound": {
+      "title": "Thread not found",
+      "description": "It may have been removed, or the address is mistyped."
+    },
+    "error": {
+      "title": "The thread could not be loaded",
+      "retry": "Try again"
+    },
+    "envelope": {
+      "to": "To",
+      "cc": "Cc",
+      "groups": "Groups",
+      "messageId": "Message-ID",
+      "attachments": "Attachments"
+    },
+    "summary": {
+      "title": "Summary",
+      "pending": "Not classified yet. The summary appears after the next classification run.",
+      "none": "The model gave no summary.",
+      "ask": "Asks for:",
+      "signals": "Signals",
+      "confidence": "Confidence {{value}}",
+      "noConfidence": "No confidence yet",
+      "confidenceLabel": "confidence"
+    },
+    "messages": {
+      "title_one": "{{count}} message",
+      "title_other": "{{count}} messages",
+      "subtitle": "Oldest first, with the original and the cleaned body",
+      "expand": "Expand all",
+      "collapse": "Collapse all"
+    },
+    "body": {
+      "view": "Body view",
+      "modes": {
+        "compare": "Compare",
+        "cleaned": "Cleaned",
+        "original": "Original"
+      },
+      "original": "Original",
+      "cleaned": "Cleaned",
+      "removed": "{{removed}} of {{total}} lines removed",
+      "retained": "The body was deleted after the retention period; the metadata and results are kept.",
+      "noText": "This message has no plain-text part.",
+      "notCleaned": "Not cleaned yet.",
+      "cleanedEmpty": "Cleaning kept no text.",
+      "corrected": "Corrected",
+      "correctedHint": "An admin corrected the cleaned body; reprocessing keeps it.",
+      "signature": "Signature, kept apart"
+    },
+    "model": {
+      "title": "Model output",
+      "updated": "Updated {{date}}",
+      "pending": "Waiting for classification",
+      "customer": "Customer",
+      "marketing": "Marketing",
+      "yes": "Yes",
+      "no": "No",
+      "source": "Produced by",
+      "locked": "Locked",
+      "lockedHint": "Corrected by annotation; reprocessing keeps this value.",
+      "lockedFields": "Locked by annotation: {{fields}}"
+    },
+    "config": {
+      "title": "Configuration",
+      "subtitle": "The effective configuration that produced this result",
+      "id": "Snapshot #{{id}}",
+      "legacy": "Classified before configuration snapshots were recorded.",
+      "pending": "Recorded when the thread is classified."
+    },
+    "examples": {
+      "title": "Reference examples",
+      "subtitle": "Confirmed examples shown to the model, with retrieval scores",
+      "empty": "No examples were used. Similar confirmed examples appear here once example retrieval is turned on.",
+      "id": "Example #{{id}}",
+      "unnamed": "Example",
+      "version": "Set v{{id}}"
+    },
+    "facts": {
+      "title": "Timeline",
+      "first": "First message",
+      "lastCustomer": "Last customer mail",
+      "last": "Last activity",
+      "claimed": "Claimed"
     }
   },
   "notFound": {

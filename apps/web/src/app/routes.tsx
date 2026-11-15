@@ -7,6 +7,8 @@ import { LoginPage } from '@/pages/login/LoginPage';
 import { NotFound } from '@/pages/NotFound';
 import { OverviewPage } from '@/pages/overview/OverviewPage';
 import { RouteError } from '@/pages/RouteError';
+import { ThreadDetailPage } from '@/pages/threads/ThreadDetailPage';
+import { ThreadsPage } from '@/pages/threads/ThreadsPage';
 
 import type { NavKey } from './navigation';
 import { DEFAULT_PATH, navigation } from './navigation';
@@ -14,7 +16,14 @@ import { LOGIN_PATH } from './redirect';
 import { RequireAuth } from './RequireAuth';
 
 function page(key: NavKey) {
-  return key === 'overview' ? <OverviewPage /> : <PlannedPage page={key} />;
+  switch (key) {
+    case 'overview':
+      return <OverviewPage />;
+    case 'threads':
+      return <ThreadsPage />;
+    default:
+      return <PlannedPage page={key} />;
+  }
 }
 
 const navRoutes: RouteObject[] = navigation.flatMap((section) =>
@@ -40,7 +49,7 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <Navigate to={DEFAULT_PATH} replace /> },
           ...navRoutes,
-          { path: 'threads/:threadId', element: <PlannedPage page="threadDetail" /> },
+          { path: 'threads/:threadId', element: <ThreadDetailPage /> },
           { path: '*', element: <NotFound /> },
         ],
       },

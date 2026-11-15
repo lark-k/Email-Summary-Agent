@@ -15,11 +15,11 @@ import { useTranslation } from 'react-i18next';
 import type { Overview, Priority } from '@/api/overview';
 import { PRIORITIES } from '@/api/overview';
 import { AnimatedNumber } from '@/components/AnimatedNumber';
+import { Panel } from '@/components/Panel';
 import { useFormat } from '@/i18n/format';
 
 import { sparkline } from './chart';
 import styles from './KpiCards.module.css';
-import { Panel } from './Panel';
 
 const PRIORITY_ICONS: Record<Priority, LucideIcon> = {
   high: ChevronsUp,
