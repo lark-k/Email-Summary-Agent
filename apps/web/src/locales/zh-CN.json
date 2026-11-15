@@ -483,6 +483,127 @@
       "claimed": "认领时间"
     }
   },
+  "annotations": {
+    "title": "标注",
+    "subtitle": "人工修正会覆盖模型结果并锁定字段；确认后用作示例或评测",
+    "loading": "正在加载标注…",
+    "menu": "修正",
+    "menuOf": "修正{{part}}",
+    "correct": "修正{{field}}",
+    "item": "{{field}}的标注",
+    "onMessage": "针对 {{sender}} 的邮件",
+    "before": "修正前：",
+    "after": "修正后：",
+    "pending": "待确认",
+    "usedAs": "用作{{purpose}}",
+    "purposes": {
+      "example": "示例",
+      "eval_case": "评测用例"
+    },
+    "statuses": {
+      "active": "生效中",
+      "superseded": "已被替代",
+      "revoked": "已撤销"
+    },
+    "by": {
+      "you": "你",
+      "admin": "管理员 #{{id}}"
+    },
+    "created": "由{{who}}创建 · {{date}}",
+    "revoked": "由{{who}}撤销 · {{date}}",
+    "resetsConfirmations_one": "此会话已确认的标注会回到待确认。",
+    "resetsConfirmations_other": "此会话已确认的 {{count}} 条标注会回到待确认。",
+    "filter": {
+      "label": "显示哪些标注",
+      "active": "生效中（{{count}}）",
+      "all": "全部（{{count}}）"
+    },
+    "empty": {
+      "admin": "还没有修正。点击模型结果旁的铅笔，或摘要和展开邮件上的「修正」菜单即可修正。",
+      "viewer": "还没有修正。管理员可以修正这个会话的结果。"
+    },
+    "values": {
+      "none": "无",
+      "kept": "不排除",
+      "noGroups": "无分组"
+    },
+    "dialog": {
+      "title": "修正{{field}}",
+      "message": "来自 {{sender}} 的邮件 · {{date}}",
+      "current": "当前值",
+      "value": "修正后的值",
+      "required": "请选择或填写一个值。",
+      "emptyMeansNone": "留空表示无",
+      "cleanedHint": "分类和摘要读取的正文。请删除引用的往来邮件、签名和免责声明。",
+      "fromOriginal": "从原文开始",
+      "reason": "原因（可选）",
+      "reasonPlaceholder": "例如：客户要求延长期限，不是续约",
+      "reasonHint": "只用于审计和挖掘规则建议，不会发送给模型。",
+      "effect": "保存后立即覆盖当前结果并锁定这个字段，之后重新处理也会保留。",
+      "replaces": "这会替代该字段当前的标注，旧标注保留在历史中。",
+      "submit": "保存修正",
+      "saved": "已修正{{field}}。"
+    },
+    "confirm": {
+      "open": "确认（{{count}}）",
+      "title": "确认标注",
+      "intro": "确认后的标注会成为提供给模型的参考示例，或留作衡量准确率的评测用例。一个会话只能用于一种用途。",
+      "which": "要确认的标注",
+      "purpose": "用途",
+      "inherited": "新确认的标注沿用此会话当前的用途。如需整体切换，请在标注面板中修改用途。",
+      "choices": {
+        "auto": {
+          "label": "自动决定（推荐）",
+          "hint": "按类别稳定划分，约 80% 的会话作为示例，20% 作为评测用例。"
+        },
+        "example": {
+          "label": "示例",
+          "hint": "作为相似会话的参考提供给模型。"
+        },
+        "eval_case": {
+          "label": "评测用例",
+          "hint": "不进入提示词，只用于衡量准确率。"
+        }
+      },
+      "submit_one": "确认 {{count}} 条标注",
+      "submit_other": "确认 {{count}} 条标注",
+      "done_one": "已将 {{count}} 条标注确认为{{purpose}}。",
+      "done_other": "已将 {{count}} 条标注确认为{{purpose}}。"
+    },
+    "change": {
+      "action": "修改用途",
+      "title": "将此会话改为{{purpose}}？",
+      "description_one": "已确认的标注会一起调整。",
+      "description_other": "此会话已确认的 {{count}} 条标注会一起调整。",
+      "ok": "修改",
+      "done": "此会话现在用作{{purpose}}。"
+    },
+    "withdraw": {
+      "action": "撤回确认",
+      "title": "撤回这条确认？",
+      "description": "修正仍然生效，但不再用作{{purpose}}。",
+      "ok": "撤回",
+      "done": "已撤回确认。"
+    },
+    "revoke": {
+      "action": "撤销",
+      "title": "撤销这条标注？",
+      "description": "被它覆盖的结果会恢复，字段解除锁定。",
+      "ok": "撤销",
+      "done": "已撤销对{{field}}的修正。"
+    },
+    "duplicate": {
+      "title": "未能确认",
+      "hint": "重复的会话必须用于同一用途：请同样确认为{{purpose}}，或撤回另一条确认。",
+      "matches": {
+        "message_id": "此会话与一个用作{{purpose}}的会话包含同一封邮件。",
+        "gmail_thread_id": "此会话与一个用作{{purpose}}的会话是同一个 Gmail 会话。",
+        "body_fingerprint": "此会话与一个用作{{purpose}}的会话正文相同。",
+        "near_duplicate": "此会话与一个用作{{purpose}}的会话几乎相同。",
+        "same_thread": "此会话已有标注用作{{purpose}}。"
+      }
+    }
+  },
   "digests": {
     "listSeparator": "、",
     "filters": {
@@ -1051,6 +1172,12 @@
       "invalid_email": "请输入有效的邮箱地址。",
       "null_not_allowed": "此项不能为空。",
       "keyword_cannot_be_allowed": "关键词只能加入黑名单。",
+      "annotation_not_active": "这条标注已被替代或撤销，请刷新查看最新状态。",
+      "annotation_already_confirmed": "这条标注已确认为另一种用途。",
+      "annotation_not_confirmed": "这条标注尚未确认。",
+      "confirmation_input_changed": "会话在确认后发生了变化，请重新确认。",
+      "annotation_input_unavailable": "此会话没有可供学习的邮件。",
+      "cross_purpose_duplicate": "与此会话重复的会话已用于另一种用途。",
       "not_found": "所选项目已不存在。",
       "missing": "缺少必填项。",
       "extra_forbidden": "请求包含无法识别的字段。",

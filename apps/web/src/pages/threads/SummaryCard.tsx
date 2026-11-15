@@ -7,13 +7,23 @@ import { isSignal } from '@/i18n/codes';
 import { useFormat } from '@/i18n/format';
 import { useCurrentLanguage } from '@/i18n/useLanguage';
 
+import type { AnnotationTarget } from './annotationFields';
+import { AnnotateMenu } from './AnnotateTrigger';
 import styles from './ThreadDetailPage.module.css';
 
 const RING_RADIUS = 30;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
+const SUMMARY_FIELDS = ['summary_en', 'summary_zh', 'ask'] as const;
+
 /** The model's reading of the thread: summary in the console language, ask, signals. */
-export function SummaryCard({ thread }: { thread: ThreadDetail }) {
+export function SummaryCard({
+  thread,
+  onAnnotate,
+}: {
+  thread: ThreadDetail;
+  onAnnotate?: (target: AnnotationTarget) => void;
+}) {
   const { t } = useTranslation();
   const format = useFormat();
   const language = useCurrentLanguage();
@@ -27,11 +37,21 @@ export function SummaryCard({ thread }: { thread: ThreadDetail }) {
   return (
     <Panel index={0} tone="accent" className={styles.summaryCard} aria-labelledby="thread-summary">
       <div className={styles.summaryMain}>
-        <h2 id="thread-summary" className={styles.summaryEyebrow}>
-          <Sparkles size={14} aria-hidden="true" />
-          {t('threadDetail.summary.title')}
-          {summary && <span className={styles.langChip}>{t(`language.${shownLanguage}`)}</span>}
-        </h2>
+        <div className={styles.summaryHead}>
+          <h2 id="thread-summary" className={styles.summaryEyebrow}>
+            <Sparkles size={14} aria-hidden="true" />
+            {t('threadDetail.summary.title')}
+            {summary && <span className={styles.langChip}>{t(`language.${shownLanguage}`)}</span>}
+          </h2>
+          {onAnnotate && (
+            <AnnotateMenu
+              fields={SUMMARY_FIELDS}
+              tone="inverse"
+              label={t('annotations.menuOf', { part: t('threadDetail.summary.title') })}
+              onSelect={(field) => onAnnotate({ field })}
+            />
+          )}
+        </div>
         {summary ? (
           <p className={styles.summaryText}>
             <Quote size={16} className={styles.quoteMark} aria-hidden="true" />

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import i18n from '@/i18n';
+import { annotationPage } from '@/test/annotations';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { renderApp } from '@/test/renderApp';
 import { message, threadDetail } from '@/test/threads';
@@ -17,6 +18,7 @@ function api(thread: Route = () => jsonResponse(threadDetail()), language = 'en'
     '/api/auth/config': () => jsonResponse({ mode: 'dev' }),
     '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
     '/api/threads/7': thread,
+    '/api/threads/7/annotations': () => jsonResponse(annotationPage([])),
   });
 }
 

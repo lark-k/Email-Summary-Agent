@@ -483,6 +483,127 @@
       "claimed": "Claimed"
     }
   },
+  "annotations": {
+    "title": "Annotations",
+    "subtitle": "Human corrections override the model and lock the field; confirmed ones teach or measure the model",
+    "loading": "Loading annotations…",
+    "menu": "Correct",
+    "menuOf": "Correct {{part}}",
+    "correct": "Correct {{field}}",
+    "item": "Annotation of {{field}}",
+    "onMessage": "on the message from {{sender}}",
+    "before": "Before: ",
+    "after": "After: ",
+    "pending": "Awaiting confirmation",
+    "usedAs": "Used as {{purpose}}",
+    "purposes": {
+      "example": "example",
+      "eval_case": "evaluation case"
+    },
+    "statuses": {
+      "active": "In effect",
+      "superseded": "Replaced",
+      "revoked": "Revoked"
+    },
+    "by": {
+      "you": "you",
+      "admin": "admin #{{id}}"
+    },
+    "created": "By {{who}} · {{date}}",
+    "revoked": "revoked by {{who}} · {{date}}",
+    "resetsConfirmations_one": "The thread's confirmed annotation goes back to awaiting confirmation.",
+    "resetsConfirmations_other": "The thread's {{count}} confirmed annotations go back to awaiting confirmation.",
+    "filter": {
+      "label": "Annotations to show",
+      "active": "In effect ({{count}})",
+      "all": "All ({{count}})"
+    },
+    "empty": {
+      "admin": "No corrections yet. Use the pencil next to a model result, or the Correct menu on the summary and on each expanded message.",
+      "viewer": "No corrections yet. Admins can correct the results of this thread."
+    },
+    "values": {
+      "none": "None",
+      "kept": "Not excluded",
+      "noGroups": "No groups"
+    },
+    "dialog": {
+      "title": "Correct {{field}}",
+      "message": "Message from {{sender}} · {{date}}",
+      "current": "Current value",
+      "value": "Corrected value",
+      "required": "Choose or enter a value.",
+      "emptyMeansNone": "Leave empty for none",
+      "cleanedHint": "The text that classification and summaries read. Remove quoted replies, signatures and disclaimers.",
+      "fromOriginal": "Start from the original",
+      "reason": "Reason (optional)",
+      "reasonPlaceholder": "e.g. The customer asks to extend the term, not to renew it",
+      "reasonHint": "Kept for the audit trail and for mining rule suggestions; it is never sent to the model.",
+      "effect": "Saving overrides the result at once and locks the field, so reprocessing keeps it.",
+      "replaces": "This replaces the field's current annotation; the old one stays in the history.",
+      "submit": "Save correction",
+      "saved": "{{field}} was corrected."
+    },
+    "confirm": {
+      "open": "Confirm ({{count}})",
+      "title": "Confirm annotations",
+      "intro": "Confirmed annotations become reference examples shown to the model, or held-out evaluation cases that measure its accuracy. A thread serves one purpose only.",
+      "which": "Annotations to confirm",
+      "purpose": "Purpose",
+      "inherited": "New confirmations join the thread's current purpose. Change it from the panel to move all of them.",
+      "choices": {
+        "auto": {
+          "label": "Decide automatically (recommended)",
+          "hint": "About 80% of threads become examples and 20% evaluation cases, by a stable split within each category."
+        },
+        "example": {
+          "label": "Example",
+          "hint": "Shown to the model as a reference for similar threads."
+        },
+        "eval_case": {
+          "label": "Evaluation case",
+          "hint": "Kept out of prompts and used to measure accuracy."
+        }
+      },
+      "submit_one": "Confirm {{count}} annotation",
+      "submit_other": "Confirm {{count}} annotations",
+      "done_one": "{{count}} annotation was confirmed as {{purpose}}.",
+      "done_other": "{{count}} annotations were confirmed as {{purpose}}."
+    },
+    "change": {
+      "action": "Change purpose",
+      "title": "Use this thread as {{purpose}}?",
+      "description_one": "Its confirmed annotation moves with it.",
+      "description_other": "All {{count}} confirmed annotations of the thread move together.",
+      "ok": "Change",
+      "done": "The thread is now used as {{purpose}}."
+    },
+    "withdraw": {
+      "action": "Withdraw confirmation",
+      "title": "Withdraw this confirmation?",
+      "description": "The correction stays in effect but is no longer used as {{purpose}}.",
+      "ok": "Withdraw",
+      "done": "The confirmation was withdrawn."
+    },
+    "revoke": {
+      "action": "Revoke",
+      "title": "Revoke this annotation?",
+      "description": "The result it replaced comes back and the field unlocks.",
+      "ok": "Revoke",
+      "done": "The correction of {{field}} was revoked."
+    },
+    "duplicate": {
+      "title": "Not confirmed",
+      "hint": "Duplicates must serve the same purpose, so confirm this thread as {{purpose}} too, or withdraw the other confirmation.",
+      "matches": {
+        "message_id": "This thread shares a message with a thread used as {{purpose}}.",
+        "gmail_thread_id": "This is the same Gmail thread as one used as {{purpose}}.",
+        "body_fingerprint": "This thread has the same text as one used as {{purpose}}.",
+        "near_duplicate": "This thread is nearly identical to one used as {{purpose}}.",
+        "same_thread": "This thread already has annotations used as {{purpose}}."
+      }
+    }
+  },
   "digests": {
     "listSeparator": ", ",
     "filters": {
@@ -1051,6 +1172,12 @@
       "invalid_email": "Enter a valid email address.",
       "null_not_allowed": "This field cannot be empty.",
       "keyword_cannot_be_allowed": "Keywords can only be blocked.",
+      "annotation_not_active": "This annotation was replaced or revoked. Refresh to see the latest.",
+      "annotation_already_confirmed": "This annotation is already confirmed for the other purpose.",
+      "annotation_not_confirmed": "This annotation is not confirmed.",
+      "confirmation_input_changed": "The thread changed after it was confirmed. Confirm it again.",
+      "annotation_input_unavailable": "The thread has no messages to learn from.",
+      "cross_purpose_duplicate": "A duplicate of this thread already serves the other purpose.",
       "not_found": "The selected item no longer exists.",
       "missing": "A required field is missing.",
       "extra_forbidden": "The request contains an unknown field.",

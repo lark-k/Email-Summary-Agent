@@ -11,14 +11,19 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 
+import { useAnnotations } from '@/api/annotations';
+import { isApiError } from '@/api/client';
+import { useIsAdmin } from '@/api/session';
 import type { MessageDetail, ThreadDetail } from '@/api/threads';
 import { useThread } from '@/api/threads';
-import { isApiError } from '@/api/client';
 import { describeError } from '@/app/errorMessage';
 import { Panel, PanelHeader } from '@/components/Panel';
 import { StatusScreen } from '@/components/StatusScreen';
 import { CategoryTag, GroupTags, PriorityBadge, StatusBadge } from '@/components/ThreadBadges';
 
+import { AnnotateDialog } from './AnnotateDialog';
+import type { AnnotationTarget } from './annotationFields';
+import { AnnotationsPanel } from './AnnotationsPanel';
 import type { BodyMode } from './bodyMode';
 import { BODY_MODES, storeBodyMode, storedBodyMode } from './bodyMode';
 import { DetailSidebar } from './DetailSidebar';
@@ -119,9 +124,15 @@ export function ThreadDetailPage() {
 
 function ThreadView({ thread }: { thread: ThreadDetail }) {
   const { t } = useTranslation();
+  const admin = useIsAdmin();
+  const annotations = useAnnotations(thread.id);
+  const [editing, setEditing] = useState<AnnotationTarget | null>(null);
   const [mode, setMode] = useState<BodyMode>(storedBodyMode);
   const [open, setOpen] = useState(() => initiallyOpen(thread.messages));
   const allOpen = thread.messages.every((m) => open.has(m.id));
+  const onAnnotate = admin ? setEditing : undefined;
+  const active = (annotations.data ?? []).filter((item) => item.status === 'active');
+  const editingMessage = editing && 'message' in editing ? editing.message.id : null;
 
   const changeMode = (next: BodyMode) => {
     setMode(next);
@@ -161,9 +172,11 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
 
       <div className={styles.layout}>
         <div className={styles.main}>
-          <SummaryCard thread={thread} />
+          <SummaryCard thread={thread} onAnnotate={onAnnotate} />
 
-          <Panel index={1} className={styles.messages} aria-labelledby="thread-messages">
+          <AnnotationsPanel thread={thread} annotations={annotations} index={1} />
+
+          <Panel index={2} className={styles.messages} aria-labelledby="thread-messages">
             <PanelHeader
               id="thread-messages"
               title={
@@ -208,6 +221,7 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
                     mode={mode}
                     expanded={open.has(message.id)}
                     onToggle={() => toggle(message.id)}
+                    onAnnotate={onAnnotate}
                   />
                 </li>
               ))}
@@ -215,8 +229,18 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
           </Panel>
         </div>
 
-        <DetailSidebar thread={thread} />
+        <DetailSidebar thread={thread} onAnnotate={onAnnotate} />
       </div>
+
+      <AnnotateDialog
+        thread={thread}
+        target={editing}
+        replaces={active.some(
+          (item) => item.field === editing?.field && item.message_id === editingMessage,
+        )}
+        confirmed={active.filter((item) => item.confirmation_status === 'confirmed').length}
+        onClose={() => setEditing(null)}
+      />
     </>
   );
 }

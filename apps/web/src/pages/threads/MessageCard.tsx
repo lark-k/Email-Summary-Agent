@@ -1,14 +1,17 @@
 import { Typography } from 'antd';
 import dayjs from 'dayjs';
-import { Ban, ChevronDown, Paperclip } from 'lucide-react';
+import { Ban, ChevronDown, Lock, Paperclip } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { MESSAGE_FIELDS } from '@/api/annotations';
 import type { MessageDetail } from '@/api/threads';
 import { GroupTags } from '@/components/ThreadBadges';
-import { isFilterRule } from '@/i18n/codes';
+import { isFieldName, isFilterRule } from '@/i18n/codes';
 
+import type { AnnotationTarget } from './annotationFields';
+import { AnnotateMenu } from './AnnotateTrigger';
 import type { BodyMode } from './bodyMode';
 import { BodyView } from './BodyView';
 import { hueOf, initials } from './text';
@@ -19,11 +22,13 @@ interface MessageCardProps {
   mode: BodyMode;
   expanded: boolean;
   onToggle: () => void;
+  onAnnotate?: (target: AnnotationTarget) => void;
 }
 
-export function MessageCard({ message, mode, expanded, onToggle }: MessageCardProps) {
+export function MessageCard({ message, mode, expanded, onToggle, onAnnotate }: MessageCardProps) {
   const { t } = useTranslation();
   const ruleLabel = (rule: string) => (isFilterRule(rule) ? t(`filterRules.${rule}`) : rule);
+  const fieldLabel = (name: string) => (isFieldName(name) ? t(`fields.${name}`) : name);
   const bodyId = useId();
   const sender = message.from_name || message.from_address || t('threadDetail.unknownSender');
   const kind = message.sender_kind ?? 'unknown';
@@ -75,6 +80,29 @@ export function MessageCard({ message, mode, expanded, onToggle }: MessageCardPr
 
         {expanded && (
           <div id={bodyId} className={styles.messageContent}>
+            {(onAnnotate || message.locked_fields.length > 0) && (
+              <div className={styles.messageActions}>
+                {message.locked_fields.length > 0 && (
+                  <p className={styles.messageLocked}>
+                    <Lock size={12} aria-hidden="true" />
+                    {t('threadDetail.model.lockedFields', {
+                      fields: message.locked_fields
+                        .map(fieldLabel)
+                        .join(t('threadDetail.listSeparator')),
+                    })}
+                  </p>
+                )}
+                {onAnnotate && (
+                  <AnnotateMenu
+                    fields={MESSAGE_FIELDS}
+                    label={t('annotations.menuOf', {
+                      part: t('threadDetail.messageFrom', { sender }),
+                    })}
+                    onSelect={(field) => onAnnotate({ field, message })}
+                  />
+                )}
+              </div>
+            )}
             <dl className={styles.envelope}>
               <dt>{t('threadDetail.envelope.to')}</dt>
               <dd>{message.to_addresses.join(', ') || '–'}</dd>

@@ -1,0 +1,74 @@
+import type { AnnotationField, MessageField, ThreadField } from '@/api/annotations';
+import { MESSAGE_FIELDS } from '@/api/annotations';
+import type { MessageDetail, ThreadDetail } from '@/api/threads';
+
+/** What an annotation corrects: a field of the thread, or of one of its messages. */
+export type AnnotationTarget =
+  { field: ThreadField } | { field: MessageField; message: MessageDetail };
+
+export function isMessageField(field: string): field is MessageField {
+  return (MESSAGE_FIELDS as readonly string[]).includes(field);
+}
+
+/** Text fields where an empty value means "none". */
+const NULLABLE_TEXT = new Set<AnnotationField>(['customer', 'ask']);
+const TEXT = new Set<AnnotationField>(['cleaned_body', 'summary_en', 'summary_zh']);
+
+/** The value the thread shows now, as the API takes it. */
+export function currentValue(target: AnnotationTarget, thread: ThreadDetail): unknown {
+  const row = thread.classification;
+  if ('message' in target) {
+    const { message } = target;
+    switch (target.field) {
+      case 'sender_kind':
+        return message.sender_kind;
+      case 'group_ids':
+        return message.groups.map((group) => group.id).sort((a, b) => a - b);
+      case 'cleaned_body':
+        return message.cleaned_body ?? '';
+      case 'exclusion':
+        return message.exclusion?.kind ?? null;
+    }
+  }
+  switch (target.field) {
+    case 'category':
+      return thread.category;
+    case 'priority':
+      return thread.priority;
+    case 'needs_reply':
+      return row?.signals.includes('awaiting_reply') ?? false;
+    case 'customer':
+      return row?.customer ?? null;
+    case 'is_marketing':
+      return row?.is_marketing ?? null;
+    case 'summary_en':
+      return thread.summary_en ?? '';
+    case 'summary_zh':
+      return thread.summary_zh ?? '';
+    case 'ask':
+      return row?.ask ?? null;
+  }
+}
+
+/** A form value as the API stores it: trimmed text, "none" as null, sorted ids. */
+export function normalizeValue(field: AnnotationField, value: unknown): unknown {
+  if (NULLABLE_TEXT.has(field)) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    return text || null;
+  }
+  if (TEXT.has(field)) return typeof value === 'string' ? value.trim() : '';
+  if (field === 'group_ids') {
+    return [...new Set(Array.isArray(value) ? (value as number[]) : [])].sort((a, b) => a - b);
+  }
+  if (field === 'exclusion') return value || null;
+  return value ?? null;
+}
+
+export function sameValue(field: AnnotationField, a: unknown, b: unknown): boolean {
+  return JSON.stringify(normalizeValue(field, a)) === JSON.stringify(normalizeValue(field, b));
+}
+
+/** Long text fields, which history shows clipped and the editor shows as a text area. */
+export function isLongText(field: AnnotationField): boolean {
+  return TEXT.has(field) || field === 'ask';
+}

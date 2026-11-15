@@ -1,0 +1,207 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import type { Page } from './client';
+import { api, isApiError } from './client';
+import { digestKeys } from './digests';
+import { exclusionKeys } from './exclusions';
+import { threadKeys } from './threads';
+
+export type AnnotationStage = 'parsing' | 'filtering' | 'classification' | 'summary' | 'priority';
+
+/** Fields of one message; the others belong to the thread's classification. */
+export const MESSAGE_FIELDS = ['sender_kind', 'group_ids', 'cleaned_body', 'exclusion'] as const;
+export const THREAD_FIELDS = [
+  'category',
+  'priority',
+  'needs_reply',
+  'customer',
+  'is_marketing',
+  'summary_en',
+  'summary_zh',
+  'ask',
+] as const;
+export type MessageField = (typeof MESSAGE_FIELDS)[number];
+export type ThreadField = (typeof THREAD_FIELDS)[number];
+export type AnnotationField = MessageField | ThreadField;
+
+export const ANNOTATION_STAGES: Record<AnnotationField, AnnotationStage> = {
+  group_ids: 'parsing',
+  sender_kind: 'parsing',
+  cleaned_body: 'parsing',
+  customer: 'parsing',
+  exclusion: 'filtering',
+  is_marketing: 'filtering',
+  category: 'classification',
+  needs_reply: 'classification',
+  summary_en: 'summary',
+  summary_zh: 'summary',
+  ask: 'summary',
+  priority: 'priority',
+};
+
+export const MAX_REASON = 1000;
+
+export type Purpose = 'example' | 'eval_case';
+export const PURPOSES: readonly Purpose[] = ['example', 'eval_case'];
+
+export interface AnnotationItem {
+  id: number;
+  thread_id: number;
+  /** Set for message fields. */
+  message_id: number | null;
+  stage: AnnotationStage;
+  field: AnnotationField;
+  old_value: unknown;
+  new_value: unknown;
+  reason: string;
+  created_by_id: number;
+  created_at: string;
+  /** Only an active annotation overrides the result; a newer one supersedes it. */
+  status: 'active' | 'superseded' | 'revoked';
+  confirmation_status: 'pending' | 'confirmed';
+  purpose: Purpose | null;
+  supersedes_id: number | null;
+  revoked_by_id: number | null;
+  revoked_at: string | null;
+  effective_config_id: number | null;
+}
+
+export interface ConfirmationItem {
+  id: number;
+  annotation_id: number;
+  purpose: Purpose;
+  category: string;
+  active: boolean;
+  confirmed_by_id: number;
+  confirmed_at: string;
+  supersedes_id: number | null;
+  invalidated_by_id: number | null;
+  invalidated_at: string | null;
+  invalidated_reason: string | null;
+}
+
+export interface AnnotationInput {
+  field: AnnotationField;
+  value: unknown;
+  messageId?: number;
+  reason: string;
+}
+
+/** The API's largest page; a thread has far fewer annotations. */
+const PAGE_SIZE = 100;
+
+export const annotationKeys = {
+  thread: (threadId: number) => ['annotations', 'thread', threadId] as const,
+};
+
+/** Every annotation of a thread, newest first, superseded and revoked ones included. */
+export function useAnnotations(threadId: number) {
+  return useQuery({
+    queryKey: annotationKeys.thread(threadId),
+    queryFn: ({ signal }) =>
+      api.get<Page<AnnotationItem>>(`/api/threads/${threadId}/annotations`, {
+        query: { page_size: PAGE_SIZE },
+        signal,
+      }),
+    select: (page) => page.items,
+  });
+}
+
+/** An annotation changes the thread's results, so every view of threads and digests reloads. */
+function useRefreshResults(threadId: number) {
+  const client = useQueryClient();
+  return () =>
+    Promise.all(
+      [
+        annotationKeys.thread(threadId),
+        threadKeys.all,
+        ['overview'],
+        digestKeys.all,
+        exclusionKeys.all,
+      ].map((queryKey) => client.invalidateQueries({ queryKey })),
+    );
+}
+
+/** Overrides the field at once and locks it; the previous active annotation is superseded. */
+export function useAnnotate(threadId: number) {
+  const refresh = useRefreshResults(threadId);
+  return useMutation({
+    mutationFn: ({ field, value, messageId, reason }: AnnotationInput) =>
+      api.post<AnnotationItem>(`/api/threads/${threadId}/annotations`, {
+        stage: ANNOTATION_STAGES[field],
+        field,
+        value,
+        message_id: messageId,
+        reason,
+      }),
+    onSuccess: refresh,
+    meta: { silent: true },
+  });
+}
+
+/** Restores the result the annotation replaced. */
+export function useRevokeAnnotation(threadId: number) {
+  const refresh = useRefreshResults(threadId);
+  return useMutation({
+    mutationFn: (annotationId: number) =>
+      api.post<AnnotationItem>(`/api/annotations/${annotationId}/revoke`),
+    onSuccess: refresh,
+  });
+}
+
+function useRefreshAnnotations(threadId: number) {
+  const client = useQueryClient();
+  return () => client.invalidateQueries({ queryKey: annotationKeys.thread(threadId) });
+}
+
+/**
+ * Without a purpose, the thread keeps the purpose of its confirmed annotations, or gets one
+ * by a stable hash stratified by category.
+ */
+export function useConfirmAnnotation(threadId: number) {
+  const refresh = useRefreshAnnotations(threadId);
+  return useMutation({
+    mutationFn: ({ annotationId, purpose }: { annotationId: number; purpose?: Purpose }) =>
+      api.post<ConfirmationItem>(
+        `/api/annotations/${annotationId}/confirm`,
+        purpose ? { purpose } : undefined,
+      ),
+    onSettled: refresh,
+    meta: { silent: true },
+  });
+}
+
+/** Moves every confirmed annotation of the thread to the other purpose. */
+export function useChangePurpose(threadId: number) {
+  const refresh = useRefreshAnnotations(threadId);
+  return useMutation({
+    mutationFn: ({ annotationId, purpose }: { annotationId: number; purpose: Purpose }) =>
+      api.put<{ confirmations: ConfirmationItem[] }>(`/api/annotations/${annotationId}/purpose`, {
+        purpose,
+      }),
+    onSuccess: refresh,
+    meta: { silent: true },
+  });
+}
+
+/** A confirmation refused because a near-identical thread already serves the other purpose. */
+export interface DuplicateConflict {
+  match: 'message_id' | 'gmail_thread_id' | 'body_fingerprint' | 'near_duplicate' | 'same_thread';
+  annotation_id: number;
+  purpose: Purpose;
+}
+
+export function duplicateConflictOf(error: unknown): DuplicateConflict | null {
+  if (!isApiError(error)) return null;
+  const detail = error.details.find((item) => item.code === 'cross_purpose_duplicate');
+  return detail ? (detail as unknown as DuplicateConflict) : null;
+}
+
+export function useWithdrawConfirmation(threadId: number) {
+  const refresh = useRefreshAnnotations(threadId);
+  return useMutation({
+    mutationFn: (annotationId: number) =>
+      api.post<ConfirmationItem>(`/api/annotations/${annotationId}/unconfirm`),
+    onSuccess: refresh,
+  });
+}

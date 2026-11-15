@@ -4,12 +4,15 @@ import { BookOpenCheck, Fingerprint, Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import type { ThreadField } from '@/api/annotations';
 import type { ClassificationDetail, ThreadDetail } from '@/api/threads';
 import { Panel, PanelHeader } from '@/components/Panel';
 import { CategoryTag, GroupTags, PriorityBadge, StatusBadge } from '@/components/ThreadBadges';
 import { isFieldName, isReviewReason } from '@/i18n/codes';
 import { useFormat } from '@/i18n/format';
 
+import type { AnnotationTarget } from './annotationFields';
+import { AnnotateButton } from './AnnotateTrigger';
 import styles from './ThreadDetailPage.module.css';
 
 const HASH_PREVIEW = 12;
@@ -30,17 +33,33 @@ function useDate() {
 }
 
 /** Category, review state and the other stored model fields. */
-function ModelOutput({ thread, index }: { thread: ThreadDetail; index: number }) {
+function ModelOutput({
+  thread,
+  index,
+  onAnnotate,
+}: {
+  thread: ThreadDetail;
+  index: number;
+  onAnnotate?: (target: AnnotationTarget) => void;
+}) {
   const { t } = useTranslation();
   const date = useDate();
   const row = thread.classification;
   const field = (name: string) => (isFieldName(name) ? t(`fields.${name}`) : name);
-  const locked = (name: string) =>
-    row?.locked_fields.includes(name) ? (
-      <Tooltip title={t('threadDetail.model.lockedHint')}>
-        <Lock size={12} className={styles.lock} aria-label={t('threadDetail.model.locked')} />
-      </Tooltip>
-    ) : null;
+  const answer = (value: boolean | null | undefined) =>
+    value === null || value === undefined
+      ? '–'
+      : t(value ? 'threadDetail.model.yes' : 'threadDetail.model.no');
+  const tools = (name: ThreadField) => (
+    <>
+      {row?.locked_fields.includes(name) && (
+        <Tooltip title={t('threadDetail.model.lockedHint')}>
+          <Lock size={12} className={styles.lock} aria-label={t('threadDetail.model.locked')} />
+        </Tooltip>
+      )}
+      {onAnnotate && <AnnotateButton field={name} onClick={() => onAnnotate({ field: name })} />}
+    </>
+  );
 
   return (
     <Panel index={index} aria-labelledby="thread-model">
@@ -60,30 +79,32 @@ function ModelOutput({ thread, index }: { thread: ThreadDetail; index: number })
             name={thread.category_name}
             pending={thread.pending}
           />
-          {locked('category')}
+          {tools('category')}
         </Row>
         <Row label={t('threads.columns.priority')}>
           <PriorityBadge priority={thread.priority} />
-          {locked('priority')}
+          {tools('priority')}
         </Row>
         <Row label={t('threads.columns.status')}>
           <StatusBadge status={thread.status} />
         </Row>
-        {row && (
+        {(row || onAnnotate) && (
           <>
+            <Row label={t('fields.needs_reply')}>
+              {answer(row ? row.signals.includes('awaiting_reply') : null)}
+              {tools('needs_reply')}
+            </Row>
             <Row label={t('threadDetail.model.customer')}>
-              {row.customer ?? '–'}
-              {locked('customer')}
+              {row?.customer ?? '–'}
+              {tools('customer')}
             </Row>
             <Row label={t('threadDetail.model.marketing')}>
-              {row.is_marketing === null
-                ? '–'
-                : t(row.is_marketing ? 'threadDetail.model.yes' : 'threadDetail.model.no')}
-              {locked('is_marketing')}
+              {answer(row?.is_marketing)}
+              {tools('is_marketing')}
             </Row>
-            <Row label={t('threadDetail.model.source')}>{t(`sources.${row.source}`)}</Row>
           </>
         )}
+        {row && <Row label={t('threadDetail.model.source')}>{t(`sources.${row.source}`)}</Row>}
       </dl>
       {row && row.review_reasons.length > 0 && (
         <div className={styles.review}>
@@ -221,10 +242,16 @@ function Facts({ thread, index }: { thread: ThreadDetail; index: number }) {
   );
 }
 
-export function DetailSidebar({ thread }: { thread: ThreadDetail }) {
+export function DetailSidebar({
+  thread,
+  onAnnotate,
+}: {
+  thread: ThreadDetail;
+  onAnnotate?: (target: AnnotationTarget) => void;
+}) {
   return (
     <aside className={styles.sidebar}>
-      <ModelOutput thread={thread} index={2} />
+      <ModelOutput thread={thread} index={2} onAnnotate={onAnnotate} />
       <Configuration row={thread.classification} index={3} />
       <Examples row={thread.classification} index={4} />
       <Facts thread={thread} index={5} />
