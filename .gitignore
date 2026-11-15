@@ -1,5 +1,6 @@
 # Local-only planning notes
 Docs/plan.zh-CN.md
+Docs/demo-guide.zh-CN.md
 
 # Environment and secrets
 .env
@@ -26,6 +27,8 @@ venv/
 htmlcov/
 digest-preview/
 outbox/
+# Demo mail, generated with dates relative to the day it is loaded.
+evals/samples/demo/mail/
 
 # Node
 node_modules/
