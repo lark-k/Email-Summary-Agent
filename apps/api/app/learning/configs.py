@@ -133,6 +133,13 @@ def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
                 "thresholds": settings.low_confidence_overrides,
                 "max_messages": settings.classification_max_messages,
             },
+            "retrieval": {
+                "method": "fulltext",
+                "limit": settings.example_retrieval_limit,
+                "min_score": settings.example_retrieval_min_score,
+                "per_category": settings.example_retrieval_per_category,
+                "pool": settings.example_retrieval_pool,
+            },
             "model": {name: getattr(settings, name) for name in MODEL_FIELDS},
             "embedding": None,
             "digest_sender": settings.digest_sender,

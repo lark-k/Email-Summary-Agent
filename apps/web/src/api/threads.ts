@@ -70,12 +70,15 @@ export interface MessageDetail {
   exclusion: ExclusionInfo | null;
 }
 
-/** One retrieved example the prompt used; recorded once example retrieval is on. */
+/** One retrieved example the prompt used. */
 export interface ExampleUsed {
   example_id?: number;
   example_set_version_id?: number;
   method?: string;
   score?: number;
+  category?: string;
+  category_name?: string;
+  subject?: string | null;
   [key: string]: unknown;
 }
 

@@ -184,34 +184,46 @@ function Examples({ row, index }: { row: ClassificationDetail | null; index: num
         </div>
       ) : (
         <ol className={styles.examples}>
-          {examples.map((example, i) => (
-            <li key={example.example_id ?? i}>
-              <span className={styles.exampleId}>
-                {example.example_id !== undefined
-                  ? t('threadDetail.examples.id', { id: example.example_id })
-                  : t('threadDetail.examples.unnamed')}
-              </span>
-              <span className={styles.exampleMeta}>
-                {[
-                  example.method,
-                  example.example_set_version_id !== undefined &&
-                    t('threadDetail.examples.version', { id: example.example_set_version_id }),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-              {typeof example.score === 'number' && (
-                <span className={styles.score}>
-                  <span className={styles.scoreBar} aria-hidden="true">
-                    <span style={{ width: `${Math.min(1, Math.max(0, example.score)) * 100}%` }} />
-                  </span>
-                  <span className="tabular">
-                    {format.number(Math.round(example.score * 100) / 100)}
-                  </span>
+          {examples.map((example, i) => {
+            const about = [example.category_name ?? example.category, example.subject]
+              .filter((part) => typeof part === 'string' && part.length > 0)
+              .join(' · ');
+            return (
+              <li key={example.example_id ?? i}>
+                <span className={styles.exampleId}>
+                  {example.example_id !== undefined
+                    ? t('threadDetail.examples.id', { id: example.example_id })
+                    : t('threadDetail.examples.unnamed')}
                 </span>
-              )}
-            </li>
-          ))}
+                <span className={styles.exampleMeta}>
+                  {[
+                    example.method,
+                    example.example_set_version_id !== undefined &&
+                      t('threadDetail.examples.version', { id: example.example_set_version_id }),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+                {about && (
+                  <span className={styles.exampleSubject} title={about}>
+                    {about}
+                  </span>
+                )}
+                {typeof example.score === 'number' && (
+                  <span className={styles.score}>
+                    <span className={styles.scoreBar} aria-hidden="true">
+                      <span
+                        style={{ width: `${Math.min(1, Math.max(0, example.score)) * 100}%` }}
+                      />
+                    </span>
+                    <span className="tabular">
+                      {format.number(Math.round(example.score * 100) / 100)}
+                    </span>
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ol>
       )}
     </Panel>

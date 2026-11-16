@@ -837,9 +837,18 @@
   color: var(--color-muted);
 }
 
+.exampleSubject {
+  grid-column: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .score {
   grid-column: 2;
-  grid-row: 1 / span 2;
+  grid-row: 1 / span 3;
   display: inline-flex;
   align-items: center;
   gap: 6px;

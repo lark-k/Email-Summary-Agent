@@ -123,6 +123,11 @@ class Settings(BaseSettings):
     example_redact_order: bool = True
     example_max_chars: int = Field(default=2000, ge=100, le=10000)
     example_max_messages: int = Field(default=3, ge=1, le=10)
+    # Full-text retrieval from the activated example set. Copied into new snapshots.
+    example_retrieval_limit: int = Field(default=5, ge=1, le=20)
+    example_retrieval_min_score: float = Field(default=0.4, ge=0.0, le=1.0)
+    example_retrieval_per_category: int = Field(default=2, ge=1, le=10)
+    example_retrieval_pool: int = Field(default=40, ge=1, le=200)
 
     # Daily deterministic mining, counting distinct confirmed example-purpose threads.
     suggestion_lookback_days: int = Field(default=30, ge=1, le=365)

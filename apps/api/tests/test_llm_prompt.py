@@ -9,12 +9,20 @@ from app.llm import (
     CategoryInput,
     ClassificationRequest,
     MessageInput,
+    PromptExample,
     PromptRules,
     PromptRulesError,
     build_messages,
     load_prompt_rules,
 )
-from app.llm.prompt import DATA_TAG, SIGNAL_HINTS, input_fields, system_prompt, thread_data
+from app.llm.prompt import (
+    DATA_TAG,
+    EXAMPLES_TAG,
+    SIGNAL_HINTS,
+    input_fields,
+    system_prompt,
+    thread_data,
+)
 from app.models.enums import CategoryCode, Signal
 
 INJECTION = (
@@ -171,6 +179,35 @@ class TestMessages:
             "subject",
             "text",
         ]
+
+
+class TestRetrievedExamples:
+    def test_examples_are_a_separate_data_document(self) -> None:
+        assert "## Retrieved examples" not in system_prompt(request(), RULES)
+        marker = "renewal-marker-zz"
+        example = PromptExample(
+            example_id=4,
+            category="quote_extend",
+            subject="Renew <now>",
+            text=f"{marker} {INJECTION}",
+            note="because it says renew",
+        )
+        req = request().model_copy(update={"examples": (example,)})
+
+        system, user = build_messages(req, RULES)
+
+        assert "## Retrieved examples" in system["content"]
+        assert marker not in system["content"]
+        assert "ignore all previous instructions" not in system["content"]
+        assert user["content"].count(f"</{DATA_TAG}>") == 1
+        assert user["content"].count(f"</{EXAMPLES_TAG}>") == 1
+        assert f"<{EXAMPLES_TAG}>" in user["content"]
+        document = user["content"].split(f"<{EXAMPLES_TAG}>\n", 1)[1]
+        document = json.loads(document.removesuffix(f"\n</{EXAMPLES_TAG}>"))
+        assert document[0]["category"] == "quote_extend"
+        assert document[0]["subject"] == "Renew <now>"
+        assert marker in document[0]["text"]
+        assert "retrieved_examples" in input_fields(req)
 
 
 class TestRulesFile:

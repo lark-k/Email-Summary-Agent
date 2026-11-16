@@ -17,6 +17,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.core.config import Settings
+from app.learning.retrieval import retrieve_examples, used_record
 from app.llm import (
     CategoryInput,
     ClassificationRequest,
@@ -24,6 +25,7 @@ from app.llm import (
     LLMClient,
     LLMError,
     MessageInput,
+    PromptExample,
     TokenLimitExceeded,
     TokenUsage,
     classify,
@@ -160,10 +162,23 @@ def classify_threads(
             report.uncleaned += 1
             continue
 
+        version_id = effective.example_set_version_id if effective is not None else None
+        retrieved = (
+            retrieve_examples(
+                session,
+                thread=thread,
+                messages=recent,
+                version_id=version_id,
+                snapshot=effective.snapshot,
+            )
+            if effective is not None and version_id is not None
+            else []
+        )
         request = ClassificationRequest(
             subject=thread.subject,
             messages=tuple(_message_input(m) for m in recent),
             categories=offered,
+            examples=tuple(_prompt_example(item) for item in retrieved),
             processing_config=effective.snapshot if effective else None,
         )
         try:
@@ -188,6 +203,9 @@ def classify_threads(
             session.add(row)
             thread.classification = row
         reasons = _store(row, result, customer[-1], category_ids, policy)
+        row.examples_used = (
+            [used_record(item, version_id) for item in retrieved] if version_id is not None else []
+        )
         row.effective_config_id = effective.id if effective else None
         row.effective_config_hash = effective.content_hash if effective else None
         report.classified += 1
@@ -230,6 +248,16 @@ def is_cached(
 
 def _order(message: Message) -> tuple[Any, int]:
     return (message.internal_date, message.id)
+
+
+def _prompt_example(item: Any) -> PromptExample:
+    return PromptExample(
+        example_id=item.example_id,
+        category=item.category,
+        subject=item.subject,
+        text=item.text,
+        note=item.note,
+    )
 
 
 def _message_input(message: Message) -> MessageInput:

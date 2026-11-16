@@ -5,6 +5,7 @@ from app.llm.base import (
     LLMError,
     LLMResponse,
     MessageInput,
+    PromptExample,
     TokenUsage,
 )
 from app.llm.budget import DbTokenBudget, MemoryTokenBudget, TokenBudget, TokenLimitExceeded
@@ -38,6 +39,7 @@ __all__ = [
     "MessageInput",
     "OpenAICompatClient",
     "ParsedOutput",
+    "PromptExample",
     "PromptRules",
     "PromptRulesError",
     "TokenBudget",

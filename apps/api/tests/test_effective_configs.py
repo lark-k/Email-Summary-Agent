@@ -82,6 +82,13 @@ def test_bootstrap_is_idempotent_and_omits_credentials(db_session: Session) -> N
     assert "DO-NOT-STORE" not in canonical_json(first.snapshot)
     assert "llm_api_key" not in canonical_json(first.snapshot)
     assert first.example_set_version_id is None
+    assert first.snapshot["retrieval"] == {
+        "method": "fulltext",
+        "limit": 5,
+        "min_score": 0.4,
+        "per_category": 2,
+        "pool": 40,
+    }
     assert first.snapshot["pipeline"]["prompt_rules"]["instructions"]
     assert first.snapshot["pipeline"]["cleaning_rules"]["quote_headers"]
     assert len(first.snapshot["pipeline"]["categories"]) == 13

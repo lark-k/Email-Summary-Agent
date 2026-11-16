@@ -123,7 +123,15 @@ describe('thread detail page', () => {
             locked_fields: ['category'],
             source: 'annotation_override',
             examples_used: [
-              { example_id: 12, example_set_version_id: 3, method: 'fulltext', score: 0.82 },
+              {
+                example_id: 12,
+                example_set_version_id: 3,
+                method: 'fulltext',
+                score: 0.82,
+                category: 'quote_extend',
+                category_name: 'Quote( Extend)',
+                subject: 'Renewal for 50 seats',
+              },
             ],
           },
           messages: [
@@ -145,6 +153,7 @@ describe('thread detail page', () => {
     const examples = region('Reference examples');
     expect(within(examples).getByText('Example #12')).toBeInTheDocument();
     expect(within(examples).getByText('fulltext · Set v3')).toBeInTheDocument();
+    expect(within(examples).getByText('Quote( Extend) · Renewal for 50 seats')).toBeInTheDocument();
     expect(within(examples).getByText('0.82')).toBeInTheDocument();
   });
 
