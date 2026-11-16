@@ -119,9 +119,10 @@ class TestSelection:
         assert [item.example_id for item in chosen([weak, strong], query_domains=same_domain)] == [
             2
         ]
-        assert [
-            item.example_id for item in chosen([other, close], query_domains=same_domain)
-        ] == [3, 4]
+        assert [item.example_id for item in chosen([other, close], query_domains=same_domain)] == [
+            3,
+            4,
+        ]
 
     def test_prefers_confused_categories_and_caps_each_one(self) -> None:
         extend = hit(example_id=1, score=0.90, category="quote_extend")
@@ -165,9 +166,7 @@ def test_search_text_splits_words_and_cjk_pairs(db_session: Session) -> None:
     assert pairs == "请续 续费 费报 报价"
 
 
-def test_similar_mail_outranks_an_unrelated_example(
-    admin: TestClient, db_session: Session
-) -> None:
+def test_similar_mail_outranks_an_unrelated_example(admin: TestClient, db_session: Session) -> None:
     renewal = new_annotation(admin, db_session, "renew", RENEWAL, value="quote_extend")
     confirm(admin, renewal, "example")
     reset = new_annotation(admin, db_session, "reset", RESET, value="tech_support_reset")

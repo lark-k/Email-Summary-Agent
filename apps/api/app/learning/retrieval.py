@@ -105,9 +105,7 @@ def retrieve_examples(
     match = func.to_tsquery("simple", tsquery)
     # Fraction of the query's own rank, so a few shared common words stay below the floor.
     raw = func.ts_rank_cd(document, match)
-    query_rank = func.ts_rank_cd(
-        func.to_tsvector("simple", func.example_search_text(query)), match
-    )
+    query_rank = func.ts_rank_cd(func.to_tsvector("simple", func.example_search_text(query)), match)
     score = raw / func.nullif(query_rank, 0)
     rows = session.execute(
         eligible_query()
