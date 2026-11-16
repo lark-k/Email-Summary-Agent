@@ -208,7 +208,9 @@ def test_file_and_model_edits_are_candidates(admin: TestClient, app: Any) -> Non
     state = admin.get("/api/configs").json()
     assert state["active"] == before
     assert state["candidate"]["snapshot"]["model"]["llm_model"] == "candidate-model"
-    assert admin.post("/api/configs/activate").status_code == 404
+    refused = admin.post("/api/configs/activate")
+    assert refused.status_code == 422
+    assert admin.get("/api/configs").json()["active"]["id"] == before["id"]
 
 
 def test_pipeline_uses_current_values_and_records_the_same_hash(
