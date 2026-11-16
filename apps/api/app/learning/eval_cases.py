@@ -7,18 +7,38 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.learning.annotations import conflict
+from app.learning.batch import (
+    BatchEstimate,
+    BatchJob,
+    BatchLimits,
+    completion_reserve,
+    estimate_requests,
+    execute,
+    finish_job,
+    judge_plan,
+    offered_categories,
+    open_job,
+)
 from app.learning.configs import config_hash
-from app.learning.metrics import EvalReport, ScoredCase
+from app.learning.metrics import EvalReport, ScoredCase, score_cases
+from app.llm import (
+    ClassificationRequest,
+    ClassificationResult,
+    LLMClient,
+    MessageInput,
+    TokenBudget,
+)
 from app.models import (
     Annotation,
     AnnotationConfirmation,
     Classification,
+    EffectiveConfig,
     EvalCase,
     EvalResult,
     EvalRun,
     Message,
 )
-from app.models.enums import SenderKind
+from app.models.enums import CategoryCode, SenderKind
 
 logger = structlog.get_logger(__name__)
 
@@ -131,3 +151,110 @@ def save_eval_run(
 
 def _clip(value: str, limit: int) -> str:
     return value.strip()[:limit]
+
+
+def estimate_evaluation(
+    session: Session, *, effective: EffectiveConfig | None, limits: BatchLimits
+) -> BatchEstimate:
+    """Held-out conversations and their token upper bound. Does not call the model."""
+    items = _eval_items(session, effective)
+    return estimate_requests(
+        [request for _case, request in items], max_output_tokens=_eval_reserve(items, limits)
+    )
+
+
+def run_evaluation(
+    session: Session,
+    *,
+    client: LLMClient,
+    effective: EffectiveConfig | None,
+    limits: BatchLimits,
+    budget: TokenBudget | None = None,
+) -> BatchJob:
+    """Classify every frozen case inside the batch limits, then store one complete run.
+
+    A case that does not fit the batch size or the remaining budget is not called. A run
+    that stops early is not saved, so a partial set cannot be compared as the held-out set.
+    This does not send a digest.
+    """
+    items = _eval_items(session, effective)
+    plan = judge_plan(
+        estimate_requests(
+            [request for _case, request in items], max_output_tokens=_eval_reserve(items, limits)
+        ),
+        limits=limits,
+        budget=budget,
+    )
+    job = open_job(session, kind="eval", plan=plan)
+    if not plan.allowed:
+        return job
+    execution = execute(
+        session,
+        job,
+        client,
+        [request for _case, request in items],
+        limits=limits,
+        budget=budget,
+    )
+    if execution.stop != "completed" or any(call.error for call in execution.calls):
+        finish_job(session, job, "failed" if execution.stop == "completed" else execution.stop)
+        return job
+    scored = [_scored(case, call.result) for case, call in zip(items, execution.calls, strict=True)]
+    save_eval_run(
+        session,
+        [(case, item) for (case, _request), item in zip(items, scored, strict=True)],
+        score_cases(scored),
+        effective_config_id=effective.id if effective else None,
+        example_set_version_id=effective.example_set_version_id if effective else None,
+    )
+    finish_job(session, job, "completed")
+    return job
+
+
+def _eval_items(
+    session: Session, effective: EffectiveConfig | None
+) -> list[tuple[EvalCase, ClassificationRequest]]:
+    offered = offered_categories(session, effective)
+    config = effective.snapshot if effective else None
+    items: list[tuple[EvalCase, ClassificationRequest]] = []
+    cases = session.scalars(select(EvalCase).order_by(EvalCase.id)).all()
+    if cases and not offered:
+        raise conflict("eval_categories_required")
+    for case in cases:
+        items.append(
+            (
+                case,
+                ClassificationRequest(
+                    subject=case.subject,
+                    messages=(
+                        MessageInput(
+                            sender_address="held-out@evaluation.invalid",
+                            sent_at=case.created_at,
+                            text=case.text,
+                        ),
+                    ),
+                    categories=offered,
+                    processing_config=config,
+                ),
+            )
+        )
+    return items
+
+
+def _eval_reserve(items: list[tuple[EvalCase, ClassificationRequest]], limits: BatchLimits) -> int:
+    if not items:
+        return limits.max_output_tokens
+    return completion_reserve(items[0][1], limits)
+
+
+def _scored(
+    item: tuple[EvalCase, ClassificationRequest], result: ClassificationResult | None
+) -> ScoredCase:
+    case = item[0]
+    output = getattr(result, "output", None)
+    return ScoredCase(
+        expected=case.category,
+        predicted=output.category.value if output is not None else CategoryCode.UNCLASSIFIED.value,
+        expected_marketing=case.is_marketing,
+        predicted_marketing=bool(output.is_marketing) if output is not None else False,
+    )

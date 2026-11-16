@@ -4,6 +4,7 @@ from app.models.annotation import Annotation
 from app.models.annotation_confirmation import AnnotationConfirmation
 from app.models.app_setting import AppSetting
 from app.models.base import Base
+from app.models.batch_job import BatchJob
 from app.models.category import UNCLASSIFIED_CODE, Category, PriorityRule
 from app.models.classification import Classification
 from app.models.config_audit import ConfigAudit
@@ -31,6 +32,7 @@ __all__ = [
     "AppSetting",
     "AppUser",
     "Base",
+    "BatchJob",
     "Category",
     "Classification",
     "Delivery",

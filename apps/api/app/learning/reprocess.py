@@ -14,7 +14,26 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.errors import AppError, ErrorCode
 from app.learning.annotations import conflict
-from app.llm import ClassificationRequest, LLMClient, LLMError, classify
+from app.learning.batch import (
+    BatchEstimate,
+    BatchJob,
+    BatchLimits,
+    completion_reserve,
+    estimate_requests,
+    execute,
+    finish_job,
+    judge_plan,
+    offered_categories,
+    open_job,
+)
+from app.llm import (
+    ClassificationRequest,
+    LLMClient,
+    LLMError,
+    TokenBudget,
+    TokenLimitExceeded,
+    classify,
+)
 from app.models import Category, Classification, EffectiveConfig, Message, ReprocessProposal, Thread
 from app.models.enums import CategoryCode, Signal
 from app.pipeline.classify import ClassificationPolicy, customer_messages
@@ -43,55 +62,81 @@ def reprocess_range(
     policy: ClassificationPolicy,
 ) -> list[ReprocessProposal]:
     """Classify every thread with customer mail in ``[start, end)``, cache included."""
-    if start >= end:
-        raise conflict("reprocess_range_invalid")
-    categories = session.scalars(select(Category)).all()
-    codes = {row.id: row.code for row in categories}
-    threads = session.scalars(
-        select(Thread)
-        .where(
-            Thread.last_customer_message_at >= start,
-            Thread.last_customer_message_at < end,
-        )
-        .options(
-            selectinload(Thread.messages).selectinload(Message.exclusion),
-            selectinload(Thread.classification),
-        )
-        .order_by(Thread.id)
-    ).all()
+    work, codes = _reprocess_work(session, start=start, end=end, effective=effective, policy=policy)
     proposals: list[ReprocessProposal] = []
-    offered = _offered(effective, categories)
-    for thread in threads:
-        customer = customer_messages(thread.messages)
-        if not customer:
-            continue
-        recent = customer[-policy.max_messages :]
-        if any(message.cleaned_body is None for message in recent):
-            continue
-        request = ClassificationRequest(
-            subject=thread.subject,
-            messages=tuple(_message_input(message) for message in recent),
-            categories=offered,
-            processing_config=effective.snapshot if effective else None,
-        )
+    for thread, request in work:
         try:
             result = classify(client, request)
+        except TokenLimitExceeded:
+            logger.warning("reprocess_budget_exhausted", thread_id=thread.id)
+            break
         except LLMError:
             logger.warning("reprocess_failed", thread_id=thread.id)
             continue
-        proposed = _proposed(result)
-        proposal = _pending(session, thread.id)
-        if proposal is None:
-            proposal = ReprocessProposal(thread_id=thread.id, status="pending")
-            session.add(proposal)
-        proposal.effective_config_id = effective.id if effective else None
-        proposal.classified_message_id = customer[-1].id
-        proposal.proposed = proposed
-        proposal.diff = _diff(thread.classification, proposed, codes)
-        proposals.append(proposal)
+        proposals.append(_save_proposal(session, thread, result, effective, codes))
     session.flush()
     logger.info("reprocess_proposed", count=len(proposals))
     return proposals
+
+
+def estimate_reprocess(
+    session: Session,
+    *,
+    start: datetime,
+    end: datetime,
+    effective: EffectiveConfig | None,
+    policy: ClassificationPolicy,
+    limits: BatchLimits,
+) -> BatchEstimate:
+    """Conversation count and token upper bound for the range. Does not call the model."""
+    work, _codes = _reprocess_work(
+        session, start=start, end=end, effective=effective, policy=policy
+    )
+    reserve = _reserve(work, limits)
+    return estimate_requests([request for _thread, request in work], max_output_tokens=reserve)
+
+
+def run_reprocess(
+    session: Session,
+    *,
+    start: datetime,
+    end: datetime,
+    client: LLMClient,
+    effective: EffectiveConfig | None,
+    policy: ClassificationPolicy,
+    limits: BatchLimits,
+    budget: TokenBudget | None = None,
+) -> BatchJob:
+    """Estimate the range, then classify it inside the batch, budget and cancel limits.
+
+    Proposals stay pending. This does not send a digest.
+    """
+    work, codes = _reprocess_work(session, start=start, end=end, effective=effective, policy=policy)
+    reserve = _reserve(work, limits)
+    plan = judge_plan(
+        estimate_requests([request for _thread, request in work], max_output_tokens=reserve),
+        limits=limits,
+        budget=budget,
+    )
+    job = open_job(session, kind="reprocess", plan=plan)
+    if not plan.allowed:
+        return job
+    execution = execute(
+        session,
+        job,
+        client,
+        [request for _thread, request in work],
+        limits=limits,
+        budget=budget,
+    )
+    for (thread, _request), outcome in zip(work, execution.calls, strict=False):
+        if outcome.error == "failed" or outcome.result is None:
+            logger.warning("reprocess_failed", thread_id=thread.id)
+            continue
+        _save_proposal(session, thread, outcome.result, effective, codes)
+    finish_job(session, job, execution.stop)
+    session.flush()
+    return job
 
 
 def apply_proposal(session: Session, proposal_id: int) -> Classification:
@@ -138,18 +183,75 @@ def discard_proposal(session: Session, proposal_id: int) -> ReprocessProposal:
     return proposal
 
 
-def _offered(effective: EffectiveConfig | None, categories: Any) -> tuple[Any, ...]:
-    from app.llm import CategoryInput
-
-    if effective is not None:
-        return tuple(
-            CategoryInput(**{key: value for key, value in row.items() if key != "id"})
-            for row in effective.snapshot["pipeline"]["categories"]
+def _reprocess_work(
+    session: Session,
+    *,
+    start: datetime,
+    end: datetime,
+    effective: EffectiveConfig | None,
+    policy: ClassificationPolicy,
+) -> tuple[list[tuple[Thread, ClassificationRequest]], dict[int, str]]:
+    if start >= end:
+        raise conflict("reprocess_range_invalid")
+    codes = {row.id: row.code for row in session.scalars(select(Category))}
+    offered = offered_categories(session, effective)
+    threads = session.scalars(
+        select(Thread)
+        .where(
+            Thread.last_customer_message_at >= start,
+            Thread.last_customer_message_at < end,
         )
-    return tuple(
-        CategoryInput(code=CategoryCode(row.code), name=row.name, description=row.description_en)
-        for row in categories
-    )
+        .options(
+            selectinload(Thread.messages).selectinload(Message.exclusion),
+            selectinload(Thread.classification),
+        )
+        .order_by(Thread.id)
+    ).all()
+    work: list[tuple[Thread, ClassificationRequest]] = []
+    for thread in threads:
+        customer = customer_messages(thread.messages)
+        if not customer:
+            continue
+        recent = customer[-policy.max_messages :]
+        if any(message.cleaned_body is None for message in recent):
+            continue
+        request = ClassificationRequest(
+            subject=thread.subject,
+            messages=tuple(_message_input(message) for message in recent),
+            categories=offered,
+            processing_config=effective.snapshot if effective else None,
+        )
+        work.append((thread, request))
+    return work, codes
+
+
+def _save_proposal(
+    session: Session,
+    thread: Thread,
+    result: Any,
+    effective: EffectiveConfig | None,
+    codes: dict[int, str],
+) -> ReprocessProposal:
+    proposal = _pending(session, thread.id)
+    if proposal is None:
+        proposal = ReprocessProposal(thread_id=thread.id, status="pending")
+        session.add(proposal)
+    proposal.effective_config_id = effective.id if effective else None
+    proposal.classified_message_id = _latest_customer_id(thread)
+    proposal.proposed = _proposed(result)
+    proposal.diff = _diff(thread.classification, proposal.proposed, codes)
+    return proposal
+
+
+def _latest_customer_id(thread: Thread) -> int:
+    customer = customer_messages(thread.messages)
+    return customer[-1].id
+
+
+def _reserve(work: list[tuple[Thread, ClassificationRequest]], limits: BatchLimits) -> int:
+    if not work:
+        return limits.max_output_tokens
+    return completion_reserve(work[0][1], limits)
 
 
 def _message_input(message: Message) -> Any:

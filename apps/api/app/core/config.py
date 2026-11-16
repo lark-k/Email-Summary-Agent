@@ -113,6 +113,10 @@ class Settings(BaseSettings):
     llm_max_output_tokens: int = Field(default=1024, ge=1)
     # Prompt plus completion tokens per natural day in `timezone`, across all models.
     llm_daily_token_limit: int = Field(default=2_000_000, ge=1)
+    # One reprocess or evaluation job classifies at most this many conversations.
+    batch_size: int = Field(default=50, ge=1, le=1000)
+    # Model calls in flight during that job. Results are written one at a time.
+    batch_concurrency: int = Field(default=1, ge=1, le=32)
     # Prompt instructions and category distinctions (TOML); `app/llm/prompt_rules.toml`
     # when unset.
     llm_prompt_file: Path | None = None

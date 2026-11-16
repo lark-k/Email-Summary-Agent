@@ -55,6 +55,8 @@ ENV_VARS = (
     "LLM_TEMPERATURE",
     "LLM_MAX_OUTPUT_TOKENS",
     "LLM_DAILY_TOKEN_LIMIT",
+    "BATCH_SIZE",
+    "BATCH_CONCURRENCY",
     "LLM_PROMPT_FILE",
     "EXAMPLE_RETRIEVAL_LIMIT",
     "EXAMPLE_RETRIEVAL_MIN_SCORE",
@@ -131,6 +133,8 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.llm_temperature == 0.0
     assert settings.llm_max_output_tokens == 1024
     assert settings.llm_daily_token_limit == 2_000_000
+    assert settings.batch_size == 50
+    assert settings.batch_concurrency == 1
     assert settings.llm_prompt_file is None
     assert settings.log_level == "INFO"
     assert settings.log_format == "json"
@@ -406,6 +410,32 @@ def test_llm_settings_read_from_environment(
     assert settings.llm_model == "gpt-4o-mini"
     assert settings.llm_daily_token_limit == 5000
     assert settings.llm_prompt_file == tmp_path / "prompt.toml"
+
+
+def test_batch_limits_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BATCH_SIZE", "20")
+    monkeypatch.setenv("BATCH_CONCURRENCY", "4")
+
+    settings = make_settings()
+
+    assert settings.batch_size == 20
+    assert settings.batch_concurrency == 4
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("BATCH_SIZE", "0"),
+        ("BATCH_SIZE", "1001"),
+        ("BATCH_CONCURRENCY", "0"),
+        ("BATCH_CONCURRENCY", "33"),
+    ],
+)
+def test_batch_limits_are_bounded(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        make_settings()
 
 
 def test_empty_llm_api_key_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
