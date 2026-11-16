@@ -1,7 +1,15 @@
 import type { SnapshotChange } from '@/api/configs';
 import en from '@/locales/en.json';
 
-export const OPTIMIZATION_SECTIONS = ['confirmations', 'suggestions', 'changes'] as const;
+export const OPTIMIZATION_SECTIONS = [
+  'confirmations',
+  'suggestions',
+  'changes',
+  'evaluation',
+  'examples',
+  'reprocess',
+  'trend',
+] as const;
 export type OptimizationSection = (typeof OPTIMIZATION_SECTIONS)[number];
 
 const DEFAULT_SECTION: OptimizationSection = 'confirmations';

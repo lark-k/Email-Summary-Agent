@@ -47,7 +47,14 @@ def test_signature_activates_and_rollback_restores_the_hash(
 
     restored = admin.post("/api/configs/rollback", json={"effective_config_id": original["id"]})
     assert restored.status_code == 200, restored.text
-    assert restored.json()["content_hash"] == original["content_hash"]
+    assert restored.json()["active"]["content_hash"] == original["content_hash"]
+    assert restored.json()["unresolved"] == []
+    # The working copy follows, so the next change does not bring the domain back.
+    general = admin.get("/api/settings/general").json()
+    assert general["company_domains"] == original["snapshot"]["company_domains"]
+    captured = admin.post("/api/configs/candidates/from-settings")
+    assert captured.json()["id"] == original["id"]
+    assert admin.get("/api/configs").json()["candidate"] is None
     db_session.expire_all()
     actions = list(db_session.scalars(select(ConfigAudit.action).order_by(ConfigAudit.id)))
     assert actions == ["gate", "activate", "rollback"]

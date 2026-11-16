@@ -38,6 +38,7 @@ class Example(Base):
             postgresql_using="hnsw",
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
+        CheckConstraint("(disabled_at IS NULL) = (disabled_by_id IS NULL)", name="disabled_by"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -58,6 +59,9 @@ class Example(Base):
     embedding_hash: Mapped[str | None] = mapped_column(String(64))
     created_by_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # A disabled example leaves the next candidate set; the active set keeps it until then.
+    disabled_at: Mapped[datetime | None]
+    disabled_by_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
 
 
 class ExampleSetVersion(Base):

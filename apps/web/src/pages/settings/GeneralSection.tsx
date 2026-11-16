@@ -1,5 +1,7 @@
+import type { FormInstance } from 'antd';
 import { App, Button, Form, InputNumber, Select, Tag, TimePicker } from 'antd';
 import { Clock3, RotateCcw } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useIsAdmin } from '@/api/session';
@@ -53,6 +55,20 @@ export function GeneralSection() {
   return <GeneralForm settings={general.data} />;
 }
 
+/**
+ * `initialValues` are read once, so the form mounts with cached values and would keep them
+ * after the refetch, e.g. once a rollback put other domains back. Unsaved edits stay.
+ */
+function useFollowServer(form: FormInstance<GeneralFormValues>, settings: GeneralSettings) {
+  const shown = useRef(settings);
+  useEffect(() => {
+    if (shown.current === settings) return;
+    const edited = Object.keys(generalChanges(shown.current, form.getFieldsValue())).length > 0;
+    shown.current = settings;
+    if (!edited) form.setFieldsValue(formValuesOf(settings));
+  }, [form, settings]);
+}
+
 function GeneralForm({ settings }: { settings: GeneralSettings }) {
   const { t } = useTranslation();
   const format = useFormat();
@@ -66,6 +82,7 @@ function GeneralForm({ settings }: { settings: GeneralSettings }) {
   const reset = useUpdateGeneral({ silent: true });
   const onSaveError = useSaveErrors(form, FIELDS);
   useUnsavedGuard(changed.length > 0);
+  useFollowServer(form, settings);
 
   const save = () =>
     form.validateFields().then(

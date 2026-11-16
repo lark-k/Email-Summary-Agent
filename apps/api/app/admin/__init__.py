@@ -3,8 +3,10 @@ from fastapi import APIRouter
 from app.admin.annotations import router as annotations_router
 from app.admin.auth import AdminUser, CurrentUser, current_user, require_admin
 from app.admin.auth import router as auth_router
+from app.admin.batch_jobs import router as batch_jobs_router
 from app.admin.configs import router as configs_router
 from app.admin.digests import router as digests_router
+from app.admin.evaluations import router as evaluations_router
 from app.admin.examples import router as examples_router
 from app.admin.exclusions import router as exclusions_router
 from app.admin.filter_entries import router as filter_entries_router
@@ -12,6 +14,7 @@ from app.admin.jobs import router as jobs_router
 from app.admin.metrics import router as metrics_router
 from app.admin.overview import router as overview_router
 from app.admin.recipient_rules import router as recipient_rules_router
+from app.admin.reprocess import router as reprocess_router
 from app.admin.review import router as review_router
 from app.admin.settings import router as settings_router
 from app.admin.suggestions import router as suggestions_router
@@ -33,5 +36,8 @@ router.include_router(exclusions_router)
 router.include_router(settings_router)
 router.include_router(recipient_rules_router)
 router.include_router(filter_entries_router)
+router.include_router(evaluations_router)
+router.include_router(reprocess_router)
+router.include_router(batch_jobs_router)
 
 __all__ = ["AdminUser", "CurrentUser", "current_user", "require_admin", "router"]

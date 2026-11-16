@@ -951,7 +951,48 @@
       "changes": {
         "title": "候选变更",
         "hint": "等待激活的设置和示例"
+      },
+      "evaluation": {
+        "title": "评测与激活",
+        "hint": "对比指标、通过门禁、回滚"
+      },
+      "examples": {
+        "title": "示例管理",
+        "hint": "启用或停用参考示例"
+      },
+      "reprocess": {
+        "title": "重处理",
+        "hint": "重跑一段日期并审核变更"
+      },
+      "trend": {
+        "title": "指标趋势",
+        "hint": "每周运营指标与评测得分"
       }
+    },
+    "jobs": {
+      "title": "最近运行",
+      "empty": {
+        "eval": "还没有运行过评测。",
+        "reprocess": "还没有运行过重处理。"
+      },
+      "statuses": {
+        "running": "运行中",
+        "succeeded": "已完成",
+        "failed": "失败",
+        "cancelled": "已取消",
+        "budget_exhausted": "Token 用尽",
+        "rejected": "已拒绝"
+      },
+      "refused": {
+        "batch_size_one": "{{count}} 个会话超出单次运行的上限。请缩小范围或调大批量上限。",
+        "batch_size_other": "{{count}} 个会话超出单次运行的上限。请缩小范围或调大批量上限。",
+        "budget_one": "{{count}} 个会话最多需要 {{tokens}} 个 Token，超过今天剩余的预算。",
+        "budget_other": "{{count}} 个会话最多需要 {{tokens}} 个 Token，超过今天剩余的预算。"
+      },
+      "progress": "进度",
+      "processed": "已处理 {{done}} / {{total}}",
+      "cancel": "停止",
+      "stopping": "正在停止…"
     },
     "confirmations": {
       "title_one": "{{count}} 条标注待确认",
@@ -1002,6 +1043,7 @@
         "pending": "待处理",
         "accepted": "已接受",
         "rejected": "已拒绝",
+        "revoked": "已撤销",
         "stale": "已过时"
       },
       "kinds": {
@@ -1053,7 +1095,13 @@
         "close": "关闭",
         "accepted": "建议已加入候选配置。",
         "rejected": "建议已拒绝。",
-        "decided": "{{who}} {{status}} · {{date}}"
+        "decided": "{{who}} {{status}} · {{date}}",
+        "revoke": "撤销",
+        "revokePlaceholder": "撤销的理由",
+        "revokeEffect": "撤销后，下一个候选配置将不再包含这条规则。在不含它的候选配置被激活之前，当前激活的配置仍会使用它。",
+        "revokeRemovesEntry": "撤销会把这次接受时加入名单的 {{value}} 移除，下一个候选配置也将不再包含这条规则。在不含它的候选配置被激活之前，当前激活的配置仍会使用它。",
+        "revokeKeepsEntry": "{{value}} 在这次接受之前就已在名单中，因此会保留。如需一并移除，请到设置中删除。",
+        "revoked": "建议已撤销。"
       }
     },
     "changes": {
@@ -1100,6 +1148,233 @@
         "embedding": "Embedding",
         "digest_sender": "摘要发件人"
       }
+    },
+    "evaluation": {
+      "title": "运行评测",
+      "hint": "在留出评测用例上运行模型，这些用例从不作为示例提供给模型。两份配置都使用候选配置的示例集，因此只比较处理流程的差异。",
+      "targets": {
+        "active": "当前配置",
+        "candidate": "候选配置",
+        "other": "配置 #{{id}}"
+      },
+      "noCandidate": "没有候选配置",
+      "noCandidateHint": "修改设置、接受建议或确认示例即可生成候选配置，然后在这里评测。",
+      "noCases": "还没有评测用例。请先把标注确认为评测用例。",
+      "estimate_one": "{{count}} 个评测用例 · 最多 {{tokens}} 个 Token",
+      "estimate_other": "{{count}} 个评测用例 · 最多 {{tokens}} 个 Token",
+      "run": "评测",
+      "started": "评测已开始，进度见下方。",
+      "unknown": "—",
+      "trends": {
+        "better": "变好",
+        "worse": "变差",
+        "same": "持平"
+      },
+      "comparison": "对比与门禁",
+      "comparisonHint": "每份配置在候选示例集上最近一次评测的结果。",
+      "missing": {
+        "both": "请评测两份配置后再对比。两份都评测完，这里会出现发布门禁和激活按钮。",
+        "active": "请同时评测当前配置，作为候选配置的基线。两份都评测完，这里会出现发布门禁和激活按钮。",
+        "candidate": "请评测候选配置，再与当前配置对比。两份都评测完，这里会出现发布门禁和激活按钮。"
+      },
+      "columns": {
+        "measure": "指标",
+        "change": "变化"
+      },
+      "scores": {
+        "macro_f1": "Macro F1",
+        "ad_false_kill_rate": "广告误杀率",
+        "parsing_pass_rate": "解析通过率",
+        "cases": "用例数",
+        "recall": "召回率 · {{category}}"
+      },
+      "gate": {
+        "title": "发布门禁",
+        "statuses": {
+          "pass": "通过",
+          "fail": "未通过",
+          "needs_signature": "需要签字",
+          "not_comparable": "不可比"
+        },
+        "hints": {
+          "pass": "没有指标变差，且每个类别的用例都足够。可以激活候选配置。",
+          "fail": "有指标变差。请修正候选配置后重新评测，签字也无法绕过。",
+          "needs_signature": "没有指标变差，但证据不足。管理员可以签字说明理由后激活。",
+          "not_comparable": "两次评测的对象不一致。请重新评测两份配置。"
+        },
+        "cases": "各类别评测用例数",
+        "signature": "签字理由",
+        "signaturePlaceholder": "说明证据不足时仍可安全激活的理由",
+        "effect": "激活后，新邮件改用候选配置处理。已有结果保持不变；回滚可回到当前配置。",
+        "blocked": "门禁没有放行，暂时不能激活。按上面的原因处理后重新评测。",
+        "activate": "激活候选配置",
+        "activated": "候选配置已激活。",
+        "viewerHint": "只有管理员可以激活配置。"
+      },
+      "reasons": {
+        "example_set_mismatch": "两次评测使用了不同的示例集。",
+        "model_mismatch": "两次评测使用了不同的模型。",
+        "held_out_mismatch": "两次评测的用例不同。",
+        "ad_false_kill_rose": "广告误杀率上升。",
+        "ad_false_kill_unknown": "广告误杀率未知。",
+        "parsing_unknown": "解析通过率未知。",
+        "parsing_regressed": "解析通过率下降。",
+        "insufficient_cases": "部分类别的评测用例少于 {{min}} 个。",
+        "macro_f1_unknown": "Macro F1 未知。",
+        "macro_f1_drop": "Macro F1 下降。",
+        "recall_drop": "{{category}} 的召回率下降。"
+      },
+      "discard": {
+        "button": "丢弃候选配置",
+        "title": "丢弃候选配置？",
+        "content": "处理仍使用当前激活的配置。设置、黑白名单、优先级、已接受的建议和示例也会一并恢复到当前配置，不需要再逐项撤回。",
+        "ok": "丢弃",
+        "done": "候选配置已丢弃。"
+      },
+      "unresolved": {
+        "hint": "以下差异未能自动恢复。来自环境变量或规则文件的值需要在对应位置修改；已被邮件或收件规则使用的 Group 已改为停用，没有删除。",
+        "ok": "知道了"
+      },
+      "confusion": {
+        "title": "混淆矩阵",
+        "hint": "行是期望类别，列是模型给出的类别，对角线为正确。",
+        "run": "评测",
+        "none": "还没有可显示的评测。",
+        "caption": "按期望类别和预测类别统计的评测用例",
+        "expected": "期望 ↓",
+        "predicted": "预测 →"
+      },
+      "history": {
+        "title": "历史与回滚",
+        "hint": "每次激活、门禁拒绝、回滚和丢弃。回滚时也会丢弃候选配置。",
+        "previous": "历史配置",
+        "noPrevious": "还没有可以回滚的配置。激活候选配置后，被替换的配置会出现在这里。",
+        "showAll": "显示全部 {{count}} 条",
+        "showFewer": "收起",
+        "rollback": "回滚",
+        "rollbackTitle": "回滚到配置 #{{id}}？",
+        "rollbackContent": "新邮件将重新按该配置处理，候选配置会被丢弃。设置、黑白名单、优先级、已接受的建议和示例也会一并恢复到该配置。已有结果保持不变。",
+        "rolledBack": "配置已回滚。",
+        "log": "记录",
+        "empty": "还没有任何记录",
+        "emptyHint": "激活、门禁拒绝、回滚和丢弃都会记录在这里。",
+        "actions": {
+          "activate": "已激活",
+          "gate": "激活被拒绝",
+          "rollback": "已回滚",
+          "discard": "候选配置已丢弃"
+        }
+      }
+    },
+    "examples": {
+      "title_one": "{{count}} 个示例",
+      "title_other": "{{count}} 个示例",
+      "hint": "模型分类相似邮件时可能参考的脱敏会话。停用后下一个候选配置不再包含它；在激活前，当前配置仍会使用它。",
+      "filter": "显示",
+      "filters": {
+        "all": "全部",
+        "enabled": "已启用",
+        "disabled": "已停用"
+      },
+      "empty": "还没有示例",
+      "emptyHint": "在「标注用途」中把标注确认为示例。",
+      "emptyFiltered": "这里没有示例",
+      "emptyFilteredHint": "请换一个筛选条件。",
+      "enabled": "下一个候选配置将重新使用该示例。",
+      "disabled": "下一个候选配置不再包含该示例。",
+      "columns": {
+        "example": "示例",
+        "sets": "所在示例集",
+        "status": "状态"
+      },
+      "sets": {
+        "active": "当前配置",
+        "candidate": "候选配置",
+        "none": "都不在"
+      },
+      "statuses": {
+        "enabled": "已启用",
+        "disabled": "已停用"
+      },
+      "disable": "停用",
+      "enable": "启用"
+    },
+    "reprocess": {
+      "title": "重处理日期范围",
+      "hint": "忽略缓存，用当前激活的配置重新分类该范围内的会话。在下方应用之前，什么都不会改变。",
+      "dates": "日期",
+      "range": "{{from}} – {{to}}",
+      "nothing": "该范围内没有会话。",
+      "estimate_one": "{{count}} 个会话 · 最多 {{tokens}} 个 Token",
+      "estimate_other": "{{count}} 个会话 · 最多 {{tokens}} 个 Token",
+      "start": "重处理",
+      "started": "重处理已开始，进度见下方。",
+      "confirm": {
+        "title": "重处理这些会话？",
+        "content_one": "{{count}} 个会话会重新发送给模型。结果有变化的会话会出现在下方列表，等待你应用或丢弃。",
+        "content_other": "{{count}} 个会话会重新发送给模型。结果有变化的会话会出现在下方列表，等待你应用或丢弃。"
+      },
+      "proposals_one": "{{count}} 条结果",
+      "proposals_other": "{{count}} 条结果",
+      "proposalsHint": "应用后立即替换会话的结果；被标注修正的字段保持原值。已发出的摘要不会改变，如需更新请发送新修订版。",
+      "status": "状态",
+      "statuses": {
+        "pending": "待处理",
+        "applied": "已应用",
+        "discarded": "已丢弃"
+      },
+      "applySelected": "应用 {{count}} 条",
+      "discardSelected": "丢弃 {{count}} 条",
+      "apply": "应用",
+      "discard": "丢弃",
+      "done": {
+        "apply_one": "已应用 {{count}} 条结果。",
+        "apply_other": "已应用 {{count}} 条结果。",
+        "discard_one": "已丢弃 {{count}} 条结果。",
+        "discard_other": "已丢弃 {{count}} 条结果。"
+      },
+      "failed_one": "{{count}} 条结果未能处理",
+      "failed_other": "{{count}} 条结果未能处理",
+      "empty": "没有待处理的结果",
+      "emptyHint": "在上方重处理一段日期，与当前结果不同的会话会出现在这里。",
+      "emptyFiltered": "没有该状态的结果",
+      "emptyFilteredHint": "请换一个状态。",
+      "columns": {
+        "thread": "会话",
+        "changes": "变更"
+      },
+      "noChanges": "没有差异",
+      "locked": "已被标注修正，应用时保留当前值。",
+      "fields": {
+        "category": "类别",
+        "confidence": "置信度",
+        "is_marketing": "广告",
+        "summary_en": "英文摘要",
+        "summary_zh": "中文摘要",
+        "customer": "客户",
+        "ask": "诉求",
+        "signals": "信号"
+      }
+    },
+    "trend": {
+      "title": "每周指标",
+      "hint": "每周可见会话中被修正、进入复核或低置信度分类的比例。",
+      "range": "显示周数",
+      "weeks_one": "{{count}} 周",
+      "weeks_other": "{{count}} 周",
+      "tick": "MM-DD",
+      "week": "周起始",
+      "visible": "可见会话",
+      "series": {
+        "correction_rate": "修正率",
+        "review_rate": "复核率",
+        "low_confidence_share": "低置信度占比"
+      },
+      "scores": "评测得分",
+      "scoresHint": "该时段内的每次评测。带圈的点评测的是当前激活的配置。",
+      "noScores": "该时段内没有评测",
+      "noScoresHint": "在「评测与激活」中运行评测。",
+      "active": "当前激活的配置"
     }
   },
   "settings": {
@@ -1413,6 +1688,18 @@
       "annotation_input_unavailable": "此会话没有可供学习的邮件。",
       "cross_purpose_duplicate": "与此会话重复的会话已用于另一种用途。",
       "suggestion_already_decided": "该建议已被接受或拒绝。",
+      "suggestion_not_accepted": "只有已接受的建议才能撤销。",
+      "candidate_missing": "没有候选配置。请刷新查看最新状态。",
+      "already_active": "该配置已经是当前配置。",
+      "baseline_run_mismatch": "基线评测不是当前配置的结果，请重新评测。",
+      "candidate_run_mismatch": "候选评测不是当前候选配置的结果，请重新评测。",
+      "needs_signature": "门禁要求签字说明理由后才能激活该候选配置。",
+      "fail": "候选配置未通过门禁，不能激活。",
+      "not_comparable": "两次评测不可比，请重新评测两份配置。",
+      "eval_categories_required": "没有向模型提供任何类别，无法评测。",
+      "reprocess_not_pending": "该结果已被应用或丢弃。",
+      "reprocess_range_invalid": "日期范围为空。",
+      "batch_not_running": "该运行已经结束。",
       "suggestion_rule_not_editable": "只有类别区分说明可以改写。",
       "suggestion_evidence_stale": "支撑该建议的标注已变化，请重新挖掘后再处理。",
       "suggestion_filter_conflict": "该域名已在相反的名单中，或属于公司域名。",

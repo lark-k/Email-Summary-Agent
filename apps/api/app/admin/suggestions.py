@@ -13,11 +13,16 @@ from app.admin.examples import ExampleInfo
 from app.core.errors import AppError, ErrorCode
 from app.learning.examples import eligible_query
 from app.learning.redaction import readable
-from app.learning.suggestions import accept_suggestion, mine_suggestions, reject_suggestion
+from app.learning.suggestions import (
+    accept_suggestion,
+    mine_suggestions,
+    reject_suggestion,
+    revoke_suggestion,
+)
 from app.models import Example, Suggestion
 
 Kind = Literal["domain_filter", "category_hint", "cleaning_rule", "distinction"]
-Status = Literal["pending", "accepted", "rejected", "stale"]
+Status = Literal["pending", "accepted", "rejected", "stale", "revoked"]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
@@ -40,6 +45,10 @@ class SuggestionInfo(BaseModel):
     decision_note: str | None
     accepted_payload: dict[str, Any] | None
     effective_config_id: int | None
+    filter_entry_id: int | None
+    revoked_by_id: int | None
+    revoked_at: datetime | None
+    revocation_note: str | None
 
 
 class SuggestionDetail(SuggestionInfo):
@@ -138,6 +147,27 @@ def reject(
 ) -> SuggestionInfo:
     row = reject_suggestion(
         session, suggestion_id, user_id=user.id, note=body.note if body else None
+    )
+    result = SuggestionInfo.model_validate(row)
+    session.commit()
+    return result
+
+
+@router.post("/{suggestion_id}/revoke", response_model=SuggestionInfo)
+def revoke(
+    suggestion_id: int,
+    user: AdminUser,
+    session: DbSession,
+    settings: AppSettings,
+    body: DecisionRequest | None = None,
+) -> SuggestionInfo:
+    """Take an accepted rule out of the next candidate; the active configuration keeps it."""
+    row = revoke_suggestion(
+        session,
+        suggestion_id,
+        settings=settings,
+        user_id=user.id,
+        note=body.note if body else None,
     )
     result = SuggestionInfo.model_validate(row)
     session.commit()

@@ -309,13 +309,21 @@ Old results remain `null` because their historical settings cannot be reconstruc
 | --- | --- |
 | `GET /api/configs` | both roles inspect the active snapshot and optional candidate; bootstraps the initial snapshot once |
 | `POST /api/configs/candidates/from-settings` | admins capture the working copy plus changed prompt/cleaning files or environment model parameters; never activates it |
+| `POST /api/configs/activate` | admins activate the candidate when the release gate passes, or asks for a signature and one is given |
+| `POST /api/configs/rollback` `{"effective_config_id": ...}`, `POST /api/configs/discard` | admins activate an earlier snapshot or drop the candidate; both edit the working copy back to the configuration that stays active and return `unresolved` differences |
 
 Settings writes serialize with a transaction lock. They capture the initial baseline
 before editing, create a new immutable snapshot and move only the candidate pointer;
 unchanged saves reuse existing versions. Reverting all candidate changes clears the
 candidate pointer. `email-digest groups add` provisions initial groups before bootstrap;
-after bootstrap it also creates a candidate. Activation/rollback remain unavailable until
-the evaluation gate is implemented, so there is no temporary activation shortcut.
+after bootstrap it also creates a candidate.
+
+Rollback and discard restore company domains, groups, stored filter entries, default
+priorities, suggestion decisions (accepted rules the snapshot lacks are revoked, revoked
+ones it still has are accepted again) and example enablement. A new group is deleted, or
+disabled when mail or recipient rules use it. Environment values and rule files cannot be
+written back; those differences, and a group that could only be disabled, are returned as
+`unresolved` and come back with the next change.
 
 
 ### Versioned candidate examples

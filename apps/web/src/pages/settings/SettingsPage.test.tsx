@@ -164,6 +164,25 @@ describe('general settings', () => {
     expect(screen.getByText('Default from the environment: 90 days')).toBeInTheDocument();
   });
 
+  it('shows values the server changed meanwhile, such as after a rollback', async () => {
+    let general = generalSettings();
+    api({ routes: { '/api/settings/general': () => jsonResponse(general) } });
+    renderApp('/settings');
+    const domains = await screen.findByRole('combobox', { name: 'Domains' });
+    expect(within(domains.closest('.ant-select')!).getByText('example.com')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('link', { name: /^Groups/ }));
+    await screen.findByRole('heading', { name: /2 groups/ });
+    general = { ...general, company_domains: ['restored.example'] };
+    await userEvent.click(screen.getByRole('link', { name: /^General/ }));
+
+    const again = await screen.findByRole('combobox', { name: 'Domains' });
+    expect(
+      await within(again.closest('.ant-select')!).findByText('restored.example'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('All changes are saved.')).toBeInTheDocument();
+  });
+
   it('says company domain changes wait for activation', async () => {
     const fetchMock = api();
     renderApp('/settings');

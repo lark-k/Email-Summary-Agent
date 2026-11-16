@@ -5,6 +5,7 @@ This path calls the model anyway, stores a proposal and a field diff, and leaves
 locked annotation fields unchanged when the proposal is applied.
 """
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -111,7 +112,43 @@ def run_reprocess(
 
     Proposals stay pending. This does not send a digest.
     """
-    work, codes = _reprocess_work(session, start=start, end=end, effective=effective, policy=policy)
+    job = start_reprocess(
+        session,
+        start=start,
+        end=end,
+        effective=effective,
+        policy=policy,
+        limits=limits,
+        budget=budget,
+    )
+    if job.status != "running":
+        return job
+    return finish_reprocess(
+        session,
+        job,
+        client=client,
+        effective=effective,
+        policy=policy,
+        limits=limits,
+        budget=budget,
+    )
+
+
+def start_reprocess(
+    session: Session,
+    *,
+    start: datetime,
+    end: datetime,
+    effective: EffectiveConfig | None,
+    policy: ClassificationPolicy,
+    limits: BatchLimits,
+    budget: TokenBudget | None,
+    user_id: int | None = None,
+) -> BatchJob:
+    """Plan the range and open its job; a refused plan finishes the job at once."""
+    work, _codes = _reprocess_work(
+        session, start=start, end=end, effective=effective, policy=policy
+    )
     reserve = _reserve(work, limits)
     plan = judge_plan(
         estimate_requests([request for _thread, request in work], max_output_tokens=reserve),
@@ -119,8 +156,38 @@ def run_reprocess(
         budget=budget,
     )
     job = open_job(session, kind="reprocess", plan=plan)
-    if not plan.allowed:
-        return job
+    job.effective_config_id = effective.id if effective else None
+    job.example_set_version_id = effective.example_set_version_id if effective else None
+    job.created_by_id = user_id
+    job.params = {
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "thread_ids": [thread.id for thread, _request in work],
+    }
+    session.flush()
+    return job
+
+
+def finish_reprocess(
+    session: Session,
+    job: BatchJob,
+    *,
+    client: LLMClient,
+    effective: EffectiveConfig | None,
+    policy: ClassificationPolicy,
+    limits: BatchLimits,
+    budget: TokenBudget | None = None,
+    checkpoint: Callable[[], None] | None = None,
+) -> BatchJob:
+    """Classify the threads fixed when the job was planned and store pending proposals."""
+    work, codes = _reprocess_work(
+        session,
+        start=datetime.fromisoformat(job.params["start"]),
+        end=datetime.fromisoformat(job.params["end"]),
+        effective=effective,
+        policy=policy,
+        thread_ids=job.params.get("thread_ids"),
+    )
     execution = execute(
         session,
         job,
@@ -128,6 +195,7 @@ def run_reprocess(
         [request for _thread, request in work],
         limits=limits,
         budget=budget,
+        checkpoint=checkpoint,
     )
     for (thread, _request), outcome in zip(work, execution.calls, strict=False):
         if outcome.error == "failed" or outcome.result is None:
@@ -190,22 +258,23 @@ def _reprocess_work(
     end: datetime,
     effective: EffectiveConfig | None,
     policy: ClassificationPolicy,
+    thread_ids: list[int] | None = None,
 ) -> tuple[list[tuple[Thread, ClassificationRequest]], dict[int, str]]:
     if start >= end:
         raise conflict("reprocess_range_invalid")
     codes = {row.id: row.code for row in session.scalars(select(Category))}
     offered = offered_categories(session, effective)
+    query = select(Thread).where(
+        Thread.last_customer_message_at >= start,
+        Thread.last_customer_message_at < end,
+    )
+    if thread_ids is not None:
+        query = query.where(Thread.id.in_(thread_ids))
     threads = session.scalars(
-        select(Thread)
-        .where(
-            Thread.last_customer_message_at >= start,
-            Thread.last_customer_message_at < end,
-        )
-        .options(
+        query.options(
             selectinload(Thread.messages).selectinload(Message.exclusion),
             selectinload(Thread.classification),
-        )
-        .order_by(Thread.id)
+        ).order_by(Thread.id)
     ).all()
     work: list[tuple[Thread, ClassificationRequest]] = []
     for thread in threads:

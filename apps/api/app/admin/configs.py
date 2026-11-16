@@ -5,15 +5,17 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
+from app.admin.common import unique
 from app.admin.examples import ExampleInfo
 from app.core.errors import AppError, ErrorCode
-from app.learning.activation import activate_config, rollback_config
+from app.learning.activation import activate_config, discard_candidate, rollback_config
 from app.learning.configs import begin_settings_change, finish_settings_change
-from app.learning.diff import ChangeKind, set_members, snapshot_changes
+from app.learning.diff import Change, ChangeKind, set_members, snapshot_changes
 from app.learning.examples import eligible_query
-from app.models import ConfigState, EffectiveConfig, Example
+from app.models import ConfigAudit, ConfigState, EffectiveConfig, Example
 
 
 class ConfigItem(BaseModel):
@@ -71,6 +73,14 @@ class SnapshotChange(BaseModel):
     after: Any
 
 
+class RestoreResult(BaseModel):
+    """The configuration left active after a rollback or discard, with no candidate."""
+
+    active: ConfigItem
+    # What the working copy could not take back: environment values, rule files, groups in use.
+    unresolved: list[SnapshotChange]
+
+
 class ExampleChange(BaseModel):
     example_id: int
     # None once the example's source is withdrawn; its text is never returned then.
@@ -85,6 +95,27 @@ class ConfigDiff(BaseModel):
     examples_removed: list[ExampleChange]
     examples_kept: int
 
+
+class AuditEntry(BaseModel):
+    id: int
+    # `activate`, `gate` (a refused activation), `rollback` or `discard`.
+    action: str
+    actor_id: int | None
+    source: ConfigRef | None
+    target: ConfigRef | None
+    gate_status: str | None
+    reasons: list[Any]
+    signature: str | None
+    created_at: datetime
+
+
+class ConfigHistory(BaseModel):
+    entries: list[AuditEntry]
+    # Configurations that were active before, newest first; a rollback can return to them.
+    previous: list[ConfigRef]
+
+
+HISTORY_LIMIT = 50
 
 router = APIRouter(prefix="/api/configs")
 
@@ -181,9 +212,77 @@ def activate(body: ActivateRequest, user: AdminUser, session: DbSession) -> Acti
     )
 
 
-@router.post("/rollback", response_model=ConfigItem)
-def rollback(body: RollbackRequest, user: AdminUser, session: DbSession) -> ConfigItem:
-    target = rollback_config(session, user_id=user.id, target_id=body.effective_config_id)
-    result = ConfigItem.model_validate(target)
+@router.post("/rollback", response_model=RestoreResult)
+def rollback(
+    body: RollbackRequest, user: AdminUser, session: DbSession, settings: AppSettings
+) -> RestoreResult:
+    """Activate an earlier snapshot; settings, rules and examples return to it as well."""
+    target, unresolved = rollback_config(
+        session, settings, user_id=user.id, target_id=body.effective_config_id
+    )
+    result = _restored(target, unresolved)
     session.commit()
     return result
+
+
+@router.post("/discard", response_model=RestoreResult)
+def discard(user: AdminUser, session: DbSession, settings: AppSettings) -> RestoreResult:
+    """Drop the candidate; settings, rules and examples return to the active snapshot."""
+    current, unresolved = discard_candidate(session, settings, user_id=user.id)
+    result = _restored(current, unresolved)
+    session.commit()
+    return result
+
+
+def _restored(active: EffectiveConfig, unresolved: list[Change]) -> RestoreResult:
+    return RestoreResult(
+        active=ConfigItem.model_validate(active),
+        unresolved=[
+            SnapshotChange(path=list(c.path), kind=c.kind, before=c.before, after=c.after)
+            for c in unresolved
+        ],
+    )
+
+
+@router.get("/history", response_model=ConfigHistory)
+def history(user: CurrentUser, session: DbSession, settings: AppSettings) -> ConfigHistory:
+    current = begin_settings_change(session, settings)
+    session.commit()
+    rows = list(
+        session.scalars(select(ConfigAudit).order_by(ConfigAudit.id.desc()).limit(HISTORY_LIMIT))
+    )
+    switches = session.execute(
+        select(ConfigAudit.from_config_id, ConfigAudit.to_config_id)
+        .where(ConfigAudit.action.in_(("activate", "rollback")))
+        .order_by(ConfigAudit.id.desc())
+    ).all()
+    previous_ids = unique(
+        config_id
+        for source_id, target_id in switches
+        for config_id in (target_id, source_id)
+        if config_id is not None and config_id != current.id
+    )
+    ids = {i for row in rows for i in (row.from_config_id, row.to_config_id) if i} | set(
+        previous_ids
+    )
+    refs = {
+        c.id: ConfigRef.model_validate(c)
+        for c in session.scalars(select(EffectiveConfig).where(EffectiveConfig.id.in_(ids)))
+    }
+    return ConfigHistory(
+        entries=[
+            AuditEntry(
+                id=row.id,
+                action=row.action,
+                actor_id=row.actor_id,
+                source=refs.get(row.from_config_id) if row.from_config_id else None,
+                target=refs.get(row.to_config_id) if row.to_config_id else None,
+                gate_status=row.gate_status,
+                reasons=list(row.reasons),
+                signature=row.signature,
+                created_at=row.created_at,
+            )
+            for row in rows
+        ],
+        previous=[refs[i] for i in previous_ids if i in refs],
+    )

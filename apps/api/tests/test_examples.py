@@ -46,7 +46,11 @@ def items(api: TestClient, version_id: int | None = None) -> list[dict]:
     params = {} if version_id is None else {"example_set_version_id": version_id}
     response = api.get("/api/examples", params=params)
     assert response.status_code == 200, response.text
-    return response.json()["items"]
+    # Membership moves with the configurations; the management tests check it.
+    return [
+        {key: value for key, value in item.items() if key not in {"in_active", "in_candidate"}}
+        for item in response.json()["items"]
+    ]
 
 
 def configs(api: TestClient) -> dict:

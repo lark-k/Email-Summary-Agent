@@ -1,6 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from './client';
+import type { GateStatus } from './evaluations';
+import { evaluationKeys } from './evaluations';
 import type { ExampleItem } from './examples';
 
 /** A snapshot of everything that shapes processing results. */
@@ -46,10 +48,46 @@ export interface ConfigDiff {
   examples_kept: number;
 }
 
+export type AuditAction = 'activate' | 'gate' | 'rollback' | 'discard';
+
+export interface AuditEntry {
+  id: number;
+  /** `gate` is a refused activation. */
+  action: AuditAction;
+  actor_id: number | null;
+  source: ConfigRef | null;
+  target: ConfigRef | null;
+  gate_status: GateStatus | null;
+  reasons: string[];
+  signature: string | null;
+  created_at: string;
+}
+
+export interface ConfigHistory {
+  /** Newest first. */
+  entries: AuditEntry[];
+  /** Configurations that were active before, newest first; a rollback returns to one. */
+  previous: ConfigRef[];
+}
+
+export interface ActivationResult {
+  status: GateStatus;
+  reasons: string[];
+  active: ConfigItem;
+}
+
+/** After a rollback or discard: no candidate, and the working copy back at `active`. */
+export interface RestoreResult {
+  active: ConfigItem;
+  /** What could not be taken back: environment values, rule files, groups still in use. */
+  unresolved: SnapshotChange[];
+}
+
 export const configKeys = {
   all: ['configs'] as const,
   status: ['configs', 'status'] as const,
   diff: ['configs', 'diff'] as const,
+  history: ['configs', 'history'] as const,
 };
 
 export function useConfigStatus() {
@@ -64,5 +102,63 @@ export function useConfigDiff() {
   return useQuery({
     queryKey: configKeys.diff,
     queryFn: ({ signal }) => api.get<ConfigDiff>('/api/configs/diff', { signal }),
+  });
+}
+
+export function useConfigHistory() {
+  return useQuery({
+    queryKey: configKeys.history,
+    queryFn: ({ signal }) => api.get<ConfigHistory>('/api/configs/history', { signal }),
+  });
+}
+
+/**
+ * Switching configurations changes the comparison, the example set and the trend. A rollback
+ * or discard also edits settings, suggestion decisions and examples back.
+ */
+function useRefreshConfigs() {
+  const client = useQueryClient();
+  return () => {
+    // A switch usually removes the candidate. Its cached estimate would be refetched before
+    // the comparison hides it, fail with `candidate_missing` and report a stale-data error.
+    client.removeQueries({ queryKey: evaluationKeys.estimate('candidate') });
+    return Promise.all(
+      [
+        configKeys.all,
+        evaluationKeys.all,
+        ['examples'],
+        ['metrics'],
+        ['settings'],
+        ['suggestions'],
+      ].map((queryKey) => client.invalidateQueries({ queryKey })),
+    );
+  };
+}
+
+/** A refused gate is recorded too, so the history refreshes either way. */
+export function useActivateCandidate() {
+  const refresh = useRefreshConfigs();
+  return useMutation({
+    mutationFn: (body: { baseline_run_id: number; candidate_run_id: number; signature?: string }) =>
+      api.post<ActivationResult>('/api/configs/activate', body),
+    onSettled: refresh,
+  });
+}
+
+export function useRollbackConfig() {
+  const refresh = useRefreshConfigs();
+  return useMutation({
+    mutationFn: (id: number) =>
+      api.post<RestoreResult>('/api/configs/rollback', { effective_config_id: id }),
+    onSuccess: refresh,
+  });
+}
+
+/** Settings, accepted suggestions and examples return to the active configuration too. */
+export function useDiscardCandidate() {
+  const refresh = useRefreshConfigs();
+  return useMutation({
+    mutationFn: () => api.post<RestoreResult>('/api/configs/discard'),
+    onSuccess: refresh,
   });
 }

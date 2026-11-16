@@ -5,6 +5,7 @@ confirmation as well, so a withdrawn source cannot be used through an old set ve
 """
 
 import copy
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
@@ -72,11 +73,39 @@ def refresh_candidate(session: Session, *, user_id: int | None = None) -> Exampl
     if state is None:
         return None
     previous = session.get_one(EffectiveConfig, state.candidate_id or state.active_id)
+    version = working_example_set(
+        session, user_id=user_id, keep_empty=previous.example_set_version_id is not None
+    )
+    if version is None:
+        return None
+    config = copy.deepcopy(previous.snapshot)
+    config["example_set_version_id"] = version.id
+    candidate = save_snapshot(session, config, user_id=user_id)
+    state.candidate_id = candidate.id if candidate.id != state.active_id else None
+    session.flush()
+    logger.info(
+        "example_set_candidate_saved",
+        user_id=user_id,
+        example_set_version_id=version.id,
+        effective_config_id=candidate.id,
+        members=len(version.snapshot["members"]),
+    )
+    return version
+
+
+def working_example_set(
+    session: Session, *, user_id: int | None, keep_empty: bool
+) -> ExampleSetVersion | None:
+    """The set the enabled examples make now; None while there are none and `keep_empty` is off.
+
+    The initial configuration has no set at all, so an empty one only replaces an earlier set.
+    """
     newest: dict[int, Example] = {}
-    for example in session.scalars(eligible_query().order_by(Example.id.desc())):
+    enabled = eligible_query().where(Example.disabled_at.is_(None))
+    for example in session.scalars(enabled.order_by(Example.id.desc())):
         newest.setdefault(example.thread_id, example)
     examples = sorted(newest.values(), key=lambda e: e.id)
-    if not examples and previous.example_set_version_id is None:
+    if not examples and not keep_empty:
         return None
     snapshot = {
         "schema_version": 1,
@@ -97,19 +126,40 @@ def refresh_candidate(session: Session, *, user_id: int | None = None) -> Exampl
             for position, e in enumerate(examples)
         )
         session.flush()
-    config = copy.deepcopy(previous.snapshot)
-    config["example_set_version_id"] = version.id
-    candidate = save_snapshot(session, config, user_id=user_id)
-    state.candidate_id = candidate.id if candidate.id != state.active_id else None
-    session.flush()
-    logger.info(
-        "example_set_candidate_saved",
-        user_id=user_id,
-        example_set_version_id=version.id,
-        effective_config_id=candidate.id,
-        members=len(examples),
-    )
     return version
+
+
+def set_example_enabled(
+    session: Session, example_id: int, *, enabled: bool, settings: Settings, user_id: int
+) -> Example:
+    """Take a usable example out of the next candidate set, or put it back.
+
+    The active set is immutable and keeps the example until a candidate is activated.
+    """
+    lock_confirmation_changes(session)
+    example = session.scalar(
+        eligible_query()
+        .where(Example.id == example_id)
+        .with_for_update(of=Example)
+        .execution_options(populate_existing=True)
+    )
+    if example is None:
+        raise AppError(ErrorCode.NOT_FOUND, 404)
+    if (example.disabled_at is None) == enabled:
+        return example
+    if enabled:
+        example.disabled_at = None
+        example.disabled_by_id = None
+    else:
+        example.disabled_at = datetime.now(UTC)
+        example.disabled_by_id = user_id
+    session.flush()
+    ensure_active(session, settings)
+    refresh_candidate(session, user_id=user_id)
+    logger.info(
+        "example_enabled" if enabled else "example_disabled", example_id=example.id, user_id=user_id
+    )
+    return example
 
 
 def _source(

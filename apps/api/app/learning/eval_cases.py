@@ -1,5 +1,7 @@
 """Freeze a held-out confirmation into the smallest input the evaluation can rerun."""
 
+from collections.abc import Callable
+
 import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -177,6 +179,34 @@ def run_evaluation(
     that stops early is not saved, so a partial set cannot be compared as the held-out set.
     This does not send a digest.
     """
+    job = start_evaluation(
+        session,
+        effective=effective,
+        limits=limits,
+        budget=budget,
+        example_set_version_id=effective.example_set_version_id if effective else None,
+    )
+    if job.status != "running":
+        return job
+    return finish_evaluation(
+        session, job, client=client, effective=effective, limits=limits, budget=budget
+    )
+
+
+def start_evaluation(
+    session: Session,
+    *,
+    effective: EffectiveConfig | None,
+    limits: BatchLimits,
+    budget: TokenBudget | None,
+    example_set_version_id: int | None,
+    user_id: int | None = None,
+) -> BatchJob:
+    """Plan the run and open its job; a refused plan finishes the job at once.
+
+    The run is recorded against `example_set_version_id`. A baseline of the active
+    configuration pins the candidate's set, so the gate compares the two on one set.
+    """
     items = _eval_items(session, effective)
     plan = judge_plan(
         estimate_requests(
@@ -186,8 +216,26 @@ def run_evaluation(
         budget=budget,
     )
     job = open_job(session, kind="eval", plan=plan)
-    if not plan.allowed:
-        return job
+    job.effective_config_id = effective.id if effective else None
+    job.example_set_version_id = example_set_version_id
+    job.created_by_id = user_id
+    job.params = {"case_ids": [case.id for case, _request in items]}
+    session.flush()
+    return job
+
+
+def finish_evaluation(
+    session: Session,
+    job: BatchJob,
+    *,
+    client: LLMClient,
+    effective: EffectiveConfig | None,
+    limits: BatchLimits,
+    budget: TokenBudget | None = None,
+    checkpoint: Callable[[], None] | None = None,
+) -> BatchJob:
+    """Classify the cases fixed when the job was planned and save the run if all finished."""
+    items = _eval_items(session, effective, case_ids=job.params.get("case_ids"))
     execution = execute(
         session,
         job,
@@ -195,29 +243,34 @@ def run_evaluation(
         [request for _case, request in items],
         limits=limits,
         budget=budget,
+        checkpoint=checkpoint,
     )
     if execution.stop != "completed" or any(call.error for call in execution.calls):
         finish_job(session, job, "failed" if execution.stop == "completed" else execution.stop)
         return job
     scored = [_scored(case, call.result) for case, call in zip(items, execution.calls, strict=True)]
-    save_eval_run(
+    run = save_eval_run(
         session,
         [(case, item) for (case, _request), item in zip(items, scored, strict=True)],
         score_cases(scored),
         effective_config_id=effective.id if effective else None,
-        example_set_version_id=effective.example_set_version_id if effective else None,
+        example_set_version_id=job.example_set_version_id,
     )
+    job.eval_run_id = run.id
     finish_job(session, job, "completed")
     return job
 
 
 def _eval_items(
-    session: Session, effective: EffectiveConfig | None
+    session: Session, effective: EffectiveConfig | None, *, case_ids: list[int] | None = None
 ) -> list[tuple[EvalCase, ClassificationRequest]]:
     offered = offered_categories(session, effective)
     config = effective.snapshot if effective else None
     items: list[tuple[EvalCase, ClassificationRequest]] = []
-    cases = session.scalars(select(EvalCase).order_by(EvalCase.id)).all()
+    query = select(EvalCase).order_by(EvalCase.id)
+    if case_ids is not None:
+        query = query.where(EvalCase.id.in_(case_ids))
+    cases = session.scalars(query).all()
     if cases and not offered:
         raise conflict("eval_categories_required")
     for case in cases:

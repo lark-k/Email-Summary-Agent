@@ -203,7 +203,7 @@ def mine_suggestions(
             counts["stale"] += 1
     for proposal in proposals:
         row = existing.get(proposal.key)
-        if row is not None and row.status in {"accepted", "rejected"}:
+        if row is not None and row.status in {"accepted", "rejected", "revoked"}:
             continue
         if row is None:
             row = Suggestion(
@@ -244,7 +244,7 @@ def accept_suggestion(
     row = _get(session, suggestion_id)
     if row.status == "accepted" and (rule is None or row.accepted_payload.get("rule") == rule):
         return row
-    if row.status in {"accepted", "rejected"}:
+    if row.status in {"accepted", "rejected", "revoked"}:
         raise conflict("suggestion_already_decided")
     if rule is not None and row.kind != "distinction":
         raise conflict("suggestion_rule_not_editable")
@@ -279,14 +279,15 @@ def accept_suggestion(
         )
         env_values = settings.blocked_domains if action == "block" else settings.allowed_domains
         if present is None and domain not in env_values:
-            session.add(
-                FilterEntry(
-                    action=FilterAction(action),
-                    target=FilterTarget.DOMAIN,
-                    value=domain,
-                    created_by_id=user_id,
-                )
+            entry = FilterEntry(
+                action=FilterAction(action),
+                target=FilterTarget.DOMAIN,
+                value=domain,
+                created_by_id=user_id,
             )
+            session.add(entry)
+            session.flush()
+            row.filter_entry_id = entry.id
         session.flush()
     snapshot = working_snapshot(session, settings)
     snapshot["example_set_version_id"] = previous.example_set_version_id
@@ -322,7 +323,7 @@ def reject_suggestion(
     row = _get(session, suggestion_id)
     if row.status == "rejected":
         return row
-    if row.status == "accepted":
+    if row.status in {"accepted", "revoked"}:
         raise conflict("suggestion_already_decided")
     row.status = "rejected"
     row.decided_by_id = user_id
@@ -330,4 +331,51 @@ def reject_suggestion(
     row.decision_note = note
     session.flush()
     logger.info("suggestion_rejected", suggestion_id=row.id, user_id=user_id, kind=row.kind)
+    return row
+
+
+def revoke_suggestion(
+    session: Session,
+    suggestion_id: int,
+    *,
+    settings: Settings,
+    user_id: int,
+    note: str | None = None,
+) -> Suggestion:
+    """Take an accepted rule out of the working copy and rebuild the candidate without it.
+
+    Only the list entry this acceptance added is deleted; one that was there before stays.
+    A rule already in the active configuration stays there until a candidate is activated.
+    """
+    row = _get(session, suggestion_id)
+    if row.status == "revoked":
+        return row
+    if row.status != "accepted":
+        raise conflict("suggestion_not_accepted")
+    ensure_active(session, settings)
+    state = session.get_one(ConfigState, 1)
+    previous = session.get_one(EffectiveConfig, state.candidate_id or state.active_id)
+    if row.filter_entry_id is not None:
+        entry = session.get(FilterEntry, row.filter_entry_id)
+        if entry is not None:
+            session.delete(entry)
+        row.filter_entry_id = None
+    row.status = "revoked"
+    row.revoked_by_id = user_id
+    row.revoked_at = datetime.now(UTC)
+    row.revocation_note = note
+    session.flush()
+    snapshot = working_snapshot(session, settings)
+    snapshot["example_set_version_id"] = previous.example_set_version_id
+    snapshot["embedding"] = previous.snapshot["embedding"]
+    candidate = save_snapshot(session, snapshot, user_id=user_id)
+    state.candidate_id = candidate.id if candidate.id != state.active_id else None
+    session.flush()
+    logger.info(
+        "suggestion_revoked",
+        suggestion_id=row.id,
+        user_id=user_id,
+        kind=row.kind,
+        effective_config_id=candidate.id,
+    )
     return row

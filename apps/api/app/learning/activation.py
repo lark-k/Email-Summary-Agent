@@ -2,7 +2,8 @@
 
 Activation records the gate result and moves the active pointer only when the gate
 passes, or when it asks for a signature and one is supplied. A failure never activates.
-Rollback points at an older snapshot, so its hash is unchanged.
+Rollback points at an older snapshot, so its hash is unchanged. Rollback and discard also
+edit the working copy back to the configuration that stays active.
 """
 
 from collections import Counter
@@ -11,11 +12,15 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
 from app.learning.annotations import conflict
 from app.learning.configs import MODEL_FIELDS, lock_configs
+from app.learning.diff import Change
 from app.learning.gate import GateDecision, GatePolicy, judge_gate, same_model
+from app.learning.isolation import lock_confirmation_changes
 from app.learning.metrics import EvalReport
+from app.learning.restore import restore_working_copy
 from app.models import ConfigAudit, ConfigState, EffectiveConfig, EvalResult, EvalRun
 
 logger = structlog.get_logger(__name__)
@@ -71,9 +76,14 @@ def activate_config(
     return decision, candidate if allowed else active
 
 
-def rollback_config(session: Session, *, user_id: int, target_id: int) -> EffectiveConfig:
-    """Point the active configuration at an existing snapshot."""
-    lock_configs(session)
+def rollback_config(
+    session: Session, settings: Settings, *, user_id: int, target_id: int
+) -> tuple[EffectiveConfig, list[Change]]:
+    """Point the active configuration at an existing snapshot and edit the working copy to it.
+
+    Returns what the working copy could not take back.
+    """
+    lock_confirmation_changes(session)
     target = session.get(EffectiveConfig, target_id)
     if target is None:
         raise AppError(ErrorCode.NOT_FOUND, 404)
@@ -95,6 +105,7 @@ def rollback_config(session: Session, *, user_id: int, target_id: int) -> Effect
         )
     )
     session.flush()
+    unresolved = restore_working_copy(session, settings, target, user_id=user_id)
     logger.info(
         "config_rolled_back",
         user_id=user_id,
@@ -102,7 +113,53 @@ def rollback_config(session: Session, *, user_id: int, target_id: int) -> Effect
         to_config_id=target.id,
         content_hash=target.content_hash,
     )
-    return target
+    return target, unresolved
+
+
+def discard_candidate(
+    session: Session, settings: Settings, *, user_id: int
+) -> tuple[EffectiveConfig, list[Change]]:
+    """Drop the candidate and edit the working copy back to the active configuration.
+
+    Returns what the working copy could not take back; the next change brings that back.
+    """
+    lock_confirmation_changes(session)
+    state = session.get_one(ConfigState, 1)
+    if state.candidate_id is None:
+        raise conflict("candidate_missing")
+    candidate_id = state.candidate_id
+    state.candidate_id = None
+    session.add(
+        ConfigAudit(
+            action="discard",
+            actor_id=user_id,
+            from_config_id=state.active_id,
+            to_config_id=candidate_id,
+            gate_status=None,
+            reasons=[],
+            signature=None,
+        )
+    )
+    session.flush()
+    active = session.get_one(EffectiveConfig, state.active_id)
+    unresolved = restore_working_copy(session, settings, active, user_id=user_id)
+    logger.info("config_candidate_discarded", user_id=user_id, candidate_id=candidate_id)
+    return active, unresolved
+
+
+def preview_gate(
+    session: Session,
+    active: EffectiveConfig,
+    candidate: EffectiveConfig,
+    baseline: EvalRun,
+    candidate_run: EvalRun,
+) -> GateDecision:
+    """What activation would decide for these runs, without recording anything."""
+    return _decision(session, active, candidate, baseline, candidate_run)
+
+
+def case_counts(session: Session, run_id: int) -> Counter[str]:
+    return _counts(session, run_id)
 
 
 def _decision(

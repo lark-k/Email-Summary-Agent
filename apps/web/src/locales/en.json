@@ -951,7 +951,48 @@
       "changes": {
         "title": "Candidate changes",
         "hint": "Settings and examples awaiting activation"
+      },
+      "evaluation": {
+        "title": "Evaluation and activation",
+        "hint": "Compare scores, pass the gate, roll back"
+      },
+      "examples": {
+        "title": "Examples",
+        "hint": "Enable or disable reference examples"
+      },
+      "reprocess": {
+        "title": "Reprocess",
+        "hint": "Rerun a date range and review the changes"
+      },
+      "trend": {
+        "title": "Trends",
+        "hint": "Weekly measures and evaluation scores"
       }
+    },
+    "jobs": {
+      "title": "Recent runs",
+      "empty": {
+        "eval": "No evaluation has run yet.",
+        "reprocess": "No reprocess has run yet."
+      },
+      "statuses": {
+        "running": "Running",
+        "succeeded": "Finished",
+        "failed": "Failed",
+        "cancelled": "Cancelled",
+        "budget_exhausted": "Out of tokens",
+        "rejected": "Refused"
+      },
+      "refused": {
+        "batch_size_one": "{{count}} thread is more than one run may process. Lower the scope or raise the batch size.",
+        "batch_size_other": "{{count}} threads are more than one run may process. Lower the scope or raise the batch size.",
+        "budget_one": "{{count}} thread needs up to {{tokens}} tokens, more than today's budget has left.",
+        "budget_other": "{{count}} threads need up to {{tokens}} tokens, more than today's budget has left."
+      },
+      "progress": "Progress",
+      "processed": "{{done}} of {{total}} processed",
+      "cancel": "Stop",
+      "stopping": "Stopping…"
     },
     "confirmations": {
       "title_one": "{{count}} annotation awaiting confirmation",
@@ -1002,6 +1043,7 @@
         "pending": "Pending",
         "accepted": "Accepted",
         "rejected": "Rejected",
+        "revoked": "Revoked",
         "stale": "Out of date"
       },
       "kinds": {
@@ -1053,7 +1095,13 @@
         "close": "Close",
         "accepted": "The suggestion was added to the candidate configuration.",
         "rejected": "The suggestion was rejected.",
-        "decided": "{{status}} by {{who}} · {{date}}"
+        "decided": "{{status}} by {{who}} · {{date}}",
+        "revoke": "Revoke",
+        "revokePlaceholder": "Why you take it back",
+        "revokeEffect": "Revoking takes this rule out of the next candidate configuration. The active configuration keeps it until a candidate without it is activated.",
+        "revokeRemovesEntry": "Revoking removes {{value}} from the list, where this acceptance added it, and takes the rule out of the next candidate configuration. The active configuration keeps it until a candidate without it is activated.",
+        "revokeKeepsEntry": "{{value}} was already in the list before this acceptance, so it stays there. Remove it in the settings if it should go too.",
+        "revoked": "The suggestion was revoked."
       }
     },
     "changes": {
@@ -1100,6 +1148,233 @@
         "embedding": "Embedding",
         "digest_sender": "Digest sender"
       }
+    },
+    "evaluation": {
+      "title": "Evaluate",
+      "hint": "Runs the model on the held-out evaluation cases, which it never sees as examples. Both configurations use the candidate's example set, so only the pipeline differs.",
+      "targets": {
+        "active": "Active",
+        "candidate": "Candidate",
+        "other": "Configuration #{{id}}"
+      },
+      "noCandidate": "No candidate configuration",
+      "noCandidateHint": "Change a setting, accept a suggestion or confirm an example to create one, then evaluate it here.",
+      "noCases": "No evaluation cases yet. Confirm corrections as evaluation cases first.",
+      "estimate_one": "{{count}} evaluation case · up to {{tokens}} tokens",
+      "estimate_other": "{{count}} evaluation cases · up to {{tokens}} tokens",
+      "run": "Evaluate",
+      "started": "The evaluation started. Its progress shows below.",
+      "unknown": "—",
+      "trends": {
+        "better": "Better",
+        "worse": "Worse",
+        "same": "Same"
+      },
+      "comparison": "Comparison and gate",
+      "comparisonHint": "The latest run of each configuration on the candidate's example set.",
+      "missing": {
+        "both": "Evaluate both configurations to compare them. The release gate and the activate button appear once both are evaluated.",
+        "active": "Evaluate the active configuration too, so the candidate has a baseline. The release gate and the activate button appear once both are evaluated.",
+        "candidate": "Evaluate the candidate configuration to compare it with the active one. The release gate and the activate button appear once both are evaluated."
+      },
+      "columns": {
+        "measure": "Measure",
+        "change": "Change"
+      },
+      "scores": {
+        "macro_f1": "Macro F1",
+        "ad_false_kill_rate": "Ads wrongly excluded",
+        "parsing_pass_rate": "Parsing passed",
+        "cases": "Cases",
+        "recall": "Recall · {{category}}"
+      },
+      "gate": {
+        "title": "Release gate",
+        "statuses": {
+          "pass": "Passed",
+          "fail": "Failed",
+          "needs_signature": "Needs a signature",
+          "not_comparable": "Not comparable"
+        },
+        "hints": {
+          "pass": "No measure got worse and every category has enough cases. The candidate can be activated.",
+          "fail": "A measure got worse. Fix the candidate and evaluate it again; a signature cannot override this.",
+          "needs_signature": "Nothing got worse, but the evidence is thin. An admin can activate it with a signed reason.",
+          "not_comparable": "The two runs did not evaluate the same thing. Evaluate both again."
+        },
+        "cases": "Evaluation cases per category",
+        "signature": "Signed reason",
+        "signaturePlaceholder": "Why activating is safe despite the thin evidence",
+        "effect": "Activating switches processing to the candidate configuration for new mail. Earlier results stay as they are; a rollback returns to the current configuration.",
+        "blocked": "The gate does not allow activation yet. Address the reasons above and evaluate again.",
+        "activate": "Activate candidate",
+        "activated": "The candidate configuration is now active.",
+        "viewerHint": "Only admins can activate a configuration."
+      },
+      "reasons": {
+        "example_set_mismatch": "The runs used different example sets.",
+        "model_mismatch": "The runs used different models.",
+        "held_out_mismatch": "The runs evaluated different cases.",
+        "ad_false_kill_rose": "More ads would be wrongly excluded.",
+        "ad_false_kill_unknown": "The rate of wrongly excluded ads is unknown.",
+        "parsing_unknown": "The parsing pass rate is unknown.",
+        "parsing_regressed": "Fewer threads would parse correctly.",
+        "insufficient_cases": "Some categories have fewer than {{min}} evaluation cases.",
+        "macro_f1_unknown": "Macro F1 is unknown.",
+        "macro_f1_drop": "Macro F1 dropped.",
+        "recall_drop": "Recall dropped for {{category}}."
+      },
+      "discard": {
+        "button": "Discard candidate",
+        "title": "Discard the candidate configuration?",
+        "content": "Processing keeps the active configuration. Settings, filter lists, priorities, accepted suggestions and examples return to it as well, so there is nothing to undo one by one.",
+        "ok": "Discard",
+        "done": "The candidate configuration was discarded."
+      },
+      "unresolved": {
+        "hint": "These differences could not be taken back. Values from the environment or rule files need to be changed there; a group already used by mail or recipient rules was disabled instead of deleted.",
+        "ok": "Got it"
+      },
+      "confusion": {
+        "title": "Confusion matrix",
+        "hint": "Rows are the expected categories, columns what the model chose. The diagonal is correct.",
+        "run": "Run",
+        "none": "No evaluation run to show yet.",
+        "caption": "Evaluation cases by expected and predicted category",
+        "expected": "Expected ↓",
+        "predicted": "Predicted →"
+      },
+      "history": {
+        "title": "History and rollback",
+        "hint": "Every activation, refused gate, rollback and discard. Rolling back drops the candidate too.",
+        "previous": "Earlier configurations",
+        "noPrevious": "Nothing to roll back to yet. Once a candidate is activated, the configuration it replaces appears here.",
+        "showAll": "Show all {{count}}",
+        "showFewer": "Show fewer",
+        "rollback": "Roll back",
+        "rollbackTitle": "Roll back to configuration #{{id}}?",
+        "rollbackContent": "New mail is processed with that configuration again and the candidate is discarded. Settings, filter lists, priorities, accepted suggestions and examples return to it as well. Results already produced stay as they are.",
+        "rolledBack": "The configuration was rolled back.",
+        "log": "Log",
+        "empty": "Nothing has happened yet",
+        "emptyHint": "Activations, refused gates, rollbacks and discards are recorded here.",
+        "actions": {
+          "activate": "Activated",
+          "gate": "Activation refused",
+          "rollback": "Rolled back",
+          "discard": "Candidate discarded"
+        }
+      }
+    },
+    "examples": {
+      "title_one": "{{count}} example",
+      "title_other": "{{count}} examples",
+      "hint": "Redacted threads the model may be shown when it classifies similar mail. Disabling one keeps it out of the next candidate; the active configuration keeps it until activation.",
+      "filter": "Show",
+      "filters": {
+        "all": "All",
+        "enabled": "Enabled",
+        "disabled": "Disabled"
+      },
+      "empty": "No examples yet",
+      "emptyHint": "Confirm corrections as examples under Annotation purposes.",
+      "emptyFiltered": "No examples here",
+      "emptyFilteredHint": "Choose another filter.",
+      "enabled": "The example will be used again by the next candidate.",
+      "disabled": "The example is left out of the next candidate.",
+      "columns": {
+        "example": "Example",
+        "sets": "In example set",
+        "status": "Status"
+      },
+      "sets": {
+        "active": "Active",
+        "candidate": "Candidate",
+        "none": "Neither"
+      },
+      "statuses": {
+        "enabled": "Enabled",
+        "disabled": "Disabled"
+      },
+      "disable": "Disable",
+      "enable": "Enable"
+    },
+    "reprocess": {
+      "title": "Reprocess a date range",
+      "hint": "Classifies the threads of the range again with the active configuration, ignoring the cache. Nothing changes until you apply a result below.",
+      "dates": "Dates",
+      "range": "{{from}} – {{to}}",
+      "nothing": "No threads in this range.",
+      "estimate_one": "{{count}} thread · up to {{tokens}} tokens",
+      "estimate_other": "{{count}} threads · up to {{tokens}} tokens",
+      "start": "Reprocess",
+      "started": "Reprocessing started. Its progress shows below.",
+      "confirm": {
+        "title": "Reprocess these threads?",
+        "content_one": "{{count}} thread is sent to the model again. Each changed result waits in the list below for you to apply or discard.",
+        "content_other": "{{count}} threads are sent to the model again. Each changed result waits in the list below for you to apply or discard."
+      },
+      "proposals_one": "{{count}} result",
+      "proposals_other": "{{count}} results",
+      "proposalsHint": "Applying replaces a thread's result at once; corrected fields keep their value. Issued digests are not changed; send a new revision if needed.",
+      "status": "Status",
+      "statuses": {
+        "pending": "Waiting",
+        "applied": "Applied",
+        "discarded": "Discarded"
+      },
+      "applySelected": "Apply {{count}}",
+      "discardSelected": "Discard {{count}}",
+      "apply": "Apply",
+      "discard": "Discard",
+      "done": {
+        "apply_one": "{{count}} result was applied.",
+        "apply_other": "{{count}} results were applied.",
+        "discard_one": "{{count}} result was discarded.",
+        "discard_other": "{{count}} results were discarded."
+      },
+      "failed_one": "{{count}} result was not changed",
+      "failed_other": "{{count}} results were not changed",
+      "empty": "No results are waiting",
+      "emptyHint": "Reprocess a date range above; results that differ from the current ones appear here.",
+      "emptyFiltered": "No results with this status",
+      "emptyFilteredHint": "Choose another status.",
+      "columns": {
+        "thread": "Thread",
+        "changes": "Changes"
+      },
+      "noChanges": "No differences",
+      "locked": "Corrected by an annotation; applying keeps the current value.",
+      "fields": {
+        "category": "Category",
+        "confidence": "Confidence",
+        "is_marketing": "Ad",
+        "summary_en": "English summary",
+        "summary_zh": "Chinese summary",
+        "customer": "Customer",
+        "ask": "Request",
+        "signals": "Signals"
+      }
+    },
+    "trend": {
+      "title": "Weekly measures",
+      "hint": "Share of each week's visible threads that were corrected, sent to review or classified with low confidence.",
+      "range": "Weeks shown",
+      "weeks_one": "{{count}} week",
+      "weeks_other": "{{count}} weeks",
+      "tick": "MM-DD",
+      "week": "Week of",
+      "visible": "Visible threads",
+      "series": {
+        "correction_rate": "Corrected",
+        "review_rate": "In review",
+        "low_confidence_share": "Low confidence"
+      },
+      "scores": "Evaluation scores",
+      "scoresHint": "Every evaluation run in the period. Ringed points evaluated the configuration that is active now.",
+      "noScores": "No evaluations in this period",
+      "noScoresHint": "Run an evaluation under Evaluation and activation.",
+      "active": "Active configuration"
     }
   },
   "settings": {
@@ -1413,6 +1688,18 @@
       "annotation_input_unavailable": "The thread has no messages to learn from.",
       "cross_purpose_duplicate": "A duplicate of this thread already serves the other purpose.",
       "suggestion_already_decided": "This suggestion was already accepted or rejected.",
+      "suggestion_not_accepted": "Only an accepted suggestion can be revoked.",
+      "candidate_missing": "There is no candidate configuration. Refresh to see the latest.",
+      "already_active": "This configuration is already active.",
+      "baseline_run_mismatch": "The baseline run is not of the active configuration. Evaluate it again.",
+      "candidate_run_mismatch": "The candidate run is not of the current candidate. Evaluate it again.",
+      "needs_signature": "The gate needs a signed reason to activate this candidate.",
+      "fail": "The candidate failed the gate and cannot be activated.",
+      "not_comparable": "The two runs cannot be compared. Evaluate both again.",
+      "eval_categories_required": "No categories are offered to the model, so nothing can be evaluated.",
+      "reprocess_not_pending": "This result was already applied or discarded.",
+      "reprocess_range_invalid": "The date range is empty.",
+      "batch_not_running": "This run has already finished.",
       "suggestion_rule_not_editable": "Only a category distinction can be reworded.",
       "suggestion_evidence_stale": "The corrections behind this suggestion changed. Mine again to refresh it.",
       "suggestion_filter_conflict": "The domain is already in the opposite list, or it is a company domain.",

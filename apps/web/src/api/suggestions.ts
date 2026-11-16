@@ -13,7 +13,7 @@ export const SUGGESTION_KINDS = [
 ] as const;
 export type SuggestionKind = (typeof SUGGESTION_KINDS)[number];
 
-export const SUGGESTION_STATUSES = ['pending', 'accepted', 'rejected', 'stale'] as const;
+export const SUGGESTION_STATUSES = ['pending', 'accepted', 'rejected', 'revoked', 'stale'] as const;
 export type SuggestionStatus = (typeof SUGGESTION_STATUSES)[number];
 
 /** What a suggestion proposes; the shape follows its kind. */
@@ -50,6 +50,11 @@ export interface SuggestionItem {
   accepted_payload: SuggestionPayload | null;
   /** The candidate configuration the acceptance created. */
   effective_config_id: number | null;
+  /** The list entry the acceptance added; revoking removes only that one. */
+  filter_entry_id: number | null;
+  revoked_by_id: number | null;
+  revoked_at: string | null;
+  revocation_note: string | null;
 }
 
 export interface SuggestionDetail extends SuggestionItem {
@@ -132,6 +137,16 @@ export function useRejectSuggestion() {
   return useMutation({
     mutationFn: ({ id, note }: { id: number; note?: string }) =>
       api.post<SuggestionItem>(`/api/suggestions/${id}/reject`, { note }),
+    onSuccess: refresh,
+  });
+}
+
+/** Takes an accepted rule out of the next candidate; the active configuration keeps it. */
+export function useRevokeSuggestion() {
+  const refresh = useRefreshDecisions();
+  return useMutation({
+    mutationFn: ({ id, note }: { id: number; note?: string }) =>
+      api.post<SuggestionItem>(`/api/suggestions/${id}/revoke`, { note }),
     onSuccess: refresh,
   });
 }

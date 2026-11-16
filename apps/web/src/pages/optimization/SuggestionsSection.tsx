@@ -21,6 +21,7 @@ import {
   useAcceptSuggestion,
   useMineSuggestions,
   useRejectSuggestion,
+  useRevokeSuggestion,
   useSuggestion,
   useSuggestions,
 } from '@/api/suggestions';
@@ -266,7 +267,7 @@ function SuggestionTable({
       width: 110,
       align: 'end',
       render: (_, item) =>
-        admin && item.status === 'pending' ? (
+        admin && (item.status === 'pending' || item.status === 'accepted') ? (
           <Button size="small" type="primary" ghost onClick={() => onOpen(item.id)}>
             {t('optimization.suggestions.review')}
           </Button>
@@ -303,6 +304,8 @@ function SuggestionDialog({ id, onClose }: { id: number | null; onClose: () => v
       onCancel={onClose}
       footer={null}
       width={620}
+      centered
+      classNames={{ body: styles.reviewBody }}
       destroyOnHidden
     >
       {detail.data ? (
@@ -332,9 +335,30 @@ function SuggestionReview({ item, onClose }: { item: SuggestionDetail; onClose: 
   const generated = 'rule' in payload ? payload.rule : '';
   const [rule, setRule] = useState(generated);
   const [note, setNote] = useState('');
+  const revoke = useRevokeSuggestion();
   const deciding = admin && item.status === 'pending';
+  const revoking = admin && item.status === 'accepted';
   const date = (value: string) => dayjs(value).format(t('threads.formats.dateTime'));
+  const who = (id: number | null) =>
+    id === me?.id ? t('annotations.by.you') : t('annotations.by.admin', { id });
   const ruleMissing = item.kind === 'distinction' && !rule.trim();
+  const revokeEffect = t(
+    item.kind !== 'domain_filter'
+      ? 'optimization.suggestions.dialog.revokeEffect'
+      : item.filter_entry_id === null
+        ? 'optimization.suggestions.dialog.revokeKeepsEntry'
+        : 'optimization.suggestions.dialog.revokeRemovesEntry',
+    { value: 'value' in payload ? payload.value : '' },
+  );
+
+  const revokeNow = () =>
+    revoke.mutateAsync({ id: item.id, note: note.trim() || undefined }).then(
+      () => {
+        void message.success(t('optimization.suggestions.dialog.revoked'));
+        onClose();
+      },
+      () => undefined,
+    );
 
   const decide = (action: 'accept' | 'reject') => {
     const input = { id: item.id, note: note.trim() || undefined };
@@ -466,18 +490,48 @@ function SuggestionReview({ item, onClose }: { item: SuggestionDetail; onClose: 
           {item.decided_at && (
             <p className={styles.reviewMeta}>
               {t('optimization.suggestions.dialog.decided', {
-                status: t(`optimization.suggestions.statuses.${item.status}`),
-                who:
-                  item.decided_by_id === me?.id
-                    ? t('annotations.by.you')
-                    : t('annotations.by.admin', { id: item.decided_by_id }),
+                status: t(
+                  `optimization.suggestions.statuses.${item.status === 'revoked' ? 'accepted' : item.status}`,
+                ),
+                who: who(item.decided_by_id),
                 date: date(item.decided_at),
               })}
               {item.decision_note && ` · ${item.decision_note}`}
             </p>
           )}
+          {item.revoked_at && (
+            <p className={styles.reviewMeta}>
+              {t('optimization.suggestions.dialog.decided', {
+                status: t('optimization.suggestions.statuses.revoked'),
+                who: who(item.revoked_by_id),
+                date: date(item.revoked_at),
+              })}
+              {item.revocation_note && ` · ${item.revocation_note}`}
+            </p>
+          )}
+          {revoking && (
+            <div className={styles.field}>
+              <label htmlFor={`${formId}-revoke`} className={styles.fieldLabel}>
+                {t('optimization.suggestions.dialog.note')}
+              </label>
+              <Input.TextArea
+                id={`${formId}-revoke`}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder={t('optimization.suggestions.dialog.revokePlaceholder')}
+                maxLength={MAX_NOTE}
+                autoSize={{ minRows: 2, maxRows: 4 }}
+              />
+              <p className={settingsStyles.modalNote}>{revokeEffect}</p>
+            </div>
+          )}
           <div className={styles.dialogFooter}>
             <Button onClick={onClose}>{t('optimization.suggestions.dialog.close')}</Button>
+            {revoking && (
+              <Button danger loading={revoke.isPending} onClick={() => void revokeNow()}>
+                {t('optimization.suggestions.dialog.revoke')}
+              </Button>
+            )}
           </div>
         </>
       )}

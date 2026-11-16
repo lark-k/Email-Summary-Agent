@@ -24,15 +24,33 @@ def apply_rule(snapshot: dict[str, Any], kind: str, payload: dict[str, Any]) -> 
         rules[:] = [r for r in rules if set(r["categories"]) != set(payload["categories"])]
         rules.append(dict(payload))
     elif kind == "cleaning_rule":
-        # Literal, whole-line matching only: mail text never becomes an executable regex.
-        pattern = {
-            "pattern": "^" + re.escape(payload["literal"]) + "$",
-            "flags": int(re.IGNORECASE | re.UNICODE),
-        }
+        pattern = _cleaning_pattern(payload)
         rules = pipeline["cleaning_rules"]["disclaimer_starts"]
         if pattern not in rules:
             rules.append(pattern)
     PromptRules.model_validate(prompt)
+
+
+def rule_in_snapshot(snapshot: dict[str, Any], kind: str, payload: dict[str, Any]) -> bool:
+    """Whether the snapshot already carries this accepted rule."""
+    pipeline = snapshot["pipeline"]
+    prompt = pipeline["prompt_rules"]
+    if kind == "category_hint":
+        return dict(payload) in prompt.get("category_hints", [])
+    if kind == "distinction":
+        return dict(payload) in prompt.get("distinctions", [])
+    if kind == "cleaning_rule":
+        return _cleaning_pattern(payload) in pipeline["cleaning_rules"]["disclaimer_starts"]
+    listed = "blocked_domains" if payload["action"] == "block" else "allowed_domains"
+    return payload["value"] in snapshot["filters"][listed]
+
+
+def _cleaning_pattern(payload: dict[str, Any]) -> dict[str, Any]:
+    # Literal, whole-line matching only: mail text never becomes an executable regex.
+    return {
+        "pattern": "^" + re.escape(payload["literal"]) + "$",
+        "flags": int(re.IGNORECASE | re.UNICODE),
+    }
 
 
 def apply_accepted_rules(session: Session, snapshot: dict[str, Any]) -> None:

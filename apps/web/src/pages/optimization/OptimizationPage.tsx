@@ -1,5 +1,14 @@
 import type { LucideIcon } from 'lucide-react';
-import { BadgeCheck, GitCompareArrows, Lightbulb } from 'lucide-react';
+import {
+  BadgeCheck,
+  BookOpen,
+  FlaskConical,
+  GitCompareArrows,
+  Lightbulb,
+  LineChart,
+  RefreshCcw,
+} from 'lucide-react';
+import type { ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 
@@ -8,14 +17,32 @@ import layout from '@/pages/settings/SettingsPage.module.css';
 
 import { ChangesSection } from './ChangesSection';
 import { ConfirmationsSection } from './ConfirmationsSection';
+import { EvaluationSection } from './EvaluationSection';
+import { ExamplesSection } from './ExamplesSection';
 import type { OptimizationSection } from './optimizationState';
 import { OPTIMIZATION_SECTIONS, readSection, sectionSearch } from './optimizationState';
+import { ReprocessSection } from './ReprocessSection';
 import { SuggestionsSection } from './SuggestionsSection';
+import { TrendSection } from './TrendSection';
 
 const ICONS: Record<OptimizationSection, LucideIcon> = {
   confirmations: BadgeCheck,
   suggestions: Lightbulb,
   changes: GitCompareArrows,
+  evaluation: FlaskConical,
+  examples: BookOpen,
+  reprocess: RefreshCcw,
+  trend: LineChart,
+};
+
+const SECTIONS: Record<OptimizationSection, ComponentType> = {
+  confirmations: ConfirmationsSection,
+  suggestions: SuggestionsSection,
+  changes: ChangesSection,
+  evaluation: EvaluationSection,
+  examples: ExamplesSection,
+  reprocess: ReprocessSection,
+  trend: TrendSection,
 };
 
 /** Where corrections turn into global changes; the section is kept in the URL. */
@@ -23,6 +50,7 @@ export function OptimizationPage() {
   const { t } = useTranslation();
   const [search] = useSearchParams();
   const section = readSection(search);
+  const Section = SECTIONS[section];
   return (
     <>
       <PageHeader
@@ -53,9 +81,7 @@ export function OptimizationPage() {
           })}
         </nav>
         <div className={layout.content} key={section}>
-          {section === 'confirmations' && <ConfirmationsSection />}
-          {section === 'suggestions' && <SuggestionsSection />}
-          {section === 'changes' && <ChangesSection />}
+          <Section />
         </div>
       </div>
     </>

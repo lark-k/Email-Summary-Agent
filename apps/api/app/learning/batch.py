@@ -7,7 +7,7 @@ again before each wave, and a cancel flag stops it before the next wave. Nothing
 sends a digest; a new revision is still required for that.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -175,8 +175,13 @@ def execute(
     *,
     limits: BatchLimits,
     budget: TokenBudget | None,
+    checkpoint: Callable[[], None] | None = None,
 ) -> BatchExecution:
-    """Call the model under the concurrency cap. The caller applies the results."""
+    """Call the model under the concurrency cap. The caller applies the results.
+
+    `checkpoint` runs after each wave; a background job commits there so its progress is
+    visible and a cancel request from another session is not blocked by the row lock.
+    """
     calls: list[CallResult] = []
     index = 0
     while index < len(requests):
@@ -198,6 +203,8 @@ def execute(
             return _stopped(session, job, calls, "budget")
         index += len(wave)
         _remember(session, job, calls)
+        if checkpoint is not None:
+            checkpoint()
     return _stopped(session, job, calls, "completed")
 
 
@@ -216,6 +223,18 @@ def finish_job(session: Session, job: BatchJob, stop: str) -> BatchJob:
         estimated=job.estimated_count,
     )
     return job
+
+
+def fail_abandoned_jobs(session: Session) -> int:
+    """Jobs still running when the process that ran them stopped can never finish."""
+    jobs = session.scalars(
+        select(BatchJob).where(BatchJob.status == "running").with_for_update(skip_locked=True)
+    ).all()
+    for job in jobs:
+        finish_job(session, job, "failed")
+    if jobs:
+        logger.warning("batch_jobs_abandoned", job_ids=[job.id for job in jobs])
+    return len(jobs)
 
 
 _TERMINAL = {
