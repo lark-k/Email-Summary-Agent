@@ -11,7 +11,7 @@ only reorder hits that already passed the score floor.
 
 import re
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -90,15 +90,29 @@ def retrieve_examples(
     version_id: int,
     snapshot: Mapping[str, Any],
     embedder: Any = None,
+    exclude_ids: Collection[int] = (),
 ) -> list[ScoredExample]:
-    """Examples to show the model, strongest preferred category first."""
+    """Examples to show the model, strongest preferred category first.
+
+    ``exclude_ids`` drops examples already shown in a prompt, so a review check can
+    look at a different set.
+    """
     # Imported lazily: examples imports annotations, which imports classify.
     from app.learning.examples import eligible_query
 
+    excluded = frozenset(exclude_ids)
     policy = RetrievalPolicy.from_snapshot(snapshot)
     query = _query_text(thread.subject, messages)
     vector_hits = _vector_hits(
-        session, thread, query, version_id, snapshot, policy, embedder, eligible_query
+        session,
+        thread,
+        query,
+        version_id,
+        snapshot,
+        policy,
+        embedder,
+        eligible_query,
+        excluded,
     )
     if vector_hits is not None:
         return _selected(session, thread, messages, snapshot, policy, vector_hits, version_id)
@@ -123,6 +137,7 @@ def retrieve_examples(
             Example.thread_id != thread.id,
             document.bool_op("@@")(match),
             score >= policy.min_score,
+            *([Example.id.not_in(excluded)] if excluded else []),
         )
         .order_by(score.desc(), Example.id)
         .limit(policy.pool)
@@ -146,7 +161,15 @@ def retrieve_examples(
         )
         for example, rank, fingerprints in rows
     ]
-    return _selected(session, thread, messages, snapshot, policy, hits, version_id)
+    return _selected(
+        session,
+        thread,
+        messages,
+        snapshot,
+        policy,
+        [hit for hit in hits if hit.example_id not in excluded],
+        version_id,
+    )
 
 
 def _selected(
@@ -187,6 +210,7 @@ def _vector_hits(
     policy: RetrievalPolicy,
     embedder: Any,
     eligible_query: Any,
+    excluded: frozenset[int],
 ) -> list[ScoredExample] | None:
     """Ready vectors for this model, or None when full-text search should run instead."""
     if embedder is None or not isinstance(snapshot.get("embedding"), dict):
@@ -205,7 +229,10 @@ def _vector_hits(
         )
     ).all()
     current = [
-        row.id for row in rows if row.embedding_hash == embedding_text_hash(row.subject, row.text)
+        row.id
+        for row in rows
+        if row.id not in excluded
+        and row.embedding_hash == embedding_text_hash(row.subject, row.text)
     ]
     if not current:
         return None
@@ -286,6 +313,16 @@ def choose_examples(
         if fingerprint is not None:
             bodies.append(fingerprint)
     return kept
+
+
+def disagreement_score(category: str | None, hits: Sequence[ScoredExample]) -> float | None:
+    """Score of the strongest hit whose label differs from `category`, if there is one."""
+    if not category or not hits:
+        return None
+    top = max(hits, key=lambda hit: (hit.score, -hit.example_id))
+    if top.category == category:
+        return None
+    return round(min(1.0, top.score), 4)
 
 
 def used_record(item: ScoredExample, version_id: int) -> dict[str, Any]:

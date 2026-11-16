@@ -5,17 +5,24 @@ from typing import Any
 
 import structlog
 from fastapi import APIRouter
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import Page, PageQuery, count_rows
 from app.core.errors import AppError, ErrorCode
-from app.learning.annotations import AnnotationRequest, create_annotation, revoke_annotation
+from app.learning.annotations import (
+    AnnotationRequest,
+    conflict,
+    create_annotation,
+    revoke_annotation,
+)
 from app.learning.confirmations import change_purpose, confirm_annotation, withdraw_confirmation
 from app.learning.eval_cases import freeze_eval_case
 from app.learning.examples import generate_example
 from app.learning.isolation import Purpose
+from app.learning.operations import annotation_jsonl, export_parsing_case
 from app.models import Annotation, AnnotationConfirmation, Thread
 
 logger = structlog.get_logger(__name__)
@@ -76,6 +83,31 @@ class PurposeResult(BaseModel):
 
 
 router = APIRouter(prefix="/api")
+
+
+class ParsingCaseInfo(BaseModel):
+    name: str
+
+
+@router.get("/annotations/export")
+def export_annotations(user: AdminUser, session: DbSession) -> Response:
+    """Active annotations as JSONL. The file is for a later training run, not one done here."""
+    return Response(
+        content=annotation_jsonl(session),
+        media_type="application/jsonl",
+        headers={"Content-Disposition": 'attachment; filename="annotations.jsonl"'},
+    )
+
+
+@router.post("/annotations/{annotation_id}/parsing-case", response_model=ParsingCaseInfo)
+def parsing_case(
+    annotation_id: int, user: AdminUser, session: DbSession, settings: AppSettings
+) -> ParsingCaseInfo:
+    """Write a parsing annotation into the regression-case directory."""
+    if settings.parsing_cases_dir is None:
+        raise conflict("parsing_cases_dir_unset")
+    name = export_parsing_case(session, annotation_id, settings.parsing_cases_dir)
+    return ParsingCaseInfo(name=name)
 
 
 @router.get("/threads/{thread_id}/annotations", response_model=Page[AnnotationInfo])

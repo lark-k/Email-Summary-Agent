@@ -117,6 +117,8 @@ class Settings(BaseSettings):
     batch_size: int = Field(default=50, ge=1, le=1000)
     # Model calls in flight during that job. Results are written one at a time.
     batch_concurrency: int = Field(default=1, ge=1, le=32)
+    # Where a parsing annotation is written as a regression case. Unset, the export is refused.
+    parsing_cases_dir: Path | None = None
     # Prompt instructions and category distinctions (TOML); `app/llm/prompt_rules.toml`
     # when unset.
     llm_prompt_file: Path | None = None
@@ -249,7 +251,12 @@ class Settings(BaseSettings):
         return addresses
 
     @field_validator(
-        "cleaning_rules_file", "llm_prompt_file", "llm_api_key", "mail_import_dir", mode="before"
+        "cleaning_rules_file",
+        "llm_prompt_file",
+        "llm_api_key",
+        "mail_import_dir",
+        "parsing_cases_dir",
+        mode="before",
     )
     @classmethod
     def _empty_is_unset(cls, value: object) -> object:

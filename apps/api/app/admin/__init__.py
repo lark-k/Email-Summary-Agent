@@ -9,6 +9,7 @@ from app.admin.examples import router as examples_router
 from app.admin.exclusions import router as exclusions_router
 from app.admin.filter_entries import router as filter_entries_router
 from app.admin.jobs import router as jobs_router
+from app.admin.metrics import router as metrics_router
 from app.admin.overview import router as overview_router
 from app.admin.recipient_rules import router as recipient_rules_router
 from app.admin.review import router as review_router
@@ -27,6 +28,7 @@ router.include_router(threads_router)
 router.include_router(review_router)
 router.include_router(digests_router)
 router.include_router(jobs_router)
+router.include_router(metrics_router)
 router.include_router(exclusions_router)
 router.include_router(settings_router)
 router.include_router(recipient_rules_router)

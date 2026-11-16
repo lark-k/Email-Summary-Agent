@@ -57,6 +57,7 @@ ENV_VARS = (
     "LLM_DAILY_TOKEN_LIMIT",
     "BATCH_SIZE",
     "BATCH_CONCURRENCY",
+    "PARSING_CASES_DIR",
     "LLM_PROMPT_FILE",
     "EXAMPLE_RETRIEVAL_LIMIT",
     "EXAMPLE_RETRIEVAL_MIN_SCORE",
@@ -135,6 +136,7 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.llm_daily_token_limit == 2_000_000
     assert settings.batch_size == 50
     assert settings.batch_concurrency == 1
+    assert settings.parsing_cases_dir is None
     assert settings.llm_prompt_file is None
     assert settings.log_level == "INFO"
     assert settings.log_format == "json"

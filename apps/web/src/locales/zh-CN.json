@@ -881,6 +881,7 @@
       "unclassified": "模型没有给出类别。选择正确的类别即可完成复核。",
       "invalid_output": "模型输出两次都没通过校验。手动设置类别即可完成复核。",
       "possible_marketing": "过滤规则保留了这些邮件，但模型认为是广告。标注是否为广告即可完成复核。",
+      "example_disagreement": "类别与一条未提供给模型的相似已确认样例不一致。修正类别即可完成复核。",
       "unknown_group": "客户邮件没有到达任何已登记的 Group。为邮件指定 Group 即可完成复核。"
     },
     "filters": {
@@ -893,6 +894,7 @@
       "unclassified": "未归类",
       "invalid_output": "输出不合法",
       "possible_marketing": "疑似广告",
+      "example_disagreement": "样例不一致",
       "unknown_group": "未知 Group"
     },
     "settle": {
@@ -900,6 +902,7 @@
       "unclassified": "选择类别即可完成复核",
       "invalid_output": "设置类别即可完成复核",
       "possible_marketing": "标注是否为广告即可完成复核",
+      "example_disagreement": "修正类别即可完成复核",
       "unknown_group": "为邮件指定 Group 即可完成复核"
     },
     "risk": {

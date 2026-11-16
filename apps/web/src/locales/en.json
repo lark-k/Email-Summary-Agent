@@ -881,6 +881,7 @@
       "unclassified": "The model found no category. Pick the right one to settle them.",
       "invalid_output": "The model output failed validation twice. Set the category by hand to settle them.",
       "possible_marketing": "The model calls these ads although the filter rules kept them. Say whether they are ads to settle them.",
+      "example_disagreement": "The category disagrees with a similar confirmed example that was not shown to the model. Correct the category to settle them.",
       "unknown_group": "Customer mail that reached no registered group. Assign its groups to settle them."
     },
     "filters": {
@@ -893,6 +894,7 @@
       "unclassified": "Unclassified",
       "invalid_output": "Invalid output",
       "possible_marketing": "Possible ad",
+      "example_disagreement": "Example disagrees",
       "unknown_group": "Unknown group"
     },
     "settle": {
@@ -900,6 +902,7 @@
       "unclassified": "Pick a category to settle it",
       "invalid_output": "Set the category to settle it",
       "possible_marketing": "Mark whether it is an ad to settle it",
+      "example_disagreement": "Correct the category to settle it",
       "unknown_group": "Assign groups to the message to settle it"
     },
     "risk": {

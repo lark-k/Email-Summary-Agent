@@ -13,6 +13,7 @@ import {
   MessagesSquare,
   PenLine,
   PartyPopper,
+  Scale,
   SearchX,
   Users,
   UserX,
@@ -54,6 +55,7 @@ const REASON_ICONS: Record<QueueReason, LucideIcon> = {
   low_confidence: Gauge,
   unclassified: CircleHelp,
   invalid_output: FileWarning,
+  example_disagreement: Scale,
   possible_marketing: Megaphone,
   unknown_group: UserX,
 };

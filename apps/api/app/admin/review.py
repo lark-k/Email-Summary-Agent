@@ -1,10 +1,10 @@
 """The review queue: threads whose results are most likely wrong, for a human check.
 
 A thread is queued for low confidence, an invalid model output, the `unclassified` category,
-mail the model calls marketing although the rules kept it, or kept customer mail that
-reached no registered group. An annotation of the field in question settles it, so the
-thread leaves the queue. Riskier threads come first: an invalid output, then the lowest
-confidence, the unclassified, the possible ads and the unknown groups.
+mail the model calls marketing although the rules kept it, kept customer mail that reached
+no registered group, or a category that disagrees with a similar example the prompt did not
+use. An annotation of the field in question settles it, so the thread leaves the queue.
+Riskier threads come first.
 """
 
 from enum import StrEnum
@@ -39,6 +39,7 @@ class QueueReason(StrEnum):
     INVALID_OUTPUT = "invalid_output"
     LOW_CONFIDENCE = "low_confidence"
     UNCLASSIFIED = "unclassified"
+    EXAMPLE_DISAGREEMENT = "example_disagreement"
     POSSIBLE_MARKETING = "possible_marketing"
     UNKNOWN_GROUP = "unknown_group"
 
@@ -72,7 +73,9 @@ def _unlocked(field: str) -> ColumnElement[bool]:
     return ~func.coalesce(Classification.locked_fields.contains([field]), false())
 
 
-def _conditions(unclassified_id: int) -> dict[QueueReason, ColumnElement[bool]]:
+def _conditions(
+    unclassified_id: int, disagreements: dict[int, float]
+) -> dict[QueueReason, ColumnElement[bool]]:
     in_unknown = (
         select(Message.thread_id)
         .where(
@@ -92,15 +95,27 @@ def _conditions(unclassified_id: int) -> dict[QueueReason, ColumnElement[bool]]:
             _flagged(ReviewReason.POSSIBLE_MARKETING), _unlocked("is_marketing")
         ),
         QueueReason.UNKNOWN_GROUP: Thread.id.in_(in_unknown),
+        QueueReason.EXAMPLE_DISAGREEMENT: (
+            Thread.id.in_(disagreements) if disagreements else false()
+        ),
     }
 
 
-def _risk(conditions: dict[QueueReason, ColumnElement[bool]]) -> ColumnElement[float]:
+def _risk(
+    conditions: dict[QueueReason, ColumnElement[bool]], disagreements: dict[int, float]
+) -> ColumnElement[float]:
     low = 1.0 - func.coalesce(Classification.confidence, 0.0)
     scores: list[ColumnElement[Any]] = [
         case((conditions[QueueReason.LOW_CONFIDENCE], low), else_=0.0)
     ]
     scores += [case((conditions[r], score), else_=0.0) for r, score in _RISK.items()]
+    if disagreements:
+        scores.append(
+            case(
+                *[(Thread.id == thread_id, score) for thread_id, score in disagreements.items()],
+                else_=0.0,
+            )
+        )
     return cast(func.greatest(*scores), Float)
 
 
@@ -112,7 +127,8 @@ def review_queue(
     reasons: list[QueueReason] | None = None,
 ) -> ReviewPage:
     unclassified = _unclassified(session)
-    conditions = _conditions(unclassified.id)
+    disagreements = _disagreements(session)
+    conditions = _conditions(unclassified.id, disagreements)
     scope: list[ColumnElement[bool]] = [
         Thread.last_customer_message_at.is_not(None),
         or_(*conditions.values()),
@@ -131,7 +147,7 @@ def review_queue(
     if reasons:
         scope.append(or_(*[conditions[r] for r in reasons]))
     base = joined.where(*scope)
-    risk = _risk(conditions)
+    risk = _risk(conditions, disagreements)
     count = sum((case((condition, 1), else_=0) for condition in conditions.values()), literal(0))
     query = (
         select(Thread, risk.label("risk"), *[c.label(r) for r, c in conditions.items()])
@@ -159,7 +175,11 @@ def review_queue(
     items = [
         ReviewItem(
             **_summary_fields(row.Thread, unclassified),
-            reasons=_ordered([r for r in QueueReason if row._mapping[r]], row.Thread),
+            reasons=_ordered(
+                [r for r in QueueReason if row._mapping[r]],
+                row.Thread,
+                disagreements.get(row.Thread.id, 0.0),
+            ),
             risk=round(min(1.0, row.risk), 2),
         )
         for row in rows
@@ -172,13 +192,37 @@ def review_queue(
     )
 
 
-def _ordered(reasons: list[QueueReason], thread: Thread) -> list[QueueReason]:
+def queued_thread_ids(session: Session) -> set[int]:
+    """Every thread currently in the queue, before paging and filters."""
+    unclassified = _unclassified(session)
+    disagreements = _disagreements(session)
+    conditions = _conditions(unclassified.id, disagreements)
+    return set(
+        session.scalars(
+            select(Thread.id)
+            .outerjoin(Classification, Classification.thread_id == Thread.id)
+            .where(Thread.last_customer_message_at.is_not(None), or_(*conditions.values()))
+        )
+    )
+
+
+def _disagreements(session: Session) -> dict[int, float]:
+    from app.learning.operations import thread_disagreements
+
+    return thread_disagreements(session)
+
+
+def _ordered(reasons: list[QueueReason], thread: Thread, disagreement: float) -> list[QueueReason]:
     """The riskiest reason of this thread first."""
     confidence = thread.classification.confidence if thread.classification else None
     low = 1.0 - (confidence or 0.0)
 
     def score(reason: QueueReason) -> float:
-        return low if reason == QueueReason.LOW_CONFIDENCE else _RISK[reason]
+        if reason == QueueReason.LOW_CONFIDENCE:
+            return low
+        if reason == QueueReason.EXAMPLE_DISAGREEMENT:
+            return disagreement
+        return _RISK[reason]
 
     return sorted(reasons, key=score, reverse=True)
 
