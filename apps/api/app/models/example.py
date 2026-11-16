@@ -3,7 +3,17 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -11,6 +21,17 @@ from app.models.base import Base
 
 class Example(Base):
     __tablename__ = "example"
+    # Same expression Postgres stores for the functional GIN index, so `alembic check` matches it.
+    __table_args__ = (
+        Index(
+            "ix_example_fulltext",
+            text(
+                "to_tsvector('simple'::regconfig, example_search_text("
+                "(COALESCE(subject, ''::text) || ' '::text) || text))"
+            ),
+            postgresql_using="gin",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     confirmation_id: Mapped[int] = mapped_column(
