@@ -1,0 +1,58 @@
+"""Frozen held-out cases and one offline evaluation of them."""
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import BigInteger, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base
+
+
+class EvalCase(Base):
+    """Minimal input and expected label, kept after the mail body is deleted."""
+
+    __tablename__ = "eval_case"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    confirmation_id: Mapped[int] = mapped_column(
+        ForeignKey("annotation_confirmation.id", ondelete="CASCADE"), unique=True
+    )
+    thread_id: Mapped[int] = mapped_column(ForeignKey("thread.id", ondelete="CASCADE"), index=True)
+    category: Mapped[str] = mapped_column(String(64))
+    is_marketing: Mapped[bool]
+    subject: Mapped[str | None] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class EvalRun(Base):
+    __tablename__ = "eval_run"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    effective_config_id: Mapped[int | None] = mapped_column(ForeignKey("effective_config.id"))
+    example_set_version_id: Mapped[int | None] = mapped_column(ForeignKey("example_set_version.id"))
+    macro_f1: Mapped[float | None]
+    ad_false_kill_rate: Mapped[float | None]
+    parsing_pass_rate: Mapped[float | None]
+    recall: Mapped[dict[str, Any]]
+    confusion: Mapped[dict[str, Any]]
+    case_count: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class EvalResult(Base):
+    __tablename__ = "eval_result"
+    __table_args__ = (UniqueConstraint("eval_run_id", "eval_case_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    eval_run_id: Mapped[int] = mapped_column(
+        ForeignKey("eval_run.id", ondelete="CASCADE"), index=True
+    )
+    eval_case_id: Mapped[int] = mapped_column(ForeignKey("eval_case.id", ondelete="CASCADE"))
+    expected_category: Mapped[str] = mapped_column(String(64))
+    predicted_category: Mapped[str] = mapped_column(String(64))
+    expected_marketing: Mapped[bool]
+    predicted_marketing: Mapped[bool]
+    correct: Mapped[bool]

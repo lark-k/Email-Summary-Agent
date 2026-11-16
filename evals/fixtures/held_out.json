@@ -1,0 +1,23 @@
+{
+  "cases": [
+    {
+      "expected": "quote_new",
+      "predicted": "quote_new",
+      "expected_marketing": false,
+      "predicted_marketing": false
+    },
+    {
+      "expected": "quote_extend",
+      "predicted": "quote_new",
+      "expected_marketing": false,
+      "predicted_marketing": false
+    },
+    {
+      "expected": "demo",
+      "predicted": "demo",
+      "expected_marketing": false,
+      "predicted_marketing": true
+    }
+  ],
+  "parsing": { "passed": 4, "total": 4 }
+}

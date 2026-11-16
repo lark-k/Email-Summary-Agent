@@ -13,6 +13,7 @@ from app.admin.common import Page, PageQuery, count_rows
 from app.core.errors import AppError, ErrorCode
 from app.learning.annotations import AnnotationRequest, create_annotation, revoke_annotation
 from app.learning.confirmations import change_purpose, confirm_annotation, withdraw_confirmation
+from app.learning.eval_cases import freeze_eval_case
 from app.learning.examples import generate_example
 from app.learning.isolation import Purpose
 from app.models import Annotation, AnnotationConfirmation, Thread
@@ -132,6 +133,7 @@ def confirm(
         session, annotation_id, user_id=user.id, purpose=body.purpose if body else None
     )
     generate_example(session, row.id, settings=settings, user_id=user.id, strict=False)
+    freeze_eval_case(session, row.id, settings=settings, strict=False)
     session.commit()
     logger.info(
         "annotation_confirmed",
@@ -154,6 +156,7 @@ def purpose(
     rows = change_purpose(session, annotation_id, body.purpose, user_id=user.id)
     for row in rows:
         generate_example(session, row.id, settings=settings, user_id=user.id, strict=False)
+        freeze_eval_case(session, row.id, settings=settings, strict=False)
     session.commit()
     logger.info(
         "annotation_purpose_changed",

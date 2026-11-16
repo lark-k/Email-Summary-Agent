@@ -8,6 +8,7 @@ from app.models.category import UNCLASSIFIED_CODE, Category, PriorityRule
 from app.models.classification import Classification
 from app.models.digest import Delivery, Digest
 from app.models.effective_config import ConfigState, EffectiveConfig, PipelineVersion
+from app.models.evaluation import EvalCase, EvalResult, EvalRun
 from app.models.example import Example, ExampleSetMember, ExampleSetVersion
 from app.models.exclusion import Exclusion
 from app.models.filter_entry import FilterEntry
@@ -33,6 +34,9 @@ __all__ = [
     "Delivery",
     "Digest",
     "Exclusion",
+    "EvalCase",
+    "EvalResult",
+    "EvalRun",
     "Example",
     "ExampleSetMember",
     "ExampleSetVersion",
