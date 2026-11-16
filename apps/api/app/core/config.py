@@ -14,6 +14,7 @@ from app.models.enums import CategoryCode, Signal
 
 MailSourceKind = Literal["file", "gmail"]
 LLMProviderKind = Literal["fake", "openai"]
+EmbeddingProviderKind = Literal["none", "fake", "openai"]
 EmailSenderKind = Literal["file", "gmail"]
 AuthModeKind = Literal["dev", "google"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
@@ -128,6 +129,13 @@ class Settings(BaseSettings):
     example_retrieval_min_score: float = Field(default=0.4, ge=0.0, le=1.0)
     example_retrieval_per_category: int = Field(default=2, ge=1, le=10)
     example_retrieval_pool: int = Field(default=40, ge=1, le=200)
+    # Vector retrieval. `none` keeps full-text search. The key is never written into a snapshot.
+    embedding_provider: EmbeddingProviderKind = "none"
+    embedding_base_url: str = "https://api.openai.com/v1"
+    embedding_api_key: SecretStr | None = None
+    embedding_model: str = "text-embedding-3-small"
+    embedding_timeout_seconds: float = Field(default=30.0, gt=0)
+    embedding_interval_minutes: int = Field(default=5, ge=1, le=1440)
 
     # Daily deterministic mining, counting distinct confirmed example-purpose threads.
     suggestion_lookback_days: int = Field(default=30, ge=1, le=365)

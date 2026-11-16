@@ -119,6 +119,7 @@ def classify_threads(
     client: LLMClient,
     policy: ClassificationPolicy,
     effective: EffectiveConfig | None = None,
+    embedder: Any = None,
 ) -> ClassificationReport:
     """Classify the given threads that have new customer mail. The caller owns the transaction."""
     report = ClassificationReport()
@@ -170,6 +171,7 @@ def classify_threads(
                 messages=recent,
                 version_id=version_id,
                 snapshot=effective.snapshot,
+                embedder=embedder,
             )
             if effective is not None and version_id is not None
             else []

@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.llm.embedding import embedding_settings
 from app.llm.prompt import load_prompt_rules, prompt_contract
 from app.models import AppSetting, Category, FilterEntry, MailGroup, PriorityRule
 from app.models.app_setting import SETTINGS_ROW_ID
@@ -141,7 +142,7 @@ def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
                 "pool": settings.example_retrieval_pool,
             },
             "model": {name: getattr(settings, name) for name in MODEL_FIELDS},
-            "embedding": None,
+            "embedding": embedding_settings(settings),
             "digest_sender": settings.digest_sender,
         }
     )
@@ -209,7 +210,9 @@ def finish_settings_change(
     # Later versions may already have a candidate example set. Settings do not reset it.
     previous = session.get_one(EffectiveConfig, state.candidate_id or state.active_id)
     snapshot["example_set_version_id"] = previous.example_set_version_id
-    snapshot["embedding"] = previous.snapshot["embedding"]
+    # `none` does not wipe a model already stored on the candidate.
+    if embedding_settings(settings) is None:
+        snapshot["embedding"] = previous.snapshot.get("embedding")
     candidate = save_snapshot(session, snapshot, user_id=user_id)
     state.candidate_id = candidate.id if candidate.id != state.active_id else None
     session.flush()

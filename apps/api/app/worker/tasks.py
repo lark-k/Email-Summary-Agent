@@ -32,6 +32,7 @@ from app.delivery import EmailSender, create_email_sender
 from app.digest.issue import DELIVERY_FAILED, issue_digests, send_digest, send_pending
 from app.digest.periods import previous_business_day, previous_week_start
 from app.learning.configs import ensure_active
+from app.learning.embeddings import embed_configured_examples
 from app.learning.suggestions import mine_suggestions
 from app.llm import LLMClient, create_llm_client
 from app.models.enums import DigestPeriod, DigestStatus, JobStatus
@@ -44,6 +45,7 @@ SYNC = "sync"
 CLASSIFY = "classify"
 SEND = "send"
 MINE_SUGGESTIONS = "mine_suggestions"
+EMBED_EXAMPLES = "embed_examples"
 DAILY_DIGEST = "daily_digest"
 WEEKLY_DIGEST = "weekly_digest"
 DIGEST_RETRIES = 3
@@ -306,12 +308,28 @@ def suggestion_job(services: WorkerServices) -> Job:
     return run
 
 
+def embed_job(services: WorkerServices) -> Job:
+    """Recompute example vectors that are missing or were built for another model."""
+
+    def run(context: JobContext) -> JobResult:
+        with session_scope(services.factory) as session:
+            count = embed_configured_examples(session, services.settings)
+        return JobResult(processed=count, details={"embedded": count})
+
+    return run
+
+
 def default_jobs(services: WorkerServices, at: dt_time | None = None) -> list[ScheduledJob]:
     """The worker's jobs; digests go out at `at`, by default the current send time."""
     settings = services.settings
     tz = settings.tz
     triggers = digest_triggers(at or send_time(services), tz)
     return [
+        ScheduledJob(
+            EMBED_EXAMPLES,
+            IntervalTrigger(minutes=settings.embedding_interval_minutes, timezone=tz),
+            embed_job(services),
+        ),
         ScheduledJob(
             MINE_SUGGESTIONS,
             CronTrigger(

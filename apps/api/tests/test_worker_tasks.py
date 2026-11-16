@@ -29,6 +29,7 @@ from app.worker.tasks import (
     DELIVERY_INCOMPLETE,
     DIGEST_RETRIES,
     DIGEST_WAIT_TIMEOUT,
+    EMBED_EXAMPLES,
     MINE_SUGGESTIONS,
     POLL_SECONDS,
     SEND,
@@ -507,7 +508,16 @@ class TestDefaultJobs:
     def test_schedule(self, make: Any) -> None:
         jobs = {j.name: j for j in default_jobs(make())}
 
-        assert set(jobs) == {SYNC, CLASSIFY, SEND, DAILY_DIGEST, WEEKLY_DIGEST, MINE_SUGGESTIONS}
+        assert set(jobs) == {
+            SYNC,
+            CLASSIFY,
+            SEND,
+            DAILY_DIGEST,
+            WEEKLY_DIGEST,
+            MINE_SUGGESTIONS,
+            EMBED_EXAMPLES,
+        }
+        assert jobs[EMBED_EXAMPLES].trigger.interval == timedelta(minutes=5)  # type: ignore[attr-defined]
         mining = jobs[MINE_SUGGESTIONS]
         assert isinstance(mining.trigger, CronTrigger)
         assert mining.trigger.get_next_fire_time(None, at(2, 4)) == at(3, 3)

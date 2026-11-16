@@ -13,6 +13,7 @@ The worker runs the two halves as separate jobs: `prepare_messages` on every syn
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from time import perf_counter
+from typing import Any
 
 import structlog
 from sqlalchemy import select
@@ -138,14 +139,29 @@ def classify_pending(
     with session_scope(factory) as session:
         config = _effective_pipeline(session, config)
         pending = threads_to_classify(session)
-    for thread_id in pending:
-        part = _classify_one(
-            factory, thread_id, client, config.classification, report, config.effective
-        )
-        if part is not None:
-            report.classification.merge(part)
-            if part.budget_exhausted:
-                break
+    from app.llm.embedding import create_embedding_client
+
+    embedder = create_embedding_client(
+        config.effective.snapshot if config.effective is not None else None, config.settings
+    )
+    try:
+        for thread_id in pending:
+            part = _classify_one(
+                factory,
+                thread_id,
+                client,
+                config.classification,
+                report,
+                config.effective,
+                embedder,
+            )
+            if part is not None:
+                report.classification.merge(part)
+                if part.budget_exhausted:
+                    break
+    finally:
+        if embedder is not None:
+            embedder.close()
     c = report.classification
     _record(
         report,
@@ -252,11 +268,17 @@ def _classify_one(
     policy: ClassificationPolicy,
     report: PipelineReport,
     effective: EffectiveConfig | None = None,
+    embedder: Any = None,
 ) -> ClassificationReport | None:
     try:
         with session_scope(factory) as session:
             return classify_threads(
-                session, [thread_id], client=client, policy=policy, effective=effective
+                session,
+                [thread_id],
+                client=client,
+                policy=policy,
+                effective=effective,
+                embedder=embedder,
             )
     except OperationalError:
         raise

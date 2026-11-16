@@ -79,6 +79,7 @@ class ScoredExample:
     score: float
     fingerprints: dict[str, Any]
     domains: frozenset[str] = frozenset()
+    method: str = METHOD
 
 
 def retrieve_examples(
@@ -88,6 +89,7 @@ def retrieve_examples(
     messages: Sequence[Message],
     version_id: int,
     snapshot: Mapping[str, Any],
+    embedder: Any = None,
 ) -> list[ScoredExample]:
     """Examples to show the model, strongest preferred category first."""
     # Imported lazily: examples imports annotations, which imports classify.
@@ -95,6 +97,11 @@ def retrieve_examples(
 
     policy = RetrievalPolicy.from_snapshot(snapshot)
     query = _query_text(thread.subject, messages)
+    vector_hits = _vector_hits(
+        session, thread, query, version_id, snapshot, policy, embedder, eligible_query
+    )
+    if vector_hits is not None:
+        return _selected(session, thread, messages, snapshot, policy, vector_hits, version_id)
     tsquery = _tsquery(session, query)
     if tsquery is None:
         return []
@@ -139,6 +146,18 @@ def retrieve_examples(
         )
         for example, rank, fingerprints in rows
     ]
+    return _selected(session, thread, messages, snapshot, policy, hits, version_id)
+
+
+def _selected(
+    session: Session,
+    thread: Thread,
+    messages: Sequence[Message],
+    snapshot: Mapping[str, Any],
+    policy: RetrievalPolicy,
+    hits: Sequence[ScoredExample],
+    version_id: int,
+) -> list[ScoredExample]:
     chosen = choose_examples(
         hits,
         query_fingerprints=input_fingerprints(thread, thread.messages),
@@ -151,11 +170,78 @@ def retrieve_examples(
         "examples_retrieved",
         thread_id=thread.id,
         example_set_version_id=version_id,
+        method=chosen[0].method if chosen else None,
         considered=len(hits),
         used=len(chosen),
         example_ids=[item.example_id for item in chosen],
     )
     return chosen
+
+
+def _vector_hits(
+    session: Session,
+    thread: Thread,
+    query: str,
+    version_id: int,
+    snapshot: Mapping[str, Any],
+    policy: RetrievalPolicy,
+    embedder: Any,
+    eligible_query: Any,
+) -> list[ScoredExample] | None:
+    """Ready vectors for this model, or None when full-text search should run instead."""
+    if embedder is None or not isinstance(snapshot.get("embedding"), dict):
+        return None
+    from app.llm.embedding import EmbeddingError, embedding_text_hash
+
+    rows = session.execute(
+        select(Example.id, Example.subject, Example.text, Example.embedding_hash)
+        .join(ExampleSetMember, ExampleSetMember.example_id == Example.id)
+        .where(
+            ExampleSetMember.example_set_version_id == version_id,
+            Example.thread_id != thread.id,
+            Example.embedding_model == embedder.identity,
+            Example.embedding.is_not(None),
+            Example.embedding_hash.is_not(None),
+        )
+    ).all()
+    current = [
+        row.id for row in rows if row.embedding_hash == embedding_text_hash(row.subject, row.text)
+    ]
+    if not current:
+        return None
+    try:
+        query_vector = embedder.embed([query])[0]
+    except EmbeddingError as exc:
+        logger.warning("embedding_query_failed", error=type(exc).__name__)
+        return None
+    distance = Example.embedding.cosine_distance(query_vector)
+    similarity = 1 - distance
+    found = session.execute(
+        eligible_query()
+        .join(ExampleSetMember, ExampleSetMember.example_id == Example.id)
+        .add_columns(similarity.label("score"), AnnotationConfirmation.fingerprints)
+        .where(Example.id.in_(current), similarity >= policy.min_score)
+        .order_by(distance.asc(), Example.id)
+        .limit(policy.pool)
+    ).all()
+    domains = _domains_by_thread(session, [row[0].thread_id for row in found])
+    names = _category_names(snapshot)
+    return [
+        ScoredExample(
+            example_id=example.id,
+            thread_id=example.thread_id,
+            category=example.category,
+            category_name=names.get(example.category, example.category),
+            subject=example.subject,
+            text=example.text,
+            note=_note(example.reason),
+            score=min(1.0, max(0.0, float(rank))),
+            fingerprints=fingerprints,
+            domains=domains.get(example.thread_id, frozenset()),
+            method="vector",
+        )
+        for example, rank, fingerprints in found
+    ]
 
 
 def choose_examples(
@@ -207,7 +293,7 @@ def used_record(item: ScoredExample, version_id: int) -> dict[str, Any]:
     return {
         "example_id": item.example_id,
         "example_set_version_id": version_id,
-        "method": METHOD,
+        "method": item.method,
         "score": round(item.score, 4),
         "category": item.category,
         "category_name": item.category_name,

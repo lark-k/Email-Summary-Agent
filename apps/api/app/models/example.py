@@ -3,6 +3,7 @@
 from datetime import datetime
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
@@ -31,6 +32,12 @@ class Example(Base):
             ),
             postgresql_using="gin",
         ),
+        Index(
+            "ix_example_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -44,6 +51,11 @@ class Example(Base):
     reason: Mapped[dict[str, Any] | None]
     redaction_policy: Mapped[dict[str, Any]]
     content_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # Null until the async job embeds this text with the current model. A different
+    # model or hash means the vector is stale and must not be searched.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(1536))
+    embedding_model: Mapped[str | None] = mapped_column(String(200))
+    embedding_hash: Mapped[str | None] = mapped_column(String(64))
     created_by_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
