@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type { Page } from './client';
 import { api, isApiError } from './client';
+import { configKeys } from './configs';
 import { digestKeys } from './digests';
 import { exclusionKeys } from './exclusions';
 import { threadKeys } from './threads';
@@ -80,6 +81,19 @@ export interface ConfirmationItem {
   invalidated_reason: string | null;
 }
 
+/** A correction in effect that waits for an admin to confirm its purpose. */
+export interface PendingAnnotation extends AnnotationItem {
+  thread_subject: string | null;
+  /** A confirmation joins the purpose the thread's confirmed annotations already serve. */
+  thread_purpose: Purpose | null;
+}
+
+export interface PendingParams {
+  stage?: AnnotationStage;
+  page?: number;
+  pageSize?: number;
+}
+
 export interface AnnotationInput {
   field: AnnotationField;
   value: unknown;
@@ -91,7 +105,9 @@ export interface AnnotationInput {
 const PAGE_SIZE = 100;
 
 export const annotationKeys = {
+  all: ['annotations'] as const,
   thread: (threadId: number) => ['annotations', 'thread', threadId] as const,
+  pending: (params: PendingParams) => ['annotations', 'pending', params] as const,
 };
 
 /** Every annotation of a thread, newest first, superseded and revoked ones included. */
@@ -195,6 +211,52 @@ export function duplicateConflictOf(error: unknown): DuplicateConflict | null {
   if (!isApiError(error)) return null;
   const detail = error.details.find((item) => item.code === 'cross_purpose_duplicate');
   return detail ? (detail as unknown as DuplicateConflict) : null;
+}
+
+/** Unconfirmed corrections of every thread, newest first. */
+export function usePendingAnnotations(params: PendingParams) {
+  return useQuery({
+    queryKey: annotationKeys.pending(params),
+    queryFn: ({ signal }) =>
+      api.get<Page<PendingAnnotation>>('/api/annotations/pending', {
+        query: { stage: params.stage, page: params.page, page_size: params.pageSize },
+        signal,
+      }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Confirms annotations of any threads one by one, so a refused one does not stop the rest.
+ * New examples change the candidate configuration, which reloads too.
+ */
+export function useConfirmMany() {
+  const client = useQueryClient();
+  const confirm = useMutation({
+    mutationFn: ({ annotationId, purpose }: { annotationId: number; purpose?: Purpose }) =>
+      api.post<ConfirmationItem>(
+        `/api/annotations/${annotationId}/confirm`,
+        purpose ? { purpose } : undefined,
+      ),
+    meta: { silent: true },
+  });
+  return async (annotationIds: number[], purpose?: Purpose) => {
+    const confirmed: ConfirmationItem[] = [];
+    const errors: unknown[] = [];
+    for (const annotationId of annotationIds) {
+      try {
+        confirmed.push(await confirm.mutateAsync({ annotationId, purpose }));
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    await Promise.all(
+      [annotationKeys.all, configKeys.all].map((queryKey) =>
+        client.invalidateQueries({ queryKey }),
+      ),
+    );
+    return { confirmed, errors };
+  };
 }
 
 export function useWithdrawConfirmation(threadId: number) {

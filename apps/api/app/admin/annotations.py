@@ -14,6 +14,7 @@ from app.admin.common import Page, PageQuery, count_rows
 from app.core.errors import AppError, ErrorCode
 from app.learning.annotations import (
     AnnotationRequest,
+    Stage,
     conflict,
     create_annotation,
     revoke_annotation,
@@ -48,6 +49,12 @@ class AnnotationInfo(BaseModel):
     revoked_by_id: int | None
     revoked_at: datetime | None
     effective_config_id: int | None
+
+
+class PendingAnnotation(AnnotationInfo):
+    thread_subject: str | None
+    # A confirmation joins the purpose the thread's confirmed annotations already serve.
+    thread_purpose: Purpose | None
 
 
 class ConfirmationInfo(BaseModel):
@@ -96,6 +103,41 @@ def export_annotations(user: AdminUser, session: DbSession) -> Response:
         content=annotation_jsonl(session),
         media_type="application/jsonl",
         headers={"Content-Disposition": 'attachment; filename="annotations.jsonl"'},
+    )
+
+
+@router.get("/annotations/pending", response_model=Page[PendingAnnotation])
+def pending_annotations(
+    user: CurrentUser, session: DbSession, paging: PageQuery, stage: Stage | None = None
+) -> Page[PendingAnnotation]:
+    """Corrections in effect that wait for an administrator to confirm their purpose."""
+    query = select(Annotation).where(
+        Annotation.status == "active", Annotation.confirmation_status == "pending"
+    )
+    if stage is not None:
+        query = query.where(Annotation.stage == stage)
+    rows = list(session.scalars(paging.apply(query.order_by(Annotation.id.desc()))))
+    thread_ids = {row.thread_id for row in rows}
+    subjects = dict(
+        session.execute(select(Thread.id, Thread.subject).where(Thread.id.in_(thread_ids))).all()
+    )
+    purposes = dict(
+        session.execute(
+            select(Annotation.thread_id, AnnotationConfirmation.purpose)
+            .join(AnnotationConfirmation, AnnotationConfirmation.annotation_id == Annotation.id)
+            .where(Annotation.thread_id.in_(thread_ids), AnnotationConfirmation.active)
+        ).all()
+    )
+    return paging.wrap(
+        [
+            PendingAnnotation(
+                **AnnotationInfo.model_validate(row).model_dump(),
+                thread_subject=subjects.get(row.thread_id),
+                thread_purpose=purposes.get(row.thread_id),
+            )
+            for row in rows
+        ],
+        count_rows(session, query),
     )
 
 

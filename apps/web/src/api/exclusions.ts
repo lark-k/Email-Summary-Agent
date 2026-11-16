@@ -112,7 +112,7 @@ export function useAllowSender() {
       Promise.all([
         refresh(),
         client.invalidateQueries({ queryKey: settingsKeys.filters }),
-        client.invalidateQueries({ queryKey: configKeys.status }),
+        client.invalidateQueries({ queryKey: configKeys.all }),
       ]),
   });
 }

@@ -18,6 +18,7 @@
     "deliveries": "投递记录",
     "excluded": "已排除邮件",
     "jobs": "任务日志",
+    "optimization": "优化中心",
     "settings": "设置",
     "collapse": "收起侧栏",
     "expand": "展开侧栏",
@@ -262,6 +263,10 @@
     "jobs": {
       "title": "任务日志",
       "description": "同步、分类、发送和摘要任务的运行记录。"
+    },
+    "optimization": {
+      "title": "优化中心",
+      "description": "确认标注用途、审核建议规则，并在上线前查看候选配置改了什么。"
     },
     "settings": {
       "title": "设置",
@@ -931,6 +936,172 @@
       "filteredHint": "可以换一个原因或 Group。"
     }
   },
+  "optimization": {
+    "nav": "优化中心分区",
+    "loading": "加载中…",
+    "sections": {
+      "confirmations": {
+        "title": "标注用途",
+        "hint": "将标注确认为示例或评测用例"
+      },
+      "suggestions": {
+        "title": "建议",
+        "hint": "从已确认标注中挖掘的规则"
+      },
+      "changes": {
+        "title": "候选变更",
+        "hint": "等待激活的设置和示例"
+      }
+    },
+    "confirmations": {
+      "title_one": "{{count}} 条标注待确认",
+      "title_other": "{{count}} 条标注待确认",
+      "hint": "确认后的标注要么成为提供给模型的参考示例，要么成为留出评测用例，二者只能选其一。同一会话的已确认标注用途相同。",
+      "stage": "环节",
+      "allStages": "全部环节",
+      "stages": {
+        "parsing": "解析",
+        "filtering": "过滤",
+        "classification": "分类",
+        "summary": "摘要",
+        "priority": "优先级"
+      },
+      "purpose": "用途",
+      "choices": {
+        "auto": "自动分配",
+        "example": "示例",
+        "eval_case": "评测用例"
+      },
+      "submit_one": "确认 {{count}} 条标注",
+      "submit_other": "确认 {{count}} 条标注",
+      "done_one": "已确认 {{count}} 条标注。",
+      "done_other": "已确认 {{count}} 条标注。",
+      "failed_one": "{{count}} 条标注未能确认",
+      "failed_other": "{{count}} 条标注未能确认",
+      "viewerHint": "只有管理员可以确认标注。",
+      "columns": {
+        "thread": "会话",
+        "correction": "修正",
+        "reason": "原因",
+        "created": "标注时间"
+      },
+      "noReason": "未填写原因",
+      "empty": "没有待确认的标注",
+      "emptyStage": "该环节没有待确认的标注",
+      "emptyHint": "在会话中做的修正会出现在这里，直到管理员确认它的用途。"
+    },
+    "suggestions": {
+      "title_one": "{{count}} 条建议",
+      "title_other": "{{count}} 条建议",
+      "hint": "每天从确认为示例的标注中挖掘。接受建议只会修改候选配置。",
+      "mine": "立即挖掘",
+      "mined": "挖掘完成：新增 {{created}} 条，更新 {{refreshed}} 条，过时 {{stale}} 条。",
+      "status": "状态",
+      "allStatuses": "全部",
+      "statuses": {
+        "pending": "待处理",
+        "accepted": "已接受",
+        "rejected": "已拒绝",
+        "stale": "已过时"
+      },
+      "kinds": {
+        "domain_filter": "黑白名单",
+        "category_hint": "类别提示",
+        "cleaning_rule": "清洗规则",
+        "distinction": "类别区分说明"
+      },
+      "targets": {
+        "sender": "发件人",
+        "domain": "发件域"
+      },
+      "proposals": {
+        "block": "屏蔽来自 {{value}} 的邮件",
+        "allow": "始终保留来自 {{value}} 的邮件",
+        "category_hint": "来自{{target}} {{value}} 的邮件倾向归为 {{category}}",
+        "cleaning_rule": "删除以“{{literal}}”开头的文本",
+        "distinction": "区分 {{first}} 与 {{second}}"
+      },
+      "columns": {
+        "proposal": "建议内容",
+        "support": "支撑",
+        "refreshed": "最近挖掘",
+        "status": "状态"
+      },
+      "support_one": "{{count}} 个会话",
+      "support_other": "{{count}} 个会话",
+      "review": "审核",
+      "view": "查看",
+      "empty": {
+        "pending": "没有待处理的建议",
+        "filtered": "没有该状态的建议",
+        "hint": "足够多的已确认示例意见一致时才会生成建议。可以立即挖掘，检查最新的标注。"
+      },
+      "dialog": {
+        "title": "建议 #{{id}}",
+        "evidence_one": "依据 {{from}} 至 {{to}} 之间修正的 {{count}} 个会话。",
+        "evidence_other": "依据 {{from}} 至 {{to}} 之间修正的 {{count}} 个会话。",
+        "rule": "给模型的说明",
+        "ruleHint": "会加入提示词。可按需改写，你的文字将替换自动生成的内容。",
+        "ruleRequired": "请填写说明。",
+        "examples": "相关示例",
+        "noExamples": "没有可用的相关示例。",
+        "note": "备注（可选）",
+        "notePlaceholder": "接受或拒绝的理由",
+        "effect": "接受后加入候选配置。在候选配置通过评测并由管理员激活之前，新邮件仍按当前激活的配置处理。",
+        "accept": "接受",
+        "reject": "拒绝",
+        "close": "关闭",
+        "accepted": "建议已加入候选配置。",
+        "rejected": "建议已拒绝。",
+        "decided": "{{who}} {{status}} · {{date}}"
+      }
+    },
+    "changes": {
+      "title": "候选配置",
+      "hint": "与当前激活的配置相比，激活候选配置会带来的变化。",
+      "active": "当前配置",
+      "candidate": "候选配置",
+      "none": "没有候选配置",
+      "noneHint": "保存影响处理结果的设置、接受建议或确认示例都会生成候选配置。在此之前，处理一律使用当前激活的配置。",
+      "stats": {
+        "settings": "设置变更",
+        "examplesAdded": "新增示例",
+        "examplesRemoved": "移除示例",
+        "examplesKept": "保留示例"
+      },
+      "settings": "设置",
+      "settingsHint": "列出每个变化的值。Group 和类别按 ID 对应。",
+      "noSettings": "设置没有变化，只有示例集不同。",
+      "examples": "示例集",
+      "examplesHint": "模型处理相似会话时可能参考的示例。",
+      "noExamples": "示例集没有变化。",
+      "noneOfKind": "无",
+      "added": "新增",
+      "removed": "移除",
+      "noValue": "无",
+      "withdrawn": "示例 #{{id}}：其确认已撤回，不再显示正文。",
+      "kinds": {
+        "added": "新增",
+        "removed": "移除",
+        "changed": "修改"
+      },
+      "areas": {
+        "schema_version": "快照格式",
+        "pipeline": "提示词、类别与清洗规则",
+        "example_set_version_id": "示例集版本",
+        "company_domains": "公司域名",
+        "groups": "Group",
+        "filters": "黑白名单",
+        "priority": "优先级",
+        "classification": "分类",
+        "retrieval": "示例检索",
+        "evaluation": "评测门禁",
+        "model": "模型",
+        "embedding": "Embedding",
+        "digest_sender": "摘要发件人"
+      }
+    }
+  },
   "settings": {
     "nav": "设置分区",
     "sections": {
@@ -1241,6 +1412,10 @@
       "confirmation_input_changed": "会话在确认后发生了变化，请重新确认。",
       "annotation_input_unavailable": "此会话没有可供学习的邮件。",
       "cross_purpose_duplicate": "与此会话重复的会话已用于另一种用途。",
+      "suggestion_already_decided": "该建议已被接受或拒绝。",
+      "suggestion_rule_not_editable": "只有类别区分说明可以改写。",
+      "suggestion_evidence_stale": "支撑该建议的标注已变化，请重新挖掘后再处理。",
+      "suggestion_filter_conflict": "该域名已在相反的名单中，或属于公司域名。",
       "not_found": "所选项目已不存在。",
       "missing": "缺少必填项。",
       "extra_forbidden": "请求包含无法识别的字段。",

@@ -18,6 +18,7 @@
     "deliveries": "Deliveries",
     "excluded": "Excluded mail",
     "jobs": "Job log",
+    "optimization": "Improvement center",
     "settings": "Settings",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
@@ -262,6 +263,10 @@
     "jobs": {
       "title": "Job log",
       "description": "Runs of the sync, classify, send and digest jobs."
+    },
+    "optimization": {
+      "title": "Improvement center",
+      "description": "Confirm corrections, review suggested rules and see what the candidate configuration changes before it goes live."
     },
     "settings": {
       "title": "Settings",
@@ -931,6 +936,172 @@
       "filteredHint": "Try another reason or group."
     }
   },
+  "optimization": {
+    "nav": "Improvement center sections",
+    "loading": "Loading…",
+    "sections": {
+      "confirmations": {
+        "title": "Annotation purposes",
+        "hint": "Confirm corrections as examples or evaluation cases"
+      },
+      "suggestions": {
+        "title": "Suggestions",
+        "hint": "Rules mined from confirmed corrections"
+      },
+      "changes": {
+        "title": "Candidate changes",
+        "hint": "Settings and examples awaiting activation"
+      }
+    },
+    "confirmations": {
+      "title_one": "{{count}} annotation awaiting confirmation",
+      "title_other": "{{count}} annotations awaiting confirmation",
+      "hint": "A confirmed correction becomes a reference example for the model or a held-out evaluation case, never both. All confirmed corrections of a thread serve the same purpose.",
+      "stage": "Stage",
+      "allStages": "All stages",
+      "stages": {
+        "parsing": "Parsing",
+        "filtering": "Filtering",
+        "classification": "Classification",
+        "summary": "Summary",
+        "priority": "Priority"
+      },
+      "purpose": "Purpose",
+      "choices": {
+        "auto": "Automatic split",
+        "example": "Example",
+        "eval_case": "Evaluation case"
+      },
+      "submit_one": "Confirm {{count}} annotation",
+      "submit_other": "Confirm {{count}} annotations",
+      "done_one": "{{count}} annotation was confirmed.",
+      "done_other": "{{count}} annotations were confirmed.",
+      "failed_one": "{{count}} annotation was not confirmed",
+      "failed_other": "{{count}} annotations were not confirmed",
+      "viewerHint": "Only admins can confirm annotations.",
+      "columns": {
+        "thread": "Thread",
+        "correction": "Correction",
+        "reason": "Reason",
+        "created": "Annotated"
+      },
+      "noReason": "No reason given",
+      "empty": "No annotations are waiting",
+      "emptyStage": "No annotations of this stage are waiting",
+      "emptyHint": "Corrections made on a thread appear here until an admin confirms what they are used for."
+    },
+    "suggestions": {
+      "title_one": "{{count}} suggestion",
+      "title_other": "{{count}} suggestions",
+      "hint": "Mined every day from corrections confirmed as examples. Accepting one changes only the candidate configuration.",
+      "mine": "Mine now",
+      "mined": "Mining finished: {{created}} new, {{refreshed}} refreshed, {{stale}} out of date.",
+      "status": "Status",
+      "allStatuses": "All",
+      "statuses": {
+        "pending": "Pending",
+        "accepted": "Accepted",
+        "rejected": "Rejected",
+        "stale": "Out of date"
+      },
+      "kinds": {
+        "domain_filter": "Allow or block list",
+        "category_hint": "Category hint",
+        "cleaning_rule": "Cleaning rule",
+        "distinction": "Category distinction"
+      },
+      "targets": {
+        "sender": "sender",
+        "domain": "domain"
+      },
+      "proposals": {
+        "block": "Block mail from {{value}}",
+        "allow": "Always keep mail from {{value}}",
+        "category_hint": "Lean towards {{category}} for mail from the {{target}} {{value}}",
+        "cleaning_rule": "Remove text starting with “{{literal}}”",
+        "distinction": "Tell {{first}} apart from {{second}}"
+      },
+      "columns": {
+        "proposal": "Proposal",
+        "support": "Support",
+        "refreshed": "Last mined",
+        "status": "Status"
+      },
+      "support_one": "{{count}} thread",
+      "support_other": "{{count}} threads",
+      "review": "Review",
+      "view": "View",
+      "empty": {
+        "pending": "No suggestions are waiting",
+        "filtered": "No suggestions with this status",
+        "hint": "A suggestion appears once enough confirmed examples agree. Mine now to check the latest corrections."
+      },
+      "dialog": {
+        "title": "Suggestion #{{id}}",
+        "evidence_one": "Backed by {{count}} thread corrected between {{from}} and {{to}}.",
+        "evidence_other": "Backed by {{count}} threads corrected between {{from}} and {{to}}.",
+        "rule": "Instruction for the model",
+        "ruleHint": "Added to the prompt. Reword it as needed; your text replaces the generated one.",
+        "ruleRequired": "Enter the instruction.",
+        "examples": "Related examples",
+        "noExamples": "No usable examples are attached.",
+        "note": "Note (optional)",
+        "notePlaceholder": "Why you accept or reject it",
+        "effect": "Accepting adds this to the candidate configuration. New mail keeps using the active configuration until the candidate passes evaluation and an admin activates it.",
+        "accept": "Accept",
+        "reject": "Reject",
+        "close": "Close",
+        "accepted": "The suggestion was added to the candidate configuration.",
+        "rejected": "The suggestion was rejected.",
+        "decided": "{{status}} by {{who}} · {{date}}"
+      }
+    },
+    "changes": {
+      "title": "Candidate configuration",
+      "hint": "What activating the candidate would change compared with the active configuration.",
+      "active": "Active",
+      "candidate": "Candidate",
+      "none": "No candidate configuration",
+      "noneHint": "Saving settings that shape processing, accepting a suggestion or confirming an example creates one. Until then, processing uses the active configuration.",
+      "stats": {
+        "settings": "Setting changes",
+        "examplesAdded": "Examples added",
+        "examplesRemoved": "Examples removed",
+        "examplesKept": "Examples kept"
+      },
+      "settings": "Settings",
+      "settingsHint": "Every changed value. Groups and categories are matched by id.",
+      "noSettings": "No setting changes; only the example set differs.",
+      "examples": "Example set",
+      "examplesHint": "Reference examples the model may be shown for similar threads.",
+      "noExamples": "The example set is unchanged.",
+      "noneOfKind": "None",
+      "added": "Added",
+      "removed": "Removed",
+      "noValue": "None",
+      "withdrawn": "Example #{{id}}: its confirmation was withdrawn, so its text is not shown.",
+      "kinds": {
+        "added": "Added",
+        "removed": "Removed",
+        "changed": "Changed"
+      },
+      "areas": {
+        "schema_version": "Snapshot format",
+        "pipeline": "Prompt, categories and cleaning rules",
+        "example_set_version_id": "Example set version",
+        "company_domains": "Company domains",
+        "groups": "Groups",
+        "filters": "Allow and block lists",
+        "priority": "Priorities",
+        "classification": "Classification",
+        "retrieval": "Example retrieval",
+        "evaluation": "Evaluation gate",
+        "model": "Model",
+        "embedding": "Embedding",
+        "digest_sender": "Digest sender"
+      }
+    }
+  },
   "settings": {
     "nav": "Settings sections",
     "sections": {
@@ -1241,6 +1412,10 @@
       "confirmation_input_changed": "The thread changed after it was confirmed. Confirm it again.",
       "annotation_input_unavailable": "The thread has no messages to learn from.",
       "cross_purpose_duplicate": "A duplicate of this thread already serves the other purpose.",
+      "suggestion_already_decided": "This suggestion was already accepted or rejected.",
+      "suggestion_rule_not_editable": "Only a category distinction can be reworded.",
+      "suggestion_evidence_stale": "The corrections behind this suggestion changed. Mine again to refresh it.",
+      "suggestion_filter_conflict": "The domain is already in the opposite list, or it is a company domain.",
       "not_found": "The selected item no longer exists.",
       "missing": "A required field is missing.",
       "extra_forbidden": "The request contains an unknown field.",

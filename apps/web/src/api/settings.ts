@@ -149,7 +149,7 @@ export function useGeneralSettings() {
 /** Company domains go to the candidate configuration; the send time and retention apply now. */
 export function useUpdateGeneral({ silent }: MutationOptions = {}) {
   const client = useQueryClient();
-  const refresh = useRefresh(configKeys.status);
+  const refresh = useRefresh(configKeys.all);
   return useMutation({
     mutationFn: (update: GeneralUpdate) =>
       api.patch<GeneralSettings>('/api/settings/general', update),
@@ -171,7 +171,7 @@ export function useGroups() {
 }
 
 export function useCreateGroup({ silent }: MutationOptions = {}) {
-  const refresh = useRefresh(settingsKeys.groups, configKeys.status);
+  const refresh = useRefresh(settingsKeys.groups, configKeys.all);
   return useMutation({
     mutationFn: (group: GroupInput) => api.post<GroupItem>('/api/settings/groups', group),
     onSuccess: refresh,
@@ -180,7 +180,7 @@ export function useCreateGroup({ silent }: MutationOptions = {}) {
 }
 
 export function useUpdateGroup({ silent }: MutationOptions = {}) {
-  const refresh = useRefresh(settingsKeys.groups, configKeys.status);
+  const refresh = useRefresh(settingsKeys.groups, configKeys.all);
   return useMutation({
     mutationFn: ({ id, ...changes }: Partial<GroupInput> & { id: number }) =>
       api.patch<GroupItem>(`/api/settings/groups/${id}`, changes),
@@ -201,7 +201,7 @@ export function useCategoryPriorities() {
 /** Shows the new priority at once and puts the previous one back if saving fails. */
 export function useUpdatePriority() {
   const client = useQueryClient();
-  const refresh = useRefresh(settingsKeys.priorities, configKeys.status);
+  const refresh = useRefresh(settingsKeys.priorities, configKeys.all);
   return useMutation({
     mutationFn: ({ category, priority }: { category: string; priority: Priority }) =>
       api.put<CategoryPriority>(`/api/settings/priorities/${category}`, { priority }),
@@ -268,7 +268,7 @@ export function useFilters() {
 }
 
 export function useCreateFilter({ silent }: MutationOptions = {}) {
-  const refresh = useRefresh(settingsKeys.filters, configKeys.status);
+  const refresh = useRefresh(settingsKeys.filters, configKeys.all);
   return useMutation({
     mutationFn: (entry: FilterInput) => api.post<FilterItem>('/api/settings/filters', entry),
     onSuccess: refresh,
@@ -277,7 +277,7 @@ export function useCreateFilter({ silent }: MutationOptions = {}) {
 }
 
 export function useUpdateFilter({ silent }: MutationOptions = {}) {
-  const refresh = useRefresh(settingsKeys.filters, configKeys.status);
+  const refresh = useRefresh(settingsKeys.filters, configKeys.all);
   return useMutation({
     mutationFn: ({ id, value }: { id: number; value: string }) =>
       api.patch<FilterItem>(`/api/settings/filters/${id}`, { value }),
@@ -287,7 +287,7 @@ export function useUpdateFilter({ silent }: MutationOptions = {}) {
 }
 
 export function useDeleteFilter() {
-  const refresh = useRefresh(settingsKeys.filters, configKeys.status);
+  const refresh = useRefresh(settingsKeys.filters, configKeys.all);
   return useMutation({
     mutationFn: (id: number) => api.delete(`/api/settings/filters/${id}`),
     onSuccess: refresh,

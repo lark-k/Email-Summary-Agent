@@ -9,6 +9,7 @@ import { ExcludedPage } from '@/pages/excluded/ExcludedPage';
 import { JobsPage } from '@/pages/jobs/JobsPage';
 import { LoginPage } from '@/pages/login/LoginPage';
 import { NotFound } from '@/pages/NotFound';
+import { OptimizationPage } from '@/pages/optimization/OptimizationPage';
 import { OverviewPage } from '@/pages/overview/OverviewPage';
 import { ReviewPage } from '@/pages/review/ReviewPage';
 import { RouteError } from '@/pages/RouteError';
@@ -39,6 +40,8 @@ function page(key: NavKey) {
       return <JobsPage />;
     case 'review':
       return <ReviewPage />;
+    case 'optimization':
+      return <OptimizationPage />;
     case 'settings':
       return <SettingsPage />;
   }

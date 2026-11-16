@@ -9,6 +9,7 @@ import {
   MessagesSquare,
   Send,
   Settings,
+  Sparkles,
 } from 'lucide-react';
 import { matchPath } from 'react-router';
 
@@ -22,6 +23,7 @@ export type NavKey =
   | 'deliveries'
   | 'excluded'
   | 'jobs'
+  | 'optimization'
   | 'settings';
 
 export interface NavItem {
@@ -61,7 +63,10 @@ export const navigation: NavSection[] = [
   },
   {
     key: 'configure',
-    items: [{ key: 'settings', path: '/settings', icon: Settings }],
+    items: [
+      { key: 'optimization', path: '/optimization', icon: Sparkles },
+      { key: 'settings', path: '/settings', icon: Settings },
+    ],
   },
 ];
 
