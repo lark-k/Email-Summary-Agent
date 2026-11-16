@@ -89,6 +89,11 @@ def test_bootstrap_is_idempotent_and_omits_credentials(db_session: Session) -> N
         "per_category": 2,
         "pool": 40,
     }
+    assert first.snapshot["evaluation"] == {
+        "min_cases_per_category": 20,
+        "macro_f1_drop": 0.01,
+        "recall_drop": 0.03,
+    }
     assert first.snapshot["pipeline"]["prompt_rules"]["instructions"]
     assert first.snapshot["pipeline"]["cleaning_rules"]["quote_headers"]
     assert len(first.snapshot["pipeline"]["categories"]) == 13

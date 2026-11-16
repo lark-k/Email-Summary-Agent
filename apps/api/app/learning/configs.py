@@ -141,6 +141,11 @@ def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
                 "per_category": settings.example_retrieval_per_category,
                 "pool": settings.example_retrieval_pool,
             },
+            "evaluation": {
+                "min_cases_per_category": settings.eval_min_cases_per_category,
+                "macro_f1_drop": settings.eval_macro_f1_drop,
+                "recall_drop": settings.eval_recall_drop,
+            },
             "model": {name: getattr(settings, name) for name in MODEL_FIELDS},
             "embedding": embedding_settings(settings),
             "digest_sender": settings.digest_sender,

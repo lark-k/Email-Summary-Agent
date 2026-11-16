@@ -136,6 +136,11 @@ class Settings(BaseSettings):
     embedding_model: str = "text-embedding-3-small"
     embedding_timeout_seconds: float = Field(default=30.0, gt=0)
     embedding_interval_minutes: int = Field(default=5, ge=1, le=1440)
+    # Release gate. Classification metrics wait until every expected category has this
+    # many held-out cases; fewer cases require a person to sign. Drops are fractions.
+    eval_min_cases_per_category: int = Field(default=20, ge=1, le=10000)
+    eval_macro_f1_drop: float = Field(default=0.01, ge=0.0, le=1.0)
+    eval_recall_drop: float = Field(default=0.03, ge=0.0, le=1.0)
 
     # Daily deterministic mining, counting distinct confirmed example-purpose threads.
     suggestion_lookback_days: int = Field(default=30, ge=1, le=365)
