@@ -53,7 +53,7 @@ SYNTHETIC = synthetic_threads()
 def test_synthetic_thread_categories(
     key: str, expected: CategoryCode, req: ClassificationRequest
 ) -> None:
-        assert answer(req).category == expected
+    assert answer(req).category == expected
 
 
 def test_every_category_is_covered() -> None:
