@@ -9,6 +9,7 @@ from app.models.batch_job import BatchJob
 from app.models.category import UNCLASSIFIED_CODE, Category, PriorityRule
 from app.models.classification import Classification
 from app.models.config_audit import ConfigAudit
+from app.models.customer import Customer, CustomerDomain, CustomerEmail
 from app.models.digest import Delivery, Digest
 from app.models.effective_config import ConfigState, EffectiveConfig, PipelineVersion
 from app.models.evaluation import EvalCase, EvalResult, EvalRun
@@ -40,6 +41,9 @@ __all__ = [
     "BatchJob",
     "Category",
     "Classification",
+    "Customer",
+    "CustomerDomain",
+    "CustomerEmail",
     "Delivery",
     "Digest",
     "Exclusion",
