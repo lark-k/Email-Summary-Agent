@@ -27,9 +27,10 @@ from app.admin.common import (
 from app.digest.content import CategoryCount, ExcludedCounts
 from app.digest.daily import PRIORITY_ORDER
 from app.digest.periods import business_date
-from app.models import Category, Classification, Exclusion, MailGroup, Message
+from app.learning.catalog import official_categories
+from app.models import Classification, Exclusion, MailGroup, Message
 from app.models.category import UNCLASSIFIED_CODE
-from app.models.enums import CategoryCode, ExclusionKind, Priority
+from app.models.enums import ExclusionKind, Priority
 from app.pipeline.priority import DEFAULT_PRIORITY
 
 TREND_DAYS = 14
@@ -67,7 +68,8 @@ def build_overview(
 ) -> Overview:
     first = day - timedelta(days=TREND_DAYS - 1)
     start, end = days_window(first, day, tz)
-    categories = session.scalars(select(Category).order_by(Category.sort_order)).all()
+    categories = official_categories(session)
+    official_ids = {category.id for category in categories}
     unclassified = next(c.id for c in categories if c.code == UNCLASSIFIED_CODE)
 
     mail_day = local_date(Message.internal_date, tz).label("day")
@@ -83,7 +85,9 @@ def build_overview(
     for mail_date, category_id, priority in session.execute(placed):
         by_priority.setdefault(mail_date, Counter())[priority or DEFAULT_PRIORITY] += 1
         if mail_date == day:
-            by_category[category_id or unclassified] += 1
+            chosen = category_id or unclassified
+            if chosen in official_ids:
+                by_category[chosen] += 1
 
     excluded_query = (
         select(mail_day, Exclusion.kind, func.count())
@@ -119,8 +123,7 @@ def build_overview(
         group=GroupInfo.model_validate(group) if group else None,
         total=today_priorities.total(),
         categories=[
-            CategoryCount(category=CategoryCode(c.code), name=c.name, count=by_category[c.id])
-            for c in categories
+            CategoryCount(category=c.code, name=c.name, count=by_category[c.id]) for c in categories
         ],
         priorities=[PriorityCount(priority=p, count=today_priorities[p]) for p in PRIORITY_ORDER],
         excluded=ExcludedCounts(

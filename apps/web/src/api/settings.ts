@@ -64,6 +64,42 @@ export interface CategoryPriority {
   priority: Priority;
 }
 
+/** As the API accepts a category code: chosen once, lowercase, digits and underscores. */
+export const CATEGORY_CODE = /^[a-z][a-z0-9_]*$/;
+export const MAX_CATEGORY_CODE = 64;
+export const MAX_CATEGORY_NAME = 100;
+export const MAX_CATEGORY_DESCRIPTION = 2000;
+
+/** A category of the working copy, in display order. */
+export interface CategoryItem {
+  id: number;
+  code: string;
+  /** The English name, shown in both languages outside the catalog. */
+  name: string;
+  name_zh: string;
+  /** The text the classification prompt uses. */
+  description_en: string;
+  description_zh: string;
+  sort_order: number;
+  /** Archived in the working copy; it stays in use until that change is activated. */
+  archived: boolean;
+  /** In the active configuration, so classification, filters and digests use it now. */
+  active: boolean;
+  /** Unclassified, which cannot be renamed or archived. */
+  reserved: boolean;
+}
+
+export interface CategoryInput {
+  code: string;
+  name: string;
+  name_zh: string;
+  description_en: string;
+  description_zh: string;
+}
+
+/** Fields left out stay as they are; the code cannot change. */
+export type CategoryUpdate = Partial<Omit<CategoryInput, 'code'>>;
+
 export interface RecipientRuleItem {
   id: number;
   name: string;
@@ -125,6 +161,7 @@ export const settingsKeys = {
   general: ['settings', 'general'] as const,
   groups: ['settings', 'groups'] as const,
   priorities: ['settings', 'priorities'] as const,
+  categories: ['settings', 'categories'] as const,
   recipientRules: ['settings', 'recipient-rules'] as const,
   filters: ['settings', 'filters'] as const,
 };
@@ -215,6 +252,90 @@ export function useUpdatePriority() {
     },
     onError: (_error, _variables, context) => {
       client.setQueryData(settingsKeys.priorities, context?.previous);
+    },
+    onSettled: refresh,
+  });
+}
+
+const fetchCategories = ({ signal }: { signal: AbortSignal }) =>
+  api.get<CategoryItem[]>('/api/categories', { signal });
+
+/** The working copy of the catalog in display order, archived and not yet active ones too. */
+export function useCategories() {
+  return useQuery({
+    queryKey: settingsKeys.categories,
+    queryFn: fetchCategories,
+    staleTime: 5 * 60_000,
+  });
+}
+
+const official = (rows: CategoryItem[]) => rows.filter((row) => row.active);
+
+/**
+ * The categories of the active configuration, which filters and annotations may use. A new
+ * category appears once it is activated; an archived one stays until that is activated.
+ */
+export function useOfficialCategories() {
+  return useQuery({
+    queryKey: settingsKeys.categories,
+    queryFn: fetchCategories,
+    staleTime: 5 * 60_000,
+    select: official,
+  });
+}
+
+/** A catalog change also changes the priority list and the candidate configuration. */
+const CATEGORY_KEYS = [settingsKeys.categories, settingsKeys.priorities, configKeys.all];
+
+export function useCreateCategory({ silent }: MutationOptions = {}) {
+  const refresh = useRefresh(...CATEGORY_KEYS);
+  return useMutation({
+    mutationFn: (category: CategoryInput) => api.post<CategoryItem>('/api/categories', category),
+    onSuccess: refresh,
+    meta: { silent },
+  });
+}
+
+export function useUpdateCategory({ silent }: MutationOptions = {}) {
+  const refresh = useRefresh(...CATEGORY_KEYS);
+  return useMutation({
+    mutationFn: ({ id, ...changes }: CategoryUpdate & { id: number }) =>
+      api.patch<CategoryItem>(`/api/categories/${id}`, changes),
+    onSuccess: refresh,
+    meta: { silent },
+  });
+}
+
+/** Archived in the working copy only; activation takes it out of use. */
+export function useArchiveCategory() {
+  const refresh = useRefresh(...CATEGORY_KEYS);
+  return useMutation({
+    mutationFn: (id: number) => api.post<CategoryItem>(`/api/categories/${id}/archive`),
+    onSuccess: refresh,
+  });
+}
+
+/** Takes every category id in the new order; shows it at once, and the old one if saving fails. */
+export function useReorderCategories() {
+  const client = useQueryClient();
+  const refresh = useRefresh(...CATEGORY_KEYS);
+  return useMutation({
+    mutationFn: (ids: number[]) => api.put<CategoryItem[]>('/api/categories/order', { ids }),
+    onMutate: async (ids) => {
+      await client.cancelQueries({ queryKey: settingsKeys.categories });
+      const previous = client.getQueryData<CategoryItem[]>(settingsKeys.categories);
+      client.setQueryData<CategoryItem[]>(settingsKeys.categories, (rows) => {
+        if (!rows) return rows;
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        return ids.flatMap((id, position) => {
+          const row = byId.get(id);
+          return row ? [{ ...row, sort_order: position }] : [];
+        });
+      });
+      return { previous };
+    },
+    onError: (_error, _variables, context) => {
+      client.setQueryData(settingsKeys.categories, context?.previous);
     },
     onSettled: refresh,
   });

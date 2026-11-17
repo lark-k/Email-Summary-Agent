@@ -139,7 +139,7 @@ class TestFirstClassification:
         assert message.attachments == ("po.pdf",)
         assert message.sent_at == at(2, 10)
         assert len(req.categories) == len(CategoryCode)
-        quote_new = next(c for c in req.categories if c.code is CategoryCode.QUOTE_NEW)
+        quote_new = next(c for c in req.categories if c.code == "quote_new")
         assert quote_new.name == "Quote( New)"
         assert quote_new.description == "Quote requests for a new purchase."
 

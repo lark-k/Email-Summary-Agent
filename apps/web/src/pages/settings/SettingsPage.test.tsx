@@ -2,13 +2,20 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import type { CategoryPriority, GeneralField, GeneralSettings } from '@/api/settings';
+import type { CategoryItem, CategoryPriority, GeneralField, GeneralSettings } from '@/api/settings';
 import i18n from '@/i18n';
 import { RECIPIENT_RULES } from '@/test/digests';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
-import { CATEGORY_PRIORITIES, configStatus, FILTERS, generalSettings } from '@/test/settings';
+import {
+  CATEGORIES,
+  CATEGORY_PRIORITIES,
+  categoryItem,
+  configStatus,
+  FILTERS,
+  generalSettings,
+} from '@/test/settings';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'admin', language: 'en' };
 
@@ -34,7 +41,7 @@ function patched(settings: GeneralSettings, update: Record<string, unknown>): Ge
   return next;
 }
 
-/** The settings API; saved general settings and priorities are kept for later reads. */
+/** The settings API; saved general settings, priorities and categories are kept for later reads. */
 function api({
   role = 'admin',
   language = 'en',
@@ -43,7 +50,29 @@ function api({
 }: { role?: string; language?: string; pending?: boolean; routes?: Record<string, Route> } = {}) {
   let general = generalSettings();
   let priorities: CategoryPriority[] = CATEGORY_PRIORITIES.map((row) => ({ ...row }));
+  let categories: CategoryItem[] = CATEGORIES.map((row) => ({ ...row }));
+  const editCategory = (id: number, changes: Partial<CategoryItem>) => {
+    categories = categories.map((row) => (row.id === id ? { ...row, ...changes } : row));
+    return jsonResponse(categories.find((row) => row.id === id));
+  };
   return mockFetch({
+    '/api/categories': (_url, init) => {
+      if (init.method !== 'POST') return jsonResponse(categories);
+      const created = categoryItem({ ...body(init), id: 9, sort_order: 9, active: false });
+      categories = [...categories, created];
+      return jsonResponse(created, 201);
+    },
+    '/api/categories/order': (_url, init) => {
+      const { ids } = body(init) as { ids: number[] };
+      categories = ids.map((id, position) => ({
+        ...categories.find((row) => row.id === id)!,
+        sort_order: position,
+      }));
+      return jsonResponse(categories);
+    },
+    '/api/categories/2': (_url, init) => editCategory(2, body(init)),
+    '/api/categories/6': (_url, init) => editCategory(6, body(init)),
+    '/api/categories/2/archive': () => editCategory(2, { archived: true }),
     '/api/me': () => jsonResponse({ ...PROFILE, role, language }),
     '/api/auth/config': () => jsonResponse({ mode: 'dev' }),
     '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
@@ -352,6 +381,217 @@ describe('groups', () => {
       { address: 'support@example.com', name: 'Sales', list_id: null, enabled: true },
     ]);
     expect(screen.getAllByText('Another group already uses this address.')).toHaveLength(1);
+  });
+});
+
+describe('categories', () => {
+  const names = () =>
+    screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((tr) => tr.querySelector('strong')?.textContent);
+
+  it('lists the catalog with what is in use and what waits for activation', async () => {
+    api();
+    renderApp('/settings?section=categories');
+
+    expect(await screen.findByRole('heading', { name: /4 categories/ })).toBeInTheDocument();
+    expect(names()).toEqual([
+      'Quote( Extend)',
+      'Inquiry',
+      'Renewal',
+      'Unclassified',
+      'Demo',
+      'Legacy',
+    ]);
+    const inquiry = row('Inquiry');
+    expect(inquiry).toHaveTextContent('咨询');
+    expect(within(inquiry).getByText('inquiry')).toBeInTheDocument();
+    expect(within(inquiry).getByText('General product questions.')).toBeInTheDocument();
+    expect(within(inquiry).getByText('In use')).toBeInTheDocument();
+
+    const renewal = row('Renewal');
+    expect(within(renewal).getByText('Waiting for activation')).toBeInTheDocument();
+    expect(within(renewal).getByText('No description yet')).toBeInTheDocument();
+    expect(within(row('Demo')).getByText('Archived after activation')).toBeInTheDocument();
+
+    const legacy = row('Legacy');
+    expect(within(legacy).getByText('Archived')).toBeInTheDocument();
+    expect(within(legacy).queryByRole('button')).not.toBeInTheDocument();
+
+    const unclassified = row('Unclassified');
+    expect(within(unclassified).getByText('System')).toBeInTheDocument();
+    expect(within(unclassified).getByRole('button', { name: 'Edit Unclassified' })).toBeEnabled();
+    expect(
+      within(unclassified).queryByRole('button', { name: /^Archive/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Move Quote( Extend) up' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move Unclassified down' })).toBeDisabled();
+  });
+
+  it('adds a category with a code suggested by its English name', async () => {
+    const fetchMock = api();
+    renderApp('/settings?section=categories');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add category' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('activation needs a signed reason');
+    await userEvent.type(within(dialog).getByLabelText('English name'), ' Contract Renewal');
+    expect(within(dialog).getByLabelText('Code')).toHaveValue('contract_renewal');
+    await userEvent.type(within(dialog).getByLabelText('Chinese name'), '合同续约');
+    await userEvent.type(
+      within(dialog).getByLabelText('Description (English)'),
+      'Asks to renew a signed contract.',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add category' }));
+
+    expect(
+      await screen.findByText('Contract Renewal was added to the candidate configuration.'),
+    ).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/categories', 'POST')).toEqual([
+      {
+        code: 'contract_renewal',
+        name: 'Contract Renewal',
+        name_zh: '合同续约',
+        description_en: 'Asks to renew a signed contract.',
+        description_zh: '',
+      },
+    ]);
+    expect(
+      await within(await waitFor(() => row('Contract Renewal'))).findByText(
+        'Waiting for activation',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('checks the code and shows a taken one under its field', async () => {
+    const fetchMock = api({
+      routes: {
+        '/api/categories': (_url, init) =>
+          init.method === 'POST'
+            ? refused(409, 'conflict', [{ code: 'category_exists' }])
+            : jsonResponse(CATEGORIES),
+      },
+    });
+    renderApp('/settings?section=categories');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add category' }));
+
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText('English name'), 'Inquiry');
+    await userEvent.type(within(dialog).getByLabelText('Chinese name'), '咨询');
+    const code = within(dialog).getByLabelText('Code');
+    await userEvent.clear(code);
+    await userEvent.type(code, 'Bad Code');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add category' }));
+    expect(
+      await within(dialog).findByText(
+        'Use lowercase letters, digits and underscores, starting with a letter.',
+      ),
+    ).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/categories', 'POST')).toEqual([]);
+
+    await userEvent.clear(code);
+    await userEvent.type(code, 'inquiry');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add category' }));
+
+    expect(
+      await within(dialog).findByText('Another category already uses this code or English name.'),
+    ).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/categories', 'POST')).toHaveLength(1);
+  });
+
+  it('saves only the changed fields of a category', async () => {
+    const fetchMock = api();
+    renderApp('/settings?section=categories');
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Inquiry' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Code')).toBeDisabled();
+    const chinese = within(dialog).getByLabelText('Chinese name');
+    await userEvent.clear(chinese);
+    await userEvent.type(chinese, '产品咨询 ');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(
+      await screen.findByText('Inquiry was saved to the candidate configuration.'),
+    ).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/categories/2', 'PATCH')).toEqual([{ name_zh: '产品咨询' }]);
+  });
+
+  it('lets Unclassified change its descriptions but not its names', async () => {
+    const fetchMock = api();
+    renderApp('/settings?section=categories');
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Unclassified' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('only its descriptions can change');
+    expect(within(dialog).getByLabelText('English name')).toBeDisabled();
+    expect(within(dialog).getByLabelText('Chinese name')).toBeDisabled();
+    const description = within(dialog).getByLabelText('Description (English)');
+    await userEvent.clear(description);
+    await userEvent.type(description, 'Mail that fits no other category.');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(
+      await screen.findByText('Unclassified was saved to the candidate configuration.'),
+    ).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/categories/6', 'PATCH')).toEqual([
+      { description_en: 'Mail that fits no other category.' },
+    ]);
+  });
+
+  it('archives a category after asking, and it stays in use until activation', async () => {
+    const fetchMock = api();
+    renderApp('/settings?section=categories');
+    await userEvent.click(await screen.findByRole('button', { name: 'Archive Inquiry' }));
+
+    const confirm = await screen.findByRole('tooltip');
+    expect(confirm).toHaveTextContent('Archive Inquiry?');
+    expect(confirm).toHaveTextContent('threads already in it keep it');
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Archive' }));
+
+    expect(
+      await screen.findByText(
+        'Inquiry will be archived when the candidate configuration is activated.',
+      ),
+    ).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/categories/2/archive', 'POST')).toHaveLength(1);
+    expect(
+      await within(row('Inquiry')).findByText('Archived after activation'),
+    ).toBeInTheDocument();
+    expect(names().slice(-3)).toEqual(['Inquiry', 'Demo', 'Legacy']);
+  });
+
+  it('moves a category and sends the whole order', async () => {
+    const fetchMock = api();
+    renderApp('/settings?section=categories');
+    await userEvent.click(await screen.findByRole('button', { name: 'Move Inquiry down' }));
+
+    await waitFor(() =>
+      expect(names().slice(0, 3)).toEqual(['Quote( Extend)', 'Renewal', 'Inquiry']),
+    );
+    expect(calls(fetchMock, '/api/categories/order', 'PUT')).toEqual([{ ids: [1, 3, 2, 6, 4, 5] }]);
+  });
+
+  it('is translated in Chinese', async () => {
+    await act(() => i18n.changeLanguage('zh-CN'));
+    api({ language: 'zh-CN' });
+    renderApp('/settings?section=categories');
+
+    expect(await screen.findByRole('heading', { name: /4 个类别/ })).toBeInTheDocument();
+    expect(within(row('Inquiry')).getByText('一般产品咨询。')).toBeInTheDocument();
+    expect(within(row('Renewal')).getByText('待激活')).toBeInTheDocument();
+    expect(within(row('Legacy')).getByText('已归档')).toBeInTheDocument();
+  });
+
+  it('lets viewers look but not change anything', async () => {
+    api({ role: 'viewer' });
+    renderApp('/settings?section=categories');
+
+    expect(await screen.findByRole('button', { name: 'Add category' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit Inquiry' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Archive Inquiry' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move Inquiry down' })).toBeDisabled();
   });
 });
 

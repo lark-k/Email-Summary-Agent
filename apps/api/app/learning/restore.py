@@ -33,6 +33,7 @@ from app.models import (
     Suggestion,
 )
 from app.models.app_setting import SETTINGS_ROW_ID
+from app.models.category import UNCLASSIFIED_CODE
 from app.models.enums import FilterAction, FilterTarget, Priority
 from app.pipeline.filters import FilterRules
 
@@ -55,6 +56,7 @@ def restore_working_copy(
     snapshot = target.snapshot
     now = datetime.now(UTC)
     _company_domains(session, settings, snapshot["company_domains"])
+    _categories(session, snapshot["pipeline"]["categories"], now)
     _groups(session, snapshot["groups"])
     _filters(session, settings, snapshot["filters"])
     _priorities(session, snapshot["priority"]["defaults"])
@@ -89,6 +91,35 @@ def _company_domains(session: Session, settings: Settings, domains: list[str]) -
         session.add(row)
     # Back to the environment value when that is what the snapshot recorded.
     row.company_domains = None if sorted(set(settings.company_domains)) == domains else domains
+
+
+def _categories(session: Session, items: list[dict[str, Any]], now: datetime) -> None:
+    """Archive categories the snapshot no longer offers, and restore the ones it does.
+
+    Rows are never deleted: historical classifications keep their category id.
+    """
+    rows = {row.id: row for row in session.scalars(select(Category))}
+    present = {int(item["id"]) for item in items}
+    for row in rows.values():
+        if row.code == UNCLASSIFIED_CODE:
+            row.archived_at = None
+        elif row.id not in present and row.archived_at is None:
+            row.archived_at = now
+    for item in items:
+        row = rows.get(int(item["id"]))
+        if row is None or row.code != item["code"]:
+            continue
+        row.name = item["name"]
+        if "name_zh" in item:
+            row.name_zh = item["name_zh"]
+        if "description" in item:
+            row.description_en = item["description"]
+        if "description_zh" in item:
+            row.description_zh = item["description_zh"]
+        if "sort_order" in item:
+            row.sort_order = int(item["sort_order"])
+        row.archived_at = None
+    session.flush()
 
 
 def _groups(session: Session, groups: list[dict[str, Any]]) -> None:

@@ -55,6 +55,7 @@ def judge_gate(
     same_example_set: bool,
     same_model: bool,
     same_held_out: bool,
+    introduced: Sequence[str] = (),
 ) -> GateDecision:
     if not (same_example_set and same_model and same_held_out):
         reasons = []
@@ -87,7 +88,7 @@ def judge_gate(
     sufficient = bool(expected) and all(
         case_counts[label] >= policy.min_cases_per_category for label in expected
     )
-    if not sufficient:
+    if not sufficient or _thin(introduced, case_counts, policy):
         reasons.append("insufficient_cases")
         return GateDecision("needs_signature", tuple(reasons), True, False)
     if baseline.macro_f1 is None or candidate.macro_f1 is None:
@@ -119,6 +120,11 @@ def _sufficient(case_counts: Mapping[str, int], policy: GatePolicy) -> bool:
     return bool(expected) and all(
         case_counts[label] >= policy.min_cases_per_category for label in expected
     )
+
+
+def _thin(introduced: Sequence[str], case_counts: Mapping[str, int], policy: GatePolicy) -> bool:
+    """A category added by the candidate still needs its own held-out cases."""
+    return any(case_counts.get(code, 0) < policy.min_cases_per_category for code in introduced)
 
 
 def _rose(candidate: float | None, baseline: float | None) -> bool:

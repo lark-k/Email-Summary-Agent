@@ -1391,6 +1391,10 @@
         "title": "Groups",
         "hint": "Mailing lists that customer mail arrives through"
       },
+      "categories": {
+        "title": "Categories",
+        "hint": "Business categories and what each one means"
+      },
       "priorities": {
         "title": "Default priorities",
         "hint": "The priority of each category"
@@ -1412,7 +1416,7 @@
     },
     "config": {
       "pending": "Saved changes are waiting for activation",
-      "pendingHint": "Changes to company domains, groups, default priorities and the allow and block lists are in the candidate configuration. New mail is processed with the active configuration until the candidate passes evaluation and an admin activates it.",
+      "pendingHint": "Changes to company domains, groups, categories, default priorities and the allow and block lists are in the candidate configuration. New mail is processed with the active configuration until the candidate passes evaluation and an admin activates it.",
       "clean": "Processing uses the latest settings",
       "cleanHint": "No saved changes are waiting. Changes that shape processing results go to a candidate configuration first; the send time, retention and recipient rules apply at once.",
       "active": "Active",
@@ -1530,6 +1534,61 @@
         "listIdHint": "Matches forwarded mail too. A full header such as Sales <sales.example.com> is fine; only the part in angle brackets is kept.",
         "enabled": "On",
         "enabledHint": "Off marks the group as disabled; its mail is still assigned to it."
+      }
+    },
+    "categories": {
+      "title_one": "{{count}} category",
+      "title_other": "{{count}} categories",
+      "hint": "Classification, filters and digests use the categories of the active configuration. New categories, renames, description and order changes and archiving wait in the candidate configuration until it passes evaluation and an admin activates it. Categories are archived, never deleted.",
+      "add": "Add category",
+      "addTitle": "Add a category",
+      "editTitle": "Edit category",
+      "newNote": "Saved to the candidate configuration. The category is not offered to classification, filters or digests until the candidate is activated; with too few held-out cases, activation needs a signed reason.",
+      "candidateNote": "Saved to the candidate configuration. Classification keeps the active names and descriptions until the candidate is activated.",
+      "reservedNote": "Unclassified is reserved by the system: its names stay as they are, only its descriptions can change.",
+      "reserved": "System",
+      "reservedHint": "Reserved by the system: it cannot be renamed or archived.",
+      "noDescription": "No description yet",
+      "edit": "Edit {{name}}",
+      "moveUp": "Move {{name}} up",
+      "moveDown": "Move {{name}} down",
+      "archive": "Archive",
+      "archiveOf": "Archive {{name}}",
+      "archiveTitle": "Archive {{name}}?",
+      "archiveHint": "It stays in use until the candidate configuration is activated. After that it gets no new threads and leaves filters and digests; threads already in it keep it. Discarding the candidate or rolling back brings it back.",
+      "addedDone": "{{name}} was added to the candidate configuration.",
+      "savedDone": "{{name}} was saved to the candidate configuration.",
+      "archivedDone": "{{name}} will be archived when the candidate configuration is activated.",
+      "columns": {
+        "order": "Order",
+        "category": "Category",
+        "description": "Description",
+        "state": "Status"
+      },
+      "states": {
+        "active": "In use",
+        "activeHint": "Classification, filters and digests use it.",
+        "pending": "Waiting for activation",
+        "pendingHint": "Not used by classification, filters or digests until the candidate configuration is activated.",
+        "archiving": "Archived after activation",
+        "archivingHint": "Still in use. It leaves classification, filters and digests when the candidate configuration is activated.",
+        "archived": "Archived",
+        "archivedHint": "Gets no new threads and is not in filters or digests. Threads already in it keep it."
+      },
+      "fields": {
+        "name": "English name",
+        "namePlaceholder": "e.g. Contract Renewal",
+        "nameZh": "Chinese name",
+        "nameZhPlaceholder": "e.g. 合同续约",
+        "nameRequired": "Enter a name.",
+        "code": "Code",
+        "codeHint": "Used by the model output and the API. It cannot change after the category is created.",
+        "codeFixed": "The code cannot change after the category is created.",
+        "codeRequired": "Enter a code.",
+        "codeInvalid": "Use lowercase letters, digits and underscores, starting with a letter.",
+        "descriptionEn": "Description (English)",
+        "descriptionHint": "Goes into the classification prompt. Say what belongs here and how to tell it from similar categories.",
+        "descriptionZh": "Description (Chinese)"
       }
     },
     "priorities": {
@@ -1672,6 +1731,13 @@
       "list_id_taken": "Another group already uses this List-Id.",
       "entry_exists": "This entry is already in the list.",
       "rule_has_digests": "This rule has issued digests. Disable it instead of deleting it.",
+      "category_exists": "Another category already uses this code or English name.",
+      "category_reserved": "Unclassified is reserved by the system and cannot be renamed, archived or reused.",
+      "category_archived": "This category is already archived.",
+      "category_order": "The category list changed meanwhile. Refresh and try again.",
+      "category_inactive": "This category is not in the active configuration, so it cannot be used here.",
+      "category_unknown": "This category does not exist.",
+      "string_pattern_mismatch": "The value has an invalid format.",
       "not_marketing": "Only mail excluded as an ad can be allowed.",
       "no_sender": "The message has no sender address.",
       "rule_inactive": "The recipient rule is disabled or now uses another period.",

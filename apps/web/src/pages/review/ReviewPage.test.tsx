@@ -8,7 +8,7 @@ import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
 import { QUEUE, reviewItem, reviewPage } from '@/test/review';
-import { CATEGORY_PRIORITIES, message, threadDetail } from '@/test/threads';
+import { CATEGORIES, message, threadDetail } from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'admin', language: 'en' };
 
@@ -29,7 +29,7 @@ function api({
     '/api/auth/config': () => jsonResponse({ mode: 'dev' }),
     '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
     '/api/settings/groups': () => jsonResponse(GROUPS),
-    '/api/settings/priorities': () => jsonResponse(CATEGORY_PRIORITIES),
+    '/api/categories': () => jsonResponse(CATEGORIES),
     '/api/review': queue,
     '/api/threads/7': detail,
     '/api/threads/7/annotations': (url, init) =>

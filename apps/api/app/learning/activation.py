@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
 from app.learning.annotations import conflict
+from app.learning.catalog import introduced_codes
 from app.learning.configs import MODEL_FIELDS, lock_configs
 from app.learning.diff import Change
 from app.learning.gate import GateDecision, GatePolicy, judge_gate, same_model
@@ -177,6 +178,7 @@ def _decision(
         same_example_set=baseline.example_set_version_id == candidate_run.example_set_version_id,
         same_model=same_model(active.snapshot, candidate.snapshot, MODEL_FIELDS),
         same_held_out=_case_ids(session, baseline.id) == _case_ids(session, candidate_run.id),
+        introduced=introduced_codes(active.snapshot, candidate.snapshot),
     )
 
 

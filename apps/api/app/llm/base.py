@@ -6,8 +6,6 @@ from typing import Any, ClassVar, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NonNegativeInt
 
-from app.models.enums import CategoryCode
-
 
 class LLMError(Exception):
     """The model service could not be reached or refused the call.
@@ -35,7 +33,7 @@ class CategoryInput(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    code: CategoryCode
+    code: str
     name: str
     description: str = ""
 

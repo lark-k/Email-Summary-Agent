@@ -7,7 +7,7 @@ import { dailyDigest } from '@/test/digests';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
-import { CATEGORY_PRIORITIES } from '@/test/threads';
+import { CATEGORIES } from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'viewer', language: 'en' };
 
@@ -19,7 +19,7 @@ function api(daily: Route = () => jsonResponse(dailyDigest()), language = 'en') 
     '/api/auth/config': () => jsonResponse({ mode: 'dev' }),
     '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
     '/api/settings/groups': () => jsonResponse(GROUPS),
-    '/api/settings/priorities': () => jsonResponse(CATEGORY_PRIORITIES),
+    '/api/categories': () => jsonResponse(CATEGORIES),
     '/api/digests/daily': daily,
   });
 }

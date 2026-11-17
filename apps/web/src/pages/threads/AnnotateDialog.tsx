@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import type { AnnotationField } from '@/api/annotations';
 import { MAX_REASON, useAnnotate } from '@/api/annotations';
 import { PRIORITIES } from '@/api/overview';
-import { useCategoryPriorities, useGroups } from '@/api/settings';
+import { useGroups, useOfficialCategories } from '@/api/settings';
 import type { ThreadDetail } from '@/api/threads';
 import { useSaveErrors } from '@/pages/settings/useSaveErrors';
 
@@ -221,7 +221,7 @@ function ValueEditor({
   id?: string;
 }) {
   const { t } = useTranslation();
-  const categories = useCategoryPriorities();
+  const categories = useOfficialCategories();
   const groups = useGroups();
   const { id, value, onChange } = props;
   const radio = (options: { value: unknown; label: string }[]) => (
@@ -249,10 +249,7 @@ function ValueEditor({
           onChange={onChange}
           loading={categories.isPending}
           showSearch={{ optionFilterProp: 'label' }}
-          options={(categories.data ?? []).map((row) => ({
-            value: row.category,
-            label: row.category_name,
-          }))}
+          options={(categories.data ?? []).map((row) => ({ value: row.code, label: row.name }))}
         />
       );
     case 'priority':

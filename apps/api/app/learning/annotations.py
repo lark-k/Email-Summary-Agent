@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.console_settings import load_company_domains
 from app.core.errors import AppError, ErrorCode
+from app.learning.catalog import official_codes
 from app.learning.isolation import invalidate_confirmations, lock_confirmation_changes
 from app.models import (
     Annotation,
@@ -39,7 +40,6 @@ from app.models import (
     Thread,
 )
 from app.models.enums import (
-    CategoryCode,
     ExclusionKind,
     GroupMatch,
     Priority,
@@ -62,7 +62,10 @@ FIELDS: dict[str, tuple[str, Any]] = {
     "customer": ("parsing", TextValue | None),
     "exclusion": ("filtering", ExclusionKind | None),
     "is_marketing": ("filtering", StrictBool),
-    "category": ("classification", CategoryCode),
+    "category": (
+        "classification",
+        Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=64)],
+    ),
     "needs_reply": ("classification", StrictBool),
     "summary_en": ("summary", TextValue),
     "summary_zh": ("summary", TextValue),
@@ -246,9 +249,21 @@ def _write(
                 )
             )
     elif field == "category":
-        target.category_id = (
-            session.scalar(select(Category.id).where(Category.code == value)) if value else None
-        )
+        if baseline is None:
+            found = session.scalar(select(Category).where(Category.code == value))
+            if found is None:
+                raise AppError(
+                    ErrorCode.VALIDATION_FAILED,
+                    422,
+                    [{"field": "value", "code": "category_unknown"}],
+                )
+            if found.code not in official_codes(session):
+                raise conflict("category_inactive")
+            target.category_id = found.id
+        else:
+            target.category_id = (
+                session.scalar(select(Category.id).where(Category.code == value)) if value else None
+            )
         target.confidence = baseline["confidence"] if baseline else None
         reasons = [
             r

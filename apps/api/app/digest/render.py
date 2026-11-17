@@ -18,7 +18,7 @@ from app.digest.content import DigestItem, ScopeRef
 from app.digest.daily import DailyDigestContent
 from app.digest.i18n import Translator
 from app.digest.rules import Content
-from app.models.enums import CategoryCode, DigestLanguage, Priority
+from app.models.enums import DigestLanguage, Priority
 
 TEMPLATES_DIR = Path(__file__).with_name("templates")
 PRIORITY_COLORS = {Priority.HIGH: "#d83931", Priority.MEDIUM: "#de7802", Priority.LOW: "#646a73"}
@@ -130,7 +130,7 @@ def render_digest(
     )
 
 
-def scope_label(scope: ScopeRef, t: Translator, names: dict[CategoryCode, str]) -> str:
+def scope_label(scope: ScopeRef, t: Translator, names: dict[str, str]) -> str:
     parts = []
     if scope.group is not None:
         parts.append(t("digest.scope.group", name=scope.group.name))

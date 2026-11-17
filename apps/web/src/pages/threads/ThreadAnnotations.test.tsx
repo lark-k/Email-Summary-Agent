@@ -8,7 +8,7 @@ import { annotation, annotationPage, confirmation } from '@/test/annotations';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
-import { CATEGORY_PRIORITIES, threadDetail } from '@/test/threads';
+import { CATEGORIES, threadDetail } from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'admin', language: 'en' };
 
@@ -38,7 +38,7 @@ function api({
       init.method === 'POST'
         ? jsonResponse(annotation({ id: 40, ...body(init) }), 201)
         : jsonResponse(annotationPage(annotations)),
-    '/api/settings/priorities': () => jsonResponse(CATEGORY_PRIORITIES),
+    '/api/categories': () => jsonResponse(CATEGORIES),
     '/api/settings/groups': () => jsonResponse(GROUPS),
     ...routes,
   });

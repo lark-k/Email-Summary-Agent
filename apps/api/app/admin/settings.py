@@ -24,7 +24,7 @@ from app.core.errors import AppError, ErrorCode
 from app.learning.configs import begin_settings_change, finish_settings_change
 from app.models import AppSetting, Category, MailGroup, PriorityRule
 from app.models.app_setting import SETTINGS_ROW_ID
-from app.models.enums import CategoryCode, Priority
+from app.models.enums import Priority
 from app.pipeline.ingest import parse_list_id
 from app.pipeline.priority import PriorityReport
 
@@ -112,7 +112,7 @@ class GroupUpdate(BaseModel):
 
 
 class CategoryPriority(BaseModel):
-    category: CategoryCode
+    category: str
     category_name: str
     priority: Priority
 
@@ -179,8 +179,8 @@ def _check_group_unique(
         raise conflict("list_id_taken")
 
 
-def _get_category(session: Session, code: CategoryCode) -> Category:
-    category = session.scalar(select(Category).where(Category.code == code.value))
+def _get_category(session: Session, code: str) -> Category:
+    category = session.scalar(select(Category).where(Category.code == code))
     if category is None:
         raise AppError(ErrorCode.NOT_FOUND, 404)
     return category
@@ -273,19 +273,18 @@ def priorities(user: CurrentUser, session: DbSession) -> list[CategoryPriority]:
     rows = session.execute(
         select(Category, PriorityRule.priority)
         .outerjoin(PriorityRule, PriorityRule.category_id == Category.id)
+        .where(Category.archived_at.is_(None))
         .order_by(Category.sort_order, Category.id)
     )
     return [
-        CategoryPriority(
-            category=CategoryCode(c.code), category_name=c.name, priority=p or Priority.MEDIUM
-        )
+        CategoryPriority(category=c.code, category_name=c.name, priority=p or Priority.MEDIUM)
         for c, p in rows
     ]
 
 
 @router.put("/priorities/{category}", response_model=PriorityResult)
 def update_priority(
-    category: CategoryCode,
+    category: str,
     body: PriorityUpdate,
     user: AdminUser,
     session: DbSession,
@@ -293,6 +292,8 @@ def update_priority(
 ) -> PriorityResult:
     begin_settings_change(session, settings)
     found = _get_category(session, category)
+    if found.archived_at is not None:
+        raise conflict("category_inactive")
     rule = session.scalar(
         select(PriorityRule).where(PriorityRule.category_id == found.id).with_for_update()
     )
@@ -308,13 +309,13 @@ def update_priority(
     logger.info(
         "default_priority_changed",
         user_id=user.id,
-        category=category.value,
+        category=found.code,
         previous=previous.value if previous else None,
         priority=body.priority.value,
         threads_changed=report.changed,
     )
     return PriorityResult(
-        category=category,
+        category=found.code,
         category_name=found.name,
         priority=body.priority,
         threads_changed=report.changed,

@@ -44,7 +44,11 @@ def classify(client: LLMClient, request: ClassificationRequest) -> Classificatio
         usage += response.usage
         model = response.model
         try:
-            parsed = parse_output(response.content, has_attachments=request.has_attachments)
+            parsed = parse_output(
+                response.content,
+                has_attachments=request.has_attachments,
+                allowed={category.code for category in request.categories},
+            )
         except InvalidOutputError as exc:
             errors = exc.errors
             logger.warning(

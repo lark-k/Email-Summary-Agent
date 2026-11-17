@@ -103,7 +103,7 @@ class TestCreate:
             ({"recipients": []}, "body.recipients", "too_short"),
             ({"recipients": ["alice"]}, "body.recipients.0", "invalid_email"),
             ({"group_id": 999999}, "body.group_id", "not_found"),
-            ({"category": "nope"}, "body.category", "enum"),
+            ({"category": "nope"}, "body.category", "not_found"),
             ({"period": "monthly"}, "body.period", "enum"),
             ({"language": "fr"}, "body.language", "enum"),
             ({"name": ""}, "body.name", "string_too_short"),

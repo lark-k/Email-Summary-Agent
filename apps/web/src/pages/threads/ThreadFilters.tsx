@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { Priority } from '@/api/overview';
 import { PRIORITIES } from '@/api/overview';
-import { useCategoryPriorities, useGroups } from '@/api/settings';
+import { useGroups, useOfficialCategories } from '@/api/settings';
 import type { ThreadStatus } from '@/api/threads';
 import { THREAD_STATUSES } from '@/api/threads';
 import { PriorityBadge, StatusBadge } from '@/components/ThreadBadges';
@@ -25,7 +25,7 @@ interface ThreadFiltersProps {
 export function ThreadFilters({ value, onChange }: ThreadFiltersProps) {
   const { t } = useTranslation();
   const groups = useGroups();
-  const categories = useCategoryPriorities();
+  const categories = useOfficialCategories();
   const active = activeFilters(value);
 
   const groupOptions = [
@@ -70,10 +70,7 @@ export function ThreadFilters({ value, onChange }: ThreadFiltersProps) {
         mode="multiple"
         className={styles.categorySelect}
         value={value.categories}
-        options={(categories.data ?? []).map((c) => ({
-          value: c.category,
-          label: c.category_name,
-        }))}
+        options={(categories.data ?? []).map((c) => ({ value: c.code, label: c.name }))}
         onChange={(codes) => onChange({ categories: codes })}
         loading={categories.isPending}
         placeholder={t('threads.filters.category')}

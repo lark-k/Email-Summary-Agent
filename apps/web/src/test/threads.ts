@@ -1,4 +1,5 @@
 import type { Page } from '@/api/client';
+import type { CategoryItem } from '@/api/settings';
 import type { MessageDetail, ThreadDetail, ThreadSummary } from '@/api/threads';
 
 const SUPPORT = { id: 1, address: 'support@example.com', name: 'Support' };
@@ -9,6 +10,37 @@ export const CATEGORY_PRIORITIES = [
   { category: 'quote_new', category_name: 'Quote( New)', priority: 'high' },
   { category: 'demo', category_name: 'Demo', priority: 'low' },
   { category: 'unclassified', category_name: 'Unclassified', priority: 'medium' },
+];
+
+/**
+ * The catalog behind the filters: the categories above, plus one added but not activated
+ * yet and one archived for good, which filters leave out.
+ */
+export const CATEGORIES: CategoryItem[] = [
+  ...CATEGORY_PRIORITIES.map((row, position) => ({
+    id: position + 1,
+    code: row.category,
+    name: row.category_name,
+    name_zh: '',
+    description_en: '',
+    description_zh: '',
+    sort_order: position,
+    archived: false,
+    active: true,
+    reserved: row.category === 'unclassified',
+  })),
+  ...[
+    { id: 11, code: 'renewal', name: 'Renewal', archived: false },
+    { id: 12, code: 'legacy', name: 'Legacy', archived: true },
+  ].map((row) => ({
+    ...row,
+    name_zh: '',
+    description_en: '',
+    description_zh: '',
+    sort_order: row.id,
+    active: false,
+    reserved: false,
+  })),
 ];
 
 export function threadSummary(overrides: Partial<ThreadSummary> = {}): ThreadSummary {

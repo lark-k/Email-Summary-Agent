@@ -31,8 +31,7 @@ from app.llm import (
     classify,
     load_prompt_rules,
 )
-from app.models import BatchJob, Category, EffectiveConfig
-from app.models.enums import CategoryCode
+from app.models import BatchJob, EffectiveConfig
 
 logger = structlog.get_logger(__name__)
 
@@ -114,15 +113,9 @@ def judge_plan(
 def offered_categories(
     session: Session, effective: EffectiveConfig | None
 ) -> tuple[CategoryInput, ...]:
-    if effective is not None:
-        return tuple(
-            CategoryInput(**{key: value for key, value in row.items() if key != "id"})
-            for row in effective.snapshot["pipeline"]["categories"]
-        )
-    return tuple(
-        CategoryInput(code=CategoryCode(row.code), name=row.name, description=row.description_en)
-        for row in session.scalars(select(Category).order_by(Category.sort_order, Category.id))
-    )
+    from app.learning.catalog import offered_categories as catalog_categories
+
+    return catalog_categories(session, effective)
 
 
 def completion_reserve(request: ClassificationRequest, limits: BatchLimits) -> int:

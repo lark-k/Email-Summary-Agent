@@ -26,12 +26,12 @@ from app.digest.content import (
 )
 from app.digest.periods import weekly_window
 from app.models import Classification, Message, Thread
-from app.models.enums import CategoryCode, Priority, SenderKind
+from app.models.enums import Priority, SenderKind
 from app.pipeline.thread_status import UNREPLIED
 
 
 class CategoryTrend(ContentModel):
-    category: CategoryCode
+    category: str
     name: str
     count: int
     # Threads of the same category in the week before.
@@ -81,7 +81,7 @@ def build_weekly_digest(
         scope=query.ref,
         category_counts=tuple(
             CategoryTrend(
-                category=CategoryCode(c.code),
+                category=c.code,
                 name=c.name,
                 count=counts.get(c.id, 0),
                 previous=previous.get(c.id, 0),

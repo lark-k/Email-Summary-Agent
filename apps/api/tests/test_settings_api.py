@@ -322,7 +322,7 @@ class TestPriorities:
 
     def test_unknown_category_or_priority(self, admin: TestClient) -> None:
         assert (
-            admin.put("/api/settings/priorities/nope", json={"priority": "high"}).status_code == 422
+            admin.put("/api/settings/priorities/nope", json={"priority": "high"}).status_code == 404
         )
         assert (
             admin.put("/api/settings/priorities/demo", json={"priority": "top"}).status_code == 422

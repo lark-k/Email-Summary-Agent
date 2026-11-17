@@ -53,7 +53,7 @@ SYNTHETIC = synthetic_threads()
 def test_synthetic_thread_categories(
     key: str, expected: CategoryCode, req: ClassificationRequest
 ) -> None:
-    assert answer(req).category is expected
+        assert answer(req).category == expected
 
 
 def test_every_category_is_covered() -> None:
@@ -95,13 +95,13 @@ class TestCategory:
         ],
     )
     def test_rule_order(self, subject: str, expected: CategoryCode) -> None:
-        assert answer(request(subject)).category is expected
+        assert answer(request(subject)).category == expected
 
     def test_only_offered_categories(self) -> None:
         offered = (CategoryInput(code=CategoryCode.INQUIRY, name="Inquiry"),)
         req = request("Quote request, a question", categories=offered)
-        assert answer(req).category is CategoryCode.INQUIRY
-        assert answer(request("Quote", categories=offered)).category is CategoryCode.UNCLASSIFIED
+        assert answer(req).category == CategoryCode.INQUIRY
+        assert answer(request("Quote", categories=offered)).category == CategoryCode.UNCLASSIFIED
 
 
 class TestOtherFields:

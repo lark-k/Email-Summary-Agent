@@ -81,7 +81,7 @@ class TestOutputSchema:
     def test_valid_output(self) -> None:
         parsed = parse(VALID)
         output = parsed.output
-        assert output.category is CategoryCode.QUOTE_NEW
+        assert output.category == "quote_new"
         assert output.confidence == 0.86
         assert (output.customer, output.ask) == ("Contoso", "A quote for 25 seats")
         assert output.signals == (Signal.AWAITING_REPLY, Signal.MENTIONS_DEADLINE)
@@ -120,8 +120,8 @@ class TestOutputSchema:
     @pytest.mark.parametrize(
         ("change", "error"),
         [
-            ({"category": "Quote New"}, "category: Input should be 'tech_support_others_desktop'"),
-            ({"category": None}, "category: Input should be"),
+            ({"category": "Quote New"}, "category: String should match pattern"),
+            ({"category": None}, "category: Input should be a valid string"),
             ({"confidence": 1.2}, "confidence: Input should be less than or equal to 1"),
             ({"confidence": -0.1}, "confidence: Input should be greater than or equal to 0"),
             ({"confidence": "0.8"}, "confidence: Input should be a valid number"),
@@ -197,7 +197,7 @@ class TestClassify:
         assert result.output is not None and result.attempts == 2
         assert result.usage.total_tokens == 240
         assert client.calls[0] == ()
-        assert client.calls[1][0].startswith("category: Input should be")
+        assert client.calls[1][0] == "category: not an offered category"
         assert [log["event"] for log in logs] == ["llm_invalid_output"]
         assert logs[0]["attempt"] == 1 and logs[0]["provider"] == "scripted"
 

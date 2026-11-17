@@ -2,11 +2,11 @@ import dayjs from 'dayjs';
 
 import type { Priority } from '@/api/overview';
 import { PRIORITIES } from '@/api/overview';
+import { CATEGORY_CODE } from '@/api/settings';
 import { oneOf, positive } from '@/app/urlParams';
 import { parseDay } from '@/pages/overview/chart';
 
 const DAY_FORMAT = 'YYYY-MM-DD';
-const CATEGORY_PATTERN = /^[a-z_]+$/;
 
 /** What a digest view is scoped to, as a recipient rule would scope it. */
 export interface DigestFilters {
@@ -26,7 +26,7 @@ export function readDigestFilters(search: URLSearchParams): DigestFilters {
   const category = search.get('category');
   return {
     groupId: positive(search.get('group')),
-    category: category && CATEGORY_PATTERN.test(category) ? category : undefined,
+    category: category && CATEGORY_CODE.test(category) ? category : undefined,
     priorities: oneOf(search.getAll('priority'), PRIORITIES),
   };
 }

@@ -25,13 +25,13 @@ from app.digest.content import (
     item_order,
 )
 from app.digest.periods import daily_window
-from app.models.enums import CategoryCode, Priority
+from app.models.enums import Priority
 
 PRIORITY_ORDER = (Priority.HIGH, Priority.MEDIUM, Priority.LOW)
 
 
 class CategorySection(ContentModel):
-    category: CategoryCode
+    category: str
     name: str
     items: tuple[DigestItem, ...]
 
@@ -87,7 +87,7 @@ def build_daily_digest(
             if items:
                 parts.append(
                     CategorySection(
-                        category=CategoryCode(category.code),
+                        category=category.code,
                         name=category.name,
                         items=tuple(sorted(items, key=item_order)),
                     )

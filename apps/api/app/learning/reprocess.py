@@ -225,7 +225,7 @@ def apply_proposal(session: Session, proposal_id: int) -> Classification:
         row = Classification(thread_id=thread.id)
         session.add(row)
         thread.classification = row
-    categories = {CategoryCode(item.code): item.id for item in session.scalars(select(Category))}
+    categories = {item.code: item.id for item in session.scalars(select(Category))}
     for change in proposal.diff:
         if change["locked"]:
             continue
@@ -350,7 +350,7 @@ def _proposed(result: Any) -> dict[str, Any]:
             "signals": [],
         }
     return {
-        "category": output.category.value,
+        "category": output.category,
         "confidence": output.confidence,
         "is_marketing": output.is_marketing,
         "summary_en": output.summary_en,
@@ -391,11 +391,9 @@ def _current(row: Classification | None, codes: dict[int, str]) -> dict[str, Any
     }
 
 
-def _assign(
-    row: Classification, field: str, value: Any, categories: dict[CategoryCode, int]
-) -> None:
+def _assign(row: Classification, field: str, value: Any, categories: dict[str, int]) -> None:
     if field == "category":
-        row.category_id = categories[CategoryCode(value)]
+        row.category_id = categories[str(value)]
         return
     if field == "signals":
         if "needs_reply" in (row.locked_fields or ()):

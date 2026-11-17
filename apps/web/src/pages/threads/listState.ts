@@ -1,5 +1,6 @@
 import type { Priority } from '@/api/overview';
 import { PRIORITIES } from '@/api/overview';
+import { CATEGORY_CODE } from '@/api/settings';
 import type { SortOrder, ThreadSort, ThreadStatus } from '@/api/threads';
 import { THREAD_STATUSES } from '@/api/threads';
 import { dayRangeOf, oneOf, pageSizeOf, positive, writePaging } from '@/app/urlParams';
@@ -8,7 +9,6 @@ export const DEFAULT_SORT: ThreadSort = 'last_customer_message_at';
 export const DEFAULT_ORDER: SortOrder = 'desc';
 
 const SORTS: readonly ThreadSort[] = ['last_customer_message_at', 'priority', 'confidence'];
-const CATEGORY_CODE = /^[a-z][a-z_]*$/;
 
 /** What the list shows; every field has a value, defaults included. */
 export interface ListState {

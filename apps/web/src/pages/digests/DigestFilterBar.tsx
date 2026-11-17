@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { Priority } from '@/api/overview';
 import { PRIORITIES } from '@/api/overview';
-import { useCategoryPriorities, useGroups } from '@/api/settings';
+import { useGroups, useOfficialCategories } from '@/api/settings';
 import { PriorityBadge } from '@/components/ThreadBadges';
 
 import type { DigestFilters } from './digestState';
@@ -22,7 +22,7 @@ interface DigestFilterBarProps {
 export function DigestFilterBar({ value, onChange }: DigestFilterBarProps) {
   const { t } = useTranslation();
   const groups = useGroups();
-  const categories = useCategoryPriorities();
+  const categories = useOfficialCategories();
   const active = activeDigestFilters(value);
 
   return (
@@ -51,7 +51,7 @@ export function DigestFilterBar({ value, onChange }: DigestFilterBarProps) {
         value={value.category ?? ALL_CATEGORIES}
         options={[
           { value: ALL_CATEGORIES, label: t('digests.filters.allCategories') },
-          ...(categories.data ?? []).map((c) => ({ value: c.category, label: c.category_name })),
+          ...(categories.data ?? []).map((c) => ({ value: c.code, label: c.name })),
         ]}
         onChange={(code: string) => onChange({ category: code || undefined })}
         loading={categories.isPending}

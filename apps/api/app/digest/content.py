@@ -15,8 +15,10 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.learning.catalog import official_categories
 from app.models import Category, Exclusion, MailGroup, Message, MessageGroup, Thread
-from app.models.enums import CategoryCode, ExclusionKind, Priority, SenderKind, ThreadStatus
+from app.models.category import UNCLASSIFIED_CODE
+from app.models.enums import ExclusionKind, Priority, SenderKind, ThreadStatus
 from app.pipeline.priority import DEFAULT_PRIORITY
 
 
@@ -32,7 +34,7 @@ class GroupRef(ContentModel):
 class DigestItem(ContentModel):
     thread_id: int
     priority: Priority
-    category: CategoryCode
+    category: str
     customer: str | None
     subject: str | None
     summary_en: str | None
@@ -49,7 +51,7 @@ class DigestItem(ContentModel):
 
 
 class CategoryCount(ContentModel):
-    category: CategoryCode
+    category: str
     name: str
     count: int
 
@@ -63,7 +65,7 @@ class ScopeRef(ContentModel):
     """What the digest covers; a null side means all."""
 
     group: GroupRef | None = None
-    category: CategoryCode | None = None
+    category: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,9 +106,10 @@ class DigestQuery:
         self.active_groups = {g["id"]: g for g in current.snapshot["groups"]} if current else None
         self.session = session
         self.scope = scope
-        self.categories = session.scalars(select(Category).order_by(Category.sort_order)).all()
-        self.by_id = {c.id: c for c in self.categories}
-        self.unclassified = next(c for c in self.categories if c.code == CategoryCode.UNCLASSIFIED)
+        self.categories = official_categories(session)
+        self.by_id = {c.id: c for c in session.scalars(select(Category))}
+        self.official_ids = {c.id for c in self.categories}
+        self.unclassified = next(c for c in self.by_id.values() if c.code == UNCLASSIFIED_CODE)
         self.group = (
             session.get_one(MailGroup, scope.mail_group_id)
             if scope.mail_group_id is not None
@@ -125,7 +128,7 @@ class DigestQuery:
             group=GroupRef(address=self.group.address, name=self.group.name)
             if self.group
             else None,
-            category=CategoryCode(self.by_id[category].code) if category is not None else None,
+            category=self.by_id[category].code if category is not None else None,
         )
 
     def in_group(self, query: Select) -> Select:
@@ -171,6 +174,8 @@ class DigestQuery:
         row = thread.classification
         category_id = row.category_id if row is not None else None
         pending = category_id is None
+        if category_id is not None and category_id not in self.official_ids:
+            return None
         category = self.unclassified if category_id is None else self.by_id[category_id]
         if self.scope.category_id is not None and category.id != self.scope.category_id:
             return None
@@ -185,7 +190,7 @@ class DigestQuery:
         return DigestItem(
             thread_id=thread.id,
             priority=placement.priority,
-            category=CategoryCode(placement.category.code),
+            category=placement.category.code,
             customer=(row.customer if row else None) or _sender(thread.messages, start, last),
             subject=thread.subject,
             summary_en=row.summary_en if row else None,
@@ -201,7 +206,7 @@ class DigestQuery:
     def category_counts(self, counts: dict[int, int]) -> tuple[CategoryCount, ...]:
         """Every category in sort order, including those without threads."""
         return tuple(
-            CategoryCount(category=CategoryCode(c.code), name=c.name, count=counts.get(c.id, 0))
+            CategoryCount(category=c.code, name=c.name, count=counts.get(c.id, 0))
             for c in self.categories
         )
 

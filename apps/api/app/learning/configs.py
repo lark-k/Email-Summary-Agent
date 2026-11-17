@@ -89,6 +89,14 @@ def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
     filters = FilterRules.from_settings(settings).with_entries(
         session.scalars(select(FilterEntry).order_by(FilterEntry.id))
     )
+    open_categories = list(
+        session.scalars(
+            select(Category)
+            .where(Category.archived_at.is_(None))
+            .order_by(Category.sort_order, Category.id)
+        )
+    )
+    open_ids = {category.id for category in open_categories}
     snapshot = json_value(
         {
             "schema_version": 1,
@@ -96,10 +104,16 @@ def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
                 "prompt_rules": prompt.model_dump(mode="json"),
                 "prompt_contract": prompt_contract(prompt),
                 "categories": [
-                    {"id": c.id, "code": c.code, "name": c.name, "description": c.description_en}
-                    for c in session.scalars(
-                        select(Category).order_by(Category.sort_order, Category.id)
-                    )
+                    {
+                        "id": c.id,
+                        "code": c.code,
+                        "name": c.name,
+                        "name_zh": c.name_zh,
+                        "description": c.description_en,
+                        "description_zh": c.description_zh,
+                        "sort_order": c.sort_order,
+                    }
+                    for c in open_categories
                 ],
                 "cleaning_rules": load_cleaning_rules(settings.cleaning_rules_file),
             },
@@ -122,6 +136,7 @@ def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
                 "defaults": {
                     str(r.category_id): r.priority.value
                     for r in session.scalars(select(PriorityRule).order_by(PriorityRule.id))
+                    if r.category_id in open_ids
                 },
                 "boost": {
                     "enabled": settings.priority_boost_enabled,

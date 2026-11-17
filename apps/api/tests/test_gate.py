@@ -27,6 +27,18 @@ def decide(candidate: EvalReport, **overrides: object):
     return judge_gate(report(), candidate, **arguments)  # type: ignore[arg-type]
 
 
+def test_a_new_category_needs_a_signature_until_it_has_enough_cases() -> None:
+    thin = decide(report(), case_counts={"quote_new": 20}, introduced=("renewal",))
+    assert thin.status == "needs_signature"
+    assert "insufficient_cases" in thin.reasons
+    ready = decide(
+        report(recall={"quote_new": 0.9, "renewal": 0.9}),
+        case_counts={"quote_new": 20, "renewal": 20},
+        introduced=("renewal",),
+    )
+    assert ready.status == "pass"
+
+
 def test_matching_runs_pass() -> None:
     decision = decide(report())
     assert decision.status == "pass"

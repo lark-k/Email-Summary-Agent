@@ -171,7 +171,7 @@ not available; only their names are."""
 def _categories(request: ClassificationRequest) -> str:
     lines = []
     for category in request.categories:
-        line = f"- {category.code.value} ({category.name})"
+        line = f"- {category.code} ({category.name})"
         description = " ".join(category.description.split())
         lines.append(f"{line}: {description}" if description else line)
     return "## Categories\nChoose exactly one code:\n" + "\n".join(lines)

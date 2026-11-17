@@ -17,10 +17,10 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.core.config import Settings
+from app.learning.catalog import offered_categories
 from app.learning.restrictions import Restrictions
 from app.learning.retrieval import retrieve_examples, used_record
 from app.llm import (
-    CategoryInput,
     ClassificationRequest,
     ClassificationResult,
     LLMClient,
@@ -32,7 +32,8 @@ from app.llm import (
     classify,
 )
 from app.models import Category, Classification, EffectiveConfig, Message, Thread
-from app.models.enums import CategoryCode, ResultSource, ReviewReason, SenderKind, Signal
+from app.models.category import UNCLASSIFIED_CODE
+from app.models.enums import ResultSource, ReviewReason, SenderKind, Signal
 
 logger = structlog.get_logger(__name__)
 
@@ -40,7 +41,7 @@ logger = structlog.get_logger(__name__)
 @dataclass(frozen=True, slots=True)
 class ClassificationPolicy:
     default_threshold: float = 0.70
-    thresholds: Mapping[CategoryCode, float] = field(default_factory=dict)
+    thresholds: Mapping[str, float] = field(default_factory=dict)
     max_messages: int = 10
 
     @classmethod
@@ -51,7 +52,7 @@ class ClassificationPolicy:
             max_messages=settings.classification_max_messages,
         )
 
-    def threshold(self, category: CategoryCode) -> float:
+    def threshold(self, category: str) -> float:
         return self.thresholds.get(category, self.default_threshold)
 
 
@@ -127,17 +128,10 @@ def classify_threads(
     ids = list(dict.fromkeys(thread_ids))
     if not ids:
         return report
-    categories = session.scalars(select(Category).order_by(Category.sort_order)).all()
-    offered = tuple(
-        CategoryInput(code=CategoryCode(c.code), name=c.name, description=c.description_en)
-        for c in categories
-    )
-    if effective is not None:
-        offered = tuple(
-            CategoryInput(**{k: v for k, v in c.items() if k != "id"})
-            for c in effective.snapshot["pipeline"]["categories"]
-        )
-    category_ids = {CategoryCode(c.code): c.id for c in categories}
+    offered = offered_categories(session, effective)
+    category_ids = {
+        row.code: row.id for row in session.scalars(select(Category).order_by(Category.id))
+    }
     restrictions = Restrictions.load(session)
     threads = session.scalars(
         select(Thread)
@@ -226,7 +220,7 @@ def classify_threads(
         logger.info(
             "thread_classified",
             thread_id=thread.id,
-            category=result.output.category.value if result.output else None,
+            category=result.output.category if result.output else None,
             confidence=result.output.confidence if result.output else None,
             attempts=result.attempts,
             messages=len(recent),
@@ -299,7 +293,7 @@ def _store(
     row: Classification,
     result: ClassificationResult,
     latest: Message,
-    category_ids: Mapping[CategoryCode, int],
+    category_ids: Mapping[str, int],
     policy: ClassificationPolicy,
 ) -> list[str]:
     """Write the result except locked fields and return the review reason codes."""
@@ -308,7 +302,7 @@ def _store(
     values: dict[str, Any]
     if output is None:
         values = {
-            "category_id": category_ids[CategoryCode.UNCLASSIFIED],
+            "category_id": category_ids[UNCLASSIFIED_CODE],
             "confidence": None,
             "is_marketing": None,
             "summary_en": None,

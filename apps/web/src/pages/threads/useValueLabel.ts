@@ -1,12 +1,13 @@
 import { useTranslation } from 'react-i18next';
 
 import type { AnnotationField } from '@/api/annotations';
-import { useCategoryPriorities, useGroups } from '@/api/settings';
+import { useCategories, useGroups } from '@/api/settings';
 
 /** How an annotated value reads in the console; null and empty values read as "none". */
 export function useValueLabel() {
   const { t } = useTranslation();
-  const categories = useCategoryPriorities();
+  // Archived categories too, so older annotations keep their names.
+  const categories = useCategories();
   const groups = useGroups();
 
   return (field: AnnotationField, value: unknown): string => {
@@ -15,9 +16,7 @@ export function useValueLabel() {
     }
     switch (field) {
       case 'category':
-        return (
-          categories.data?.find((row) => row.category === value)?.category_name ?? String(value)
-        );
+        return categories.data?.find((row) => row.code === value)?.name ?? String(value);
       case 'priority':
         return t(`priorities.${value as 'high' | 'medium' | 'low'}`);
       case 'sender_kind':

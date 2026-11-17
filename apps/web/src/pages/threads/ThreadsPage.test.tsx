@@ -6,7 +6,7 @@ import i18n from '@/i18n';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
-import { CATEGORY_PRIORITIES, threadDetail, threadPage } from '@/test/threads';
+import { CATEGORIES, threadDetail, threadPage } from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'viewer', language: 'en' };
 const FIRST_PAGE = { sort: 'last_customer_message_at', order: 'desc', page: '1', page_size: '20' };
@@ -19,7 +19,7 @@ function api(threads: Route = () => jsonResponse(threadPage()), language = 'en')
     '/api/auth/config': () => jsonResponse({ mode: 'dev' }),
     '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
     '/api/settings/groups': () => jsonResponse(GROUPS),
-    '/api/settings/priorities': () => jsonResponse(CATEGORY_PRIORITIES),
+    '/api/categories': () => jsonResponse(CATEGORIES),
     '/api/threads': threads,
     '/api/threads/7': () => jsonResponse(threadDetail()),
   });
@@ -114,6 +114,25 @@ describe('threads page', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /Clear \(2\)/ }));
     await waitFor(() => expect(router.state.location.search).toBe(''));
+  });
+
+  it('offers only the categories of the active configuration', async () => {
+    const fetchMock = api();
+    const { router } = renderApp('/threads');
+    await screen.findByRole('link', { name: 'Renewal quote for 50 seats' });
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Category' }));
+    const demo = await screen.findByTitle('Demo');
+    const items = demo.closest('.rc-virtual-list-holder-inner, .ant-select-dropdown')!;
+    expect(
+      [...items.querySelectorAll('.ant-select-item-option')].map((item) => item.textContent),
+    ).toEqual(['Quote( Extend)', 'Quote( New)', 'Demo', 'Unclassified']);
+    expect(screen.queryByTitle('Renewal')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Legacy')).not.toBeInTheDocument();
+
+    await userEvent.click(demo);
+    await waitFor(() => expect(router.state.location.search).toBe('?category=demo'));
+    expect(requests(fetchMock).at(-1)).toEqual({ ...FIRST_PAGE, category: 'demo' });
   });
 
   it('sorts by a column, highest priority first', async () => {

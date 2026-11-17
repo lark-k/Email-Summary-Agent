@@ -65,6 +65,10 @@ describe('thread list state', () => {
     });
   });
 
+  it('reads category codes with digits, as new categories may have', () => {
+    expect(read('category=tier_2&category=2nd').categories).toEqual(['tier_2']);
+  });
+
   it('puts dates in order and ignores repeated values', () => {
     expect(read('from=2026-11-12&to=2026-11-01&priority=high&priority=high')).toMatchObject({
       dateFrom: '2026-11-01',

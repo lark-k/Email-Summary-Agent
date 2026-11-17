@@ -310,7 +310,7 @@ def _scored(
     output = getattr(result, "output", None)
     return ScoredCase(
         expected=case.category,
-        predicted=output.category.value if output is not None else CategoryCode.UNCLASSIFIED.value,
+        predicted=output.category if output is not None else CategoryCode.UNCLASSIFIED.value,
         expected_marketing=case.is_marketing,
         predicted_marketing=bool(output.is_marketing) if output is not None else False,
     )

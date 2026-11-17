@@ -1391,6 +1391,10 @@
         "title": "Group",
         "hint": "客户邮件经由的邮件组"
       },
+      "categories": {
+        "title": "类别",
+        "hint": "业务类别及各自的含义"
+      },
       "priorities": {
         "title": "默认优先级",
         "hint": "各类别的默认优先级"
@@ -1412,7 +1416,7 @@
     },
     "config": {
       "pending": "有已保存的修改等待激活",
-      "pendingHint": "公司域名、Group、默认优先级和黑白名单的修改已保存在候选配置中。候选配置通过评测并由管理员激活之前，新邮件仍按当前激活的配置处理。",
+      "pendingHint": "公司域名、Group、类别、默认优先级和黑白名单的修改已保存在候选配置中。候选配置通过评测并由管理员激活之前，新邮件仍按当前激活的配置处理。",
       "clean": "处理使用的是最新设置",
       "cleanHint": "没有等待激活的修改。会影响处理结果的修改会先进入候选配置；发送时刻、保留期和收件人规则保存后立即生效。",
       "active": "当前配置",
@@ -1530,6 +1534,61 @@
         "listIdHint": "转发来的邮件也能识别。可以粘贴完整的头，例如 Sales <sales.example.com>，只保留尖括号里的部分。",
         "enabled": "启用",
         "enabledHint": "停用后在控制台中标为已停用，邮件仍会归入该 Group。"
+      }
+    },
+    "categories": {
+      "title_one": "{{count}} 个类别",
+      "title_other": "{{count}} 个类别",
+      "hint": "分类、筛选和摘要使用当前激活配置中的类别。新建、改名、修改说明、调整顺序和归档都先进入候选配置，评测通过并由管理员激活后才生效。类别只能归档，不能删除。",
+      "add": "新建类别",
+      "addTitle": "新建类别",
+      "editTitle": "编辑类别",
+      "newNote": "保存后进入候选配置。候选配置激活之前，新类别不参与分类、筛选和摘要；留出样本不足时，需要签字说明理由才能激活。",
+      "candidateNote": "保存后进入候选配置。候选配置激活之前，分类仍使用当前激活的名称和说明。",
+      "reservedNote": "「未归类」是系统保留类别：名称保持不变，只能修改说明。",
+      "reserved": "系统",
+      "reservedHint": "系统保留类别，不能改名或归档。",
+      "noDescription": "暂无说明",
+      "edit": "编辑 {{name}}",
+      "moveUp": "上移 {{name}}",
+      "moveDown": "下移 {{name}}",
+      "archive": "归档",
+      "archiveOf": "归档 {{name}}",
+      "archiveTitle": "归档 {{name}}？",
+      "archiveHint": "候选配置激活之前仍在使用。激活后不再有新会话归入此类别，也不再出现在筛选和摘要里；已归入的会话保持不变。丢弃候选配置或回退可以恢复。",
+      "addedDone": "已将 {{name}} 添加到候选配置。",
+      "savedDone": "已将 {{name}} 的修改保存到候选配置。",
+      "archivedDone": "{{name}} 将在候选配置激活后归档。",
+      "columns": {
+        "order": "顺序",
+        "category": "类别",
+        "description": "说明",
+        "state": "状态"
+      },
+      "states": {
+        "active": "使用中",
+        "activeHint": "分类、筛选和摘要正在使用。",
+        "pending": "待激活",
+        "pendingHint": "候选配置激活之前，不参与分类、筛选和摘要。",
+        "archiving": "激活后归档",
+        "archivingHint": "仍在使用。候选配置激活后，退出分类、筛选和摘要。",
+        "archived": "已归档",
+        "archivedHint": "不再有新会话归入，也不出现在筛选和摘要里。已归入的会话保持不变。"
+      },
+      "fields": {
+        "name": "英文名称",
+        "namePlaceholder": "例如 Contract Renewal",
+        "nameZh": "中文名称",
+        "nameZhPlaceholder": "例如 合同续约",
+        "nameRequired": "请输入名称。",
+        "code": "代码",
+        "codeHint": "用于模型输出和接口，创建后不能修改。",
+        "codeFixed": "代码创建后不能修改。",
+        "codeRequired": "请输入代码。",
+        "codeInvalid": "只能使用小写字母、数字和下划线，并以字母开头。",
+        "descriptionEn": "说明（英文）",
+        "descriptionHint": "会进入分类提示词。写明哪些邮件属于此类，以及如何与相近类别区分。",
+        "descriptionZh": "说明（中文）"
       }
     },
     "priorities": {
@@ -1672,6 +1731,13 @@
       "list_id_taken": "该 List-Id 已被其他 Group 使用。",
       "entry_exists": "该条目已在列表中。",
       "rule_has_digests": "该规则已发出过摘要，请停用而不是删除。",
+      "category_exists": "该代码或英文名称已被其他类别使用。",
+      "category_reserved": "「未归类」是系统保留类别，不能改名、归档或重复使用。",
+      "category_archived": "该类别已经归档。",
+      "category_order": "类别列表已发生变化，请刷新后重试。",
+      "category_inactive": "该类别不在当前激活的配置中，不能在这里使用。",
+      "category_unknown": "该类别不存在。",
+      "string_pattern_mismatch": "格式不正确。",
       "not_marketing": "只有作为广告排除的邮件才能加入白名单。",
       "no_sender": "该邮件没有发件人地址。",
       "rule_inactive": "收件人规则已停用，或周期已经改变。",

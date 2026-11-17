@@ -17,7 +17,7 @@ import {
   suggestionDetail,
 } from '@/test/optimization';
 import { renderApp } from '@/test/renderApp';
-import { CATEGORY_PRIORITIES, configStatus } from '@/test/settings';
+import { CATEGORIES, categoryItem, configStatus } from '@/test/settings';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'admin', language: 'en' };
 
@@ -66,10 +66,10 @@ function api({
     '/api/configs': () => jsonResponse(configStatus({ pending: candidate })),
     '/api/configs/diff': () => jsonResponse(configDiff({ pending: candidate })),
     '/api/settings/groups': () => jsonResponse(GROUPS),
-    '/api/settings/priorities': () =>
+    '/api/categories': () =>
       jsonResponse([
-        ...CATEGORY_PRIORITIES,
-        { category: 'quote_new', category_name: 'Quote( New)', priority: 'high' },
+        ...CATEGORIES,
+        categoryItem({ id: 7, code: 'quote_new', name: 'Quote( New)', sort_order: 7 }),
       ]),
     '/api/annotations/pending': (url) => {
       const stage = url.searchParams.get('stage');

@@ -2,17 +2,19 @@ import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 
 import type {
+  CategoryItem,
   GeneralField,
   GeneralSettings,
   GeneralUpdate,
   GeneralValues,
   RetentionField,
 } from '@/api/settings';
-import { RETENTION_FIELDS } from '@/api/settings';
+import { MAX_CATEGORY_CODE, RETENTION_FIELDS } from '@/api/settings';
 
 export const SETTINGS_SECTIONS = [
   'general',
   'groups',
+  'categories',
   'priorities',
   'recipients',
   'filters',
@@ -114,4 +116,39 @@ export const CANDIDATE_FIELDS: readonly GeneralField[] = ['company_domains'];
 
 export function isSaved(settings: GeneralSettings, field: GeneralField): boolean {
   return settings.saved.includes(field);
+}
+
+/**
+ * Where a category stands: in use; added but not activated yet; archived but still in use
+ * until that is activated; or archived and out of use.
+ */
+export type CategoryState = 'active' | 'pending' | 'archiving' | 'archived';
+
+export function categoryState(category: CategoryItem): CategoryState {
+  if (category.archived) return category.active ? 'archiving' : 'archived';
+  return category.active ? 'active' : 'pending';
+}
+
+/** A code suggested by the English name, e.g. `Contract Renewal` gives `contract_renewal`. */
+export function codeOf(name: string): string {
+  const code = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^[^a-z]+/, '')
+    .slice(0, MAX_CATEGORY_CODE);
+  return code.replace(/_+$/, '');
+}
+
+/**
+ * Every category id after moving one up (-1) or down (+1) among those not archived. Archived
+ * categories keep their order after the others. Null when the move goes past either end.
+ */
+export function movedOrder(categories: CategoryItem[], id: number, step: -1 | 1): number[] | null {
+  const open = categories.filter((category) => !category.archived).map((category) => category.id);
+  const from = open.indexOf(id);
+  const to = from + step;
+  if (from < 0 || to < 0 || to >= open.length) return null;
+  [open[from], open[to]] = [open[to]!, open[from]!];
+  const archived = categories.filter((category) => category.archived).map((c) => c.id);
+  return [...open, ...archived];
 }

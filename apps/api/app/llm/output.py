@@ -1,6 +1,7 @@
 """The classification output schema and its validation."""
 
 import json
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -13,6 +14,7 @@ from pydantic import (
     ValidationError,
 )
 
+from app.models.category import UNCLASSIFIED_CODE
 from app.models.enums import CategoryCode, Signal
 
 SUMMARY_MAX_CHARS = 500
@@ -38,7 +40,9 @@ class ClassificationOutput(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
-    category: CategoryCode
+    category: Annotated[
+        str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$", min_length=1, max_length=64)
+    ]
     confidence: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
     summary_en: Summary
     summary_zh: Summary
@@ -79,8 +83,16 @@ def _describe(error: Any) -> str:
     return f"{location}: {error['msg']}"
 
 
-def parse_output(content: str | dict[str, Any], *, has_attachments: bool) -> ParsedOutput:
-    """Validate an answer. Signals come in schema order; `has_attachment` is set by code."""
+def parse_output(
+    content: str | dict[str, Any],
+    *,
+    has_attachments: bool,
+    allowed: Collection[str] | None = None,
+) -> ParsedOutput:
+    """Validate an answer. Signals come in schema order; `has_attachment` is set by code.
+
+    `allowed` is the active catalog. Without it, only the seeded category codes are accepted.
+    """
     data: object = content
     if isinstance(content, str):
         try:
@@ -99,4 +111,8 @@ def parse_output(content: str | dict[str, Any], *, has_attachments: bool) -> Par
     except ValidationError as exc:
         errors = exc.errors(include_url=False, include_input=False, include_context=False)
         raise InvalidOutputError([_describe(e) for e in errors]) from None
+    permitted = set(allowed) if allowed is not None else {item.value for item in CategoryCode}
+    permitted.add(UNCLASSIFIED_CODE)
+    if output.category not in permitted:
+        raise InvalidOutputError(["category: not an offered category"])
     return ParsedOutput(output, tuple(dropped))

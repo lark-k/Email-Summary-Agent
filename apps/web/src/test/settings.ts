@@ -1,5 +1,11 @@
 import type { ConfigItem, ConfigStatus } from '@/api/configs';
-import type { CategoryPriority, FilterItem, GeneralSettings, GeneralValues } from '@/api/settings';
+import type {
+  CategoryItem,
+  CategoryPriority,
+  FilterItem,
+  GeneralSettings,
+  GeneralValues,
+} from '@/api/settings';
 
 const ENVIRONMENT: GeneralValues = {
   company_domains: ['example.com'],
@@ -29,6 +35,68 @@ export const CATEGORY_PRIORITIES: CategoryPriority[] = [
   { category: 'inquiry', category_name: 'Inquiry', priority: 'medium' },
   { category: 'demo', category_name: 'Demo', priority: 'medium' },
   { category: 'unclassified', category_name: 'Unclassified', priority: 'low' },
+];
+
+/** An active category, Inquiry unless overridden. */
+export function categoryItem(overrides: Partial<CategoryItem> = {}): CategoryItem {
+  return {
+    id: 1,
+    code: 'inquiry',
+    name: 'Inquiry',
+    name_zh: '咨询',
+    description_en: 'General product questions.',
+    description_zh: '一般产品咨询。',
+    sort_order: 0,
+    archived: false,
+    active: true,
+    reserved: false,
+    ...overrides,
+  };
+}
+
+/**
+ * The working copy: two in use, one added but not activated, one archived and waiting for
+ * activation, one archived for good, and Unclassified.
+ */
+export const CATEGORIES: CategoryItem[] = [
+  categoryItem({ id: 1, code: 'quote_extend', name: 'Quote( Extend)', name_zh: '报价（续费）' }),
+  categoryItem({ id: 2, sort_order: 1 }),
+  categoryItem({
+    id: 3,
+    code: 'renewal_2',
+    name: 'Renewal',
+    name_zh: '续约',
+    description_en: '',
+    description_zh: '',
+    sort_order: 2,
+    active: false,
+  }),
+  categoryItem({
+    id: 4,
+    code: 'demo',
+    name: 'Demo',
+    name_zh: '演示',
+    sort_order: 3,
+    archived: true,
+  }),
+  categoryItem({
+    id: 6,
+    code: 'unclassified',
+    name: 'Unclassified',
+    name_zh: '未归类',
+    description_en: 'Nothing else fits.',
+    sort_order: 4,
+    reserved: true,
+  }),
+  categoryItem({
+    id: 5,
+    code: 'legacy',
+    name: 'Legacy',
+    name_zh: '旧类别',
+    sort_order: 5,
+    archived: true,
+    active: false,
+  }),
 ];
 
 export function filterItem(overrides: Partial<FilterItem> = {}): FilterItem {

@@ -18,7 +18,7 @@ from app.admin.auth import AdminUser, CurrentUser, DbSession
 from app.admin.common import NOT_NULL, Email, GroupInfo, Name, conflict, invalid, unique
 from app.core.errors import AppError, ErrorCode
 from app.models import Category, Digest, MailGroup, RecipientRule
-from app.models.enums import CategoryCode, DigestLanguage, DigestPeriod
+from app.models.enums import DigestLanguage, DigestPeriod
 
 logger = structlog.get_logger(__name__)
 
@@ -34,7 +34,7 @@ class RecipientRuleItem(BaseModel):
     period: DigestPeriod
     # Null means every group, or every category; set both to narrow to their intersection.
     group: GroupInfo | None
-    category: CategoryCode | None
+    category: str | None
     recipients: list[str]
     language: DigestLanguage
     skip_if_empty: bool
@@ -49,7 +49,7 @@ class RecipientRuleCreate(BaseModel):
     name: Name
     period: DigestPeriod
     group_id: int | None = None
-    category: CategoryCode | None = None
+    category: str | None = None
     recipients: Recipients
     language: DigestLanguage = DigestLanguage.EN
     skip_if_empty: bool = False
@@ -64,7 +64,7 @@ class RecipientRuleUpdate(BaseModel):
     name: Annotated[Name | None, NOT_NULL] = None
     period: Annotated[DigestPeriod | None, NOT_NULL] = None
     group_id: int | None = None
-    category: CategoryCode | None = None
+    category: str | None = None
     recipients: Annotated[Recipients | None, NOT_NULL] = None
     language: Annotated[DigestLanguage | None, NOT_NULL] = None
     skip_if_empty: Annotated[bool | None, NOT_NULL] = None
@@ -77,7 +77,7 @@ def _item(rule: RecipientRule) -> RecipientRuleItem:
         name=rule.name,
         period=rule.period,
         group=GroupInfo.model_validate(rule.mail_group) if rule.mail_group else None,
-        category=CategoryCode(rule.category.code) if rule.category else None,
+        category=rule.category.code if rule.category else None,
         recipients=rule.recipients,
         language=rule.language,
         skip_if_empty=rule.skip_if_empty,
@@ -99,9 +99,12 @@ def _columns(session: Session, fields: dict[str, Any]) -> dict[str, Any]:
         code = columns.pop("category")
         category_id = None
         if code is not None:
-            category_id = session.scalar(select(Category.id).where(Category.code == code.value))
-            if category_id is None:
+            found = session.scalar(select(Category).where(Category.code == code))
+            if found is None:
                 raise invalid("body.category", "not_found")
+            if found.archived_at is not None:
+                raise invalid("body.category", "category_inactive")
+            category_id = found.id
         columns["category_id"] = category_id
     return columns
 
@@ -114,7 +117,7 @@ def _get(session: Session, rule_id: int) -> RecipientRule:
 
 
 def _log_fields(fields: dict[str, Any]) -> dict[str, Any]:
-    return {k: v.value if isinstance(v, CategoryCode) else v for k, v in fields.items()}
+    return dict(fields)
 
 
 router = APIRouter(prefix="/api/settings")

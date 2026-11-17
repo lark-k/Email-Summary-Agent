@@ -17,16 +17,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
-from app.admin.common import Page, PageQuery, count_rows, get_group, local_days
+from app.admin.common import Page, PageQuery, count_rows, get_group, invalid, local_days
 from app.core.errors import AppError, ErrorCode
 from app.digest.content import DigestScope
 from app.digest.daily import DailyDigestContent, build_daily_digest
 from app.digest.issue import issue_digests, latest_digest, new_revision
 from app.digest.periods import business_date, previous_business_day, previous_week_start
 from app.digest.weekly import WeeklyDigestContent, build_weekly_digest
+from app.learning.catalog import official_codes
 from app.models import Category, Digest, RecipientRule
 from app.models.enums import (
-    CategoryCode,
     DeliveryStatus,
     DigestLanguage,
     DigestPeriod,
@@ -110,9 +110,13 @@ def _issue(digest: Digest, tz: ZoneInfo) -> dict[str, Any]:
     }
 
 
-def _scope(session: Session, group_id: int | None, category: CategoryCode | None) -> DigestScope:
+def _scope(session: Session, group_id: int | None, category: str | None) -> DigestScope:
     category_id = None
     if category is not None:
+        if category not in official_codes(session):
+            found = session.scalar(select(Category.id).where(Category.code == category))
+            code = "category_unknown" if found is None else "category_inactive"
+            raise invalid("query.category", code)
         category_id = session.scalars(select(Category.id).where(Category.code == category)).one()
     return DigestScope(
         mail_group_id=get_group(session, group_id).id if group_id is not None else None,
@@ -146,7 +150,7 @@ def daily_view(
     settings: AppSettings,
     day: Annotated[date | None, Query(alias="date")] = None,
     group_id: Annotated[int | None, Query(ge=1)] = None,
-    category: CategoryCode | None = None,
+    category: str | None = None,
     priority: Annotated[list[Priority] | None, Query()] = None,
 ) -> DailyDigestContent:
     """The daily digest of `date` (default yesterday), scoped like a recipient rule.
@@ -174,7 +178,7 @@ def weekly_view(
     settings: AppSettings,
     week: date | None = None,
     group_id: Annotated[int | None, Query(ge=1)] = None,
-    category: CategoryCode | None = None,
+    category: str | None = None,
     priority: Annotated[list[Priority] | None, Query()] = None,
 ) -> WeeklyDigestContent:
     """The weekly digest of the week starting on Monday `week` (default last week).

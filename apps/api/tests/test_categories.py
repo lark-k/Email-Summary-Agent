@@ -1,4 +1,5 @@
 import re
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import func, select, text
@@ -54,6 +55,11 @@ class TestSeed:
             assert not CJK.search(category.description_en), category.name
             assert CJK.search(category.description_zh), category.name
 
+    def test_seed_names_have_chinese_and_none_are_archived(self, db_session: Session) -> None:
+        for category in categories(db_session):
+            assert CJK.search(category.name_zh), category.code
+            assert category.archived_at is None
+
     def test_every_category_defaults_to_medium(self, db_session: Session) -> None:
         rules = db_session.scalars(select(PriorityRule)).all()
 
@@ -87,6 +93,12 @@ class TestConstraints:
 
         with pytest.raises(IntegrityError):
             db_session.add(Category(code="demo", name="Demo copy", sort_order=99))
+            db_session.flush()
+
+    def test_unclassified_cannot_be_archived(self, db_session: Session) -> None:
+        row = db_session.scalars(select(Category).where(Category.code == UNCLASSIFIED_CODE)).one()
+        row.archived_at = datetime.now(UTC)
+        with pytest.raises(IntegrityError), db_session.begin_nested():
             db_session.flush()
 
     def test_classification_references_category(self, db_session: Session) -> None:

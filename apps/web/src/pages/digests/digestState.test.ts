@@ -25,6 +25,11 @@ describe('digest state', () => {
     });
   });
 
+  it('reads a category code with digits, as new categories may have', () => {
+    expect(readDigestFilters(new URLSearchParams('category=tier_2')).category).toBe('tier_2');
+    expect(readDigestFilters(new URLSearchParams('category=2nd')).category).toBeUndefined();
+  });
+
   it('writes the scope back and counts the active filters', () => {
     const filters = { groupId: 1, category: 'demo', priorities: ['high', 'low'] as const };
     const search = new URLSearchParams();

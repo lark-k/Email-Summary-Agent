@@ -1,4 +1,6 @@
-from sqlalchemy import ForeignKey, String, Text
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -8,18 +10,27 @@ UNCLASSIFIED_CODE = CategoryCode.UNCLASSIFIED.value
 
 
 class Category(TimestampMixin, Base):
-    """A business category. Names stay in English in both UI languages."""
+    """A business category. `code` is permanent; `name` is English and `name_zh` is Chinese."""
 
     __tablename__ = "category"
+    __table_args__ = (
+        CheckConstraint(
+            "code <> 'unclassified' OR archived_at IS NULL",
+            name="unclassified_open",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    # Stable identifier used by the model output, fake model and UI.
+    # Stable identifier used by the model output. It is not edited after creation.
     code: Mapped[str] = mapped_column(String(64), unique=True)
-    # Original display name, kept verbatim, e.g. `Invoice( Extend)`.
+    # English display name, kept verbatim for the seeded rows, e.g. `Invoice( Extend)`.
     name: Mapped[str] = mapped_column(String(100), unique=True)
+    name_zh: Mapped[str] = mapped_column(Text, default="", server_default="")
     description_en: Mapped[str] = mapped_column(Text, default="", server_default="")
     description_zh: Mapped[str] = mapped_column(Text, default="", server_default="")
     sort_order: Mapped[int]
+    # Set on the working copy. The active snapshot decides what classification still offers.
+    archived_at: Mapped[datetime | None]
 
     priority_rule: Mapped["PriorityRule | None"] = relationship(back_populates="category")
 

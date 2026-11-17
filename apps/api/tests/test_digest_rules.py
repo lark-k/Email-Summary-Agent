@@ -97,7 +97,7 @@ class TestScope:
         content = build(db_session, category_id=category_id(db_session, "demo"))
 
         assert subjects(content) == ["Demo", "Demo elsewhere"]
-        assert content.scope.category is CategoryCode.DEMO
+        assert content.scope.category == CategoryCode.DEMO
         counts = {c.category: c.count for c in content.category_counts}
         assert counts[CategoryCode.DEMO] == 2 == content.total
         assert counts[CategoryCode.QUOTE_NEW] == 0

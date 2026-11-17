@@ -225,7 +225,7 @@ class TestResponse:
         result = classify(client, request(attachments=("po.pdf",)))
 
         assert result.output is not None
-        assert result.output.category is CategoryCode.QUOTE_NEW
+        assert result.output.category == CategoryCode.QUOTE_NEW
         assert result.output.signals == (Signal.MENTIONS_DEADLINE, Signal.HAS_ATTACHMENT)
         assert result.usage.total_tokens == 1000
 
@@ -236,7 +236,7 @@ class TestResponse:
 
         assert result.output is not None and result.attempts == 2
         retry = server.body(1)["messages"]
-        assert len(retry) == 3 and "category: Input should be" in retry[2]["content"]
+        assert len(retry) == 3 and "category: String should match pattern" in retry[2]["content"]
 
     @pytest.mark.parametrize("content", [None, "", "Sure! Here is the JSON."])
     def test_empty_or_prose_answers_are_invalid_output(

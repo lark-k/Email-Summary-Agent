@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { generalSettings } from '@/test/settings';
+import { CATEGORIES, generalSettings } from '@/test/settings';
 
 import {
+  categoryState,
   cleanDomain,
+  codeOf,
   formValuesOf,
   generalChanges,
   isDomain,
   isEmail,
+  movedOrder,
   readSection,
   sectionSearch,
   timeOf,
@@ -24,6 +27,36 @@ describe('settings sections', () => {
   it('keeps the default section out of the URL', () => {
     expect(sectionSearch('general')).toBe('');
     expect(sectionSearch('recipients')).toBe('?section=recipients');
+    expect(readSection(new URLSearchParams('section=categories'))).toBe('categories');
+  });
+});
+
+describe('categories', () => {
+  it('tells whether a category is in use from the working copy and the active catalog', () => {
+    expect(CATEGORIES.map((category) => [category.code, categoryState(category)])).toEqual([
+      ['quote_extend', 'active'],
+      ['inquiry', 'active'],
+      ['renewal_2', 'pending'],
+      ['demo', 'archiving'],
+      ['unclassified', 'active'],
+      ['legacy', 'archived'],
+    ]);
+  });
+
+  it('suggests a code the API accepts from the English name', () => {
+    expect(codeOf('Contract Renewal')).toBe('contract_renewal');
+    expect(codeOf('Quote( Extend)')).toBe('quote_extend');
+    expect(codeOf('  2nd-line Support! ')).toBe('nd_line_support');
+    expect(codeOf('合同')).toBe('');
+    expect(codeOf('a'.repeat(80))).toHaveLength(64);
+  });
+
+  it('moves a category among those not archived and keeps archived ones last', () => {
+    expect(movedOrder(CATEGORIES, 2, 1)).toEqual([1, 3, 2, 6, 4, 5]);
+    expect(movedOrder(CATEGORIES, 6, -1)).toEqual([1, 2, 6, 3, 4, 5]);
+    expect(movedOrder(CATEGORIES, 1, -1)).toBeNull();
+    expect(movedOrder(CATEGORIES, 6, 1)).toBeNull();
+    expect(movedOrder(CATEGORIES, 4, -1)).toBeNull();
   });
 });
 

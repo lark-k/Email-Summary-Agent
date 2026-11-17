@@ -23,16 +23,17 @@ from app.admin.common import (
     Paging,
     count_rows,
     get_group,
+    invalid,
     kept_customer_mail,
     local_days,
     message_groups,
     threads_in_group,
 )
 from app.core.errors import AppError, ErrorCode
+from app.learning.catalog import official_codes
 from app.models import Category, Classification, Message, MessageGroup, Thread
 from app.models.category import UNCLASSIFIED_CODE
 from app.models.enums import (
-    CategoryCode,
     ExclusionKind,
     Priority,
     ResultSource,
@@ -85,7 +86,7 @@ class ThreadSummary(BaseModel):
     # Named by the model, else the sender of the latest kept customer mail.
     customer: str | None
     groups: list[GroupInfo]
-    category: CategoryCode
+    category: str
     category_name: str
     priority: Priority
     status: ThreadStatus
@@ -177,7 +178,7 @@ def _summary_fields(thread: Thread, unclassified: Category) -> dict[str, Any]:
         "subject": thread.subject,
         "customer": _customer(thread),
         "groups": message_groups(thread.messages),
-        "category": CategoryCode(category.code),
+        "category": category.code,
         "category_name": category.name,
         "priority": (row.priority if row is not None else None) or DEFAULT_PRIORITY,
         "status": thread.status,
@@ -287,6 +288,18 @@ def thread_detail(session: Session, thread_id: int) -> ThreadDetail:
     )
 
 
+def _category_filter(session: Session, codes: list[str]) -> list[int]:
+    """Official categories only. An unknown or inactive code is not a filter."""
+    rows = list(session.scalars(select(Category).where(Category.code.in_(codes))))
+    found = {row.code: row.id for row in rows}
+    if any(code not in found for code in codes):
+        raise invalid("query.category.0", "category_unknown")
+    allowed = official_codes(session)
+    if any(code not in allowed for code in codes):
+        raise invalid("query.category.0", "category_inactive")
+    return [found[code] for code in codes]
+
+
 router = APIRouter(prefix="/api")
 
 
@@ -297,7 +310,7 @@ def threads(
     settings: AppSettings,
     paging: PageQuery,
     group_id: Annotated[int | None, Query(ge=1)] = None,
-    category: Annotated[list[CategoryCode] | None, Query()] = None,
+    category: Annotated[list[str] | None, Query()] = None,
     priority: Annotated[list[Priority] | None, Query()] = None,
     status: Annotated[list[ThreadStatus] | None, Query()] = None,
     needs_review: bool | None = None,
@@ -316,9 +329,9 @@ def threads(
     if group_id is not None:
         conditions.append(Thread.id.in_(threads_in_group(get_group(session, group_id).id)))
     if category:
-        ids = list(session.scalars(select(Category.id).where(Category.code.in_(category))))
+        ids = _category_filter(session, category)
         match = Classification.category_id.in_(ids)
-        if CategoryCode.UNCLASSIFIED in category:
+        if UNCLASSIFIED_CODE in category:
             match = or_(match, Classification.category_id.is_(None))
         conditions.append(match)
     if priority:

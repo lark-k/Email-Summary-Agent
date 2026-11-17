@@ -4,6 +4,7 @@ from app.admin.annotations import router as annotations_router
 from app.admin.auth import AdminUser, CurrentUser, current_user, require_admin
 from app.admin.auth import router as auth_router
 from app.admin.batch_jobs import router as batch_jobs_router
+from app.admin.categories import router as categories_router
 from app.admin.configs import router as configs_router
 from app.admin.digests import router as digests_router
 from app.admin.evaluations import router as evaluations_router
@@ -36,6 +37,7 @@ router.include_router(jobs_router)
 router.include_router(metrics_router)
 router.include_router(exclusions_router)
 router.include_router(settings_router)
+router.include_router(categories_router)
 router.include_router(recipient_rules_router)
 router.include_router(filter_entries_router)
 router.include_router(evaluations_router)

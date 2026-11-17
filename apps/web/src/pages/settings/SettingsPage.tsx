@@ -1,10 +1,11 @@
 import type { LucideIcon } from 'lucide-react';
-import { Flag, Mails, ShieldBan, SlidersHorizontal, Users } from 'lucide-react';
+import { Flag, Mails, ShieldBan, SlidersHorizontal, Tags, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 
 import { PageHeader } from '@/components/PageHeader';
 
+import { CategoriesSection } from './CategoriesSection';
 import { FiltersSection } from './FiltersSection';
 import { GeneralSection } from './GeneralSection';
 import { GroupsSection } from './GroupsSection';
@@ -18,6 +19,7 @@ import { readSection, sectionSearch, SETTINGS_SECTIONS } from './settingsState';
 const ICONS: Record<SettingsSection, LucideIcon> = {
   general: SlidersHorizontal,
   groups: Users,
+  categories: Tags,
   priorities: Flag,
   recipients: Mails,
   filters: ShieldBan,
@@ -59,6 +61,7 @@ export function SettingsPage() {
         <div className={styles.content} key={section}>
           {section === 'general' && <GeneralSection />}
           {section === 'groups' && <GroupsSection />}
+          {section === 'categories' && <CategoriesSection />}
           {section === 'priorities' && <PrioritiesSection />}
           {section === 'recipients' && <RecipientRulesSection />}
           {section === 'filters' && <FiltersSection />}

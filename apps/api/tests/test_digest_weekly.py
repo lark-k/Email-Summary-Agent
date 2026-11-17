@@ -84,7 +84,7 @@ class TestCounts:
         assert counts(content) == {CategoryCode.QUOTE_NEW: (1, 1), CategoryCode.DEMO: (2, 1)}
         assert (content.total, content.previous_total) == (3, 2)
         assert [c.category for c in content.category_counts] == list(CategoryCode)
-        demo = next(c for c in content.category_counts if c.category is CategoryCode.DEMO)
+        demo = next(c for c in content.category_counts if c.category == CategoryCode.DEMO)
         assert demo.change == 1
         assert (content.week_start, content.week_end) == (WEEK, date(2026, 11, 8))
 
