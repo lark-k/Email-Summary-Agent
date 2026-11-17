@@ -4,7 +4,7 @@ English | [简体中文](#简体中文)
 
 An internal AI agent that reads mail sent to several Google Groups, filters out ads and system notifications, classifies each conversation by business category and priority, and emails daily and weekly digests to configurable recipients. A bilingual admin console shows each digest, how each conversation was classified, and who each digest was sent to.
 
-> Status: milestone M1. The whole pipeline runs locally on synthetic sample mail, with a fake model, a local outbox and developer sign-in. Gmail, Google sign-in and the improvement center come in later milestones; see the [roadmap](#roadmap).
+> Status: milestone M2. The improvement loop runs locally on synthetic mail: annotations become examples or held-out cases, a candidate configuration must pass the evaluation gate, and reprocessing respects field locks. Gmail and Google sign-in come in M3; see the [roadmap](#roadmap). Synthetic results are regression checks, not business accuracy.
 
 ## Quick start
 
@@ -27,7 +27,7 @@ Requires Docker with Compose 2.24 or later. Everything runs in containers: `post
 
    Where Docker Hub cannot be reached, also set `PYTHON_IMAGE`, `NODE_IMAGE` and `NGINX_IMAGE` to a mirror (see `.env.example`).
 
-2. First run only: register the groups and an admin before the worker starts. The first processing configuration is captured from them, and until activation arrives in M2 later group changes stay candidates. `run` builds the image, starts Postgres and applies migrations first.
+2. First run only: register the groups and an admin before the worker starts. The first processing configuration is captured from them. Later group changes become a candidate and affect processing only after the evaluation gate and activation. `run` builds the image, starts Postgres and applies migrations first.
 
    ```bash
    docker compose run --rm api email-digest groups add sales@example.com --list-id sales.example.com --name Sales
@@ -184,7 +184,7 @@ Keys and credentials are passed in through environment variables or a key file. 
 M1 and M2 do not need real mailbox details.
 
 - **M1, running locally:** the full pipeline on imported synthetic mail, browsing and annotation in the bilingual console, strict example/holdout isolation, and local digest preview.
-- **M2, improvement loop:** suggestion mining, complete effective-configuration snapshots, versioned example sets, regression gates, forced reprocessing with field locks, and parsing fixtures. Synthetic data proves known behavior, not business accuracy.
+- **M2, improvement loop:** suggestion mining, complete effective-configuration snapshots, versioned example sets, regression gates, forced reprocessing with field locks, and parsing fixtures. Synthetic data proves known behavior, not business accuracy. Acceptance: a deliberately broken category description is blocked by the gate; the candidate and the active configuration are compared on one example set; reprocessing bypasses the classification cache, shows the field diff, keeps locked fields, and a full rollback restores the previous content hash.
 - **M3, real mailbox:** switch to Gmail, split confirmed real samples into disjoint example and held-out sets, write category descriptions, and start daily and weekly digest delivery with formal metrics after the minimum sample size is reached.
 
 Out of scope for phase 1: WeChat, Feishu, DingTalk, and Slack delivery (the channel interface is in place for later), automatic replies, writing labels or changes back to Gmail, parsing attachment contents, and model fine-tuning.
@@ -195,7 +195,7 @@ Out of scope for phase 1: WeChat, Feishu, DingTalk, and Slack delivery (the chan
 
 一个内部使用的 AI 邮件整理 Agent。它读取发往多个 Google Group 的邮件，过滤广告和系统通知，按会话归入业务类别并标注优先级，再把每日和每周摘要发给配置好的收件人。管理界面支持中英文，可以查看每期摘要、每个会话的分类结果，以及摘要发给了谁。
 
-> 当前状态：M1 里程碑。整条流水线可以在本地用合成样本邮件跑通，使用模拟模型、本地发件箱和开发登录。Gmail、Google 登录和优化中心在后续里程碑实现。完整方案见 [架构说明](Docs/architecture.zh-CN.md)。
+> 当前状态：M2 里程碑。优化闭环可以在本地用合成邮件跑通：标注进入样例或留出集，候选配置必须通过评测门禁，重跑会遵守字段锁。Gmail 和 Google 登录在 M3 实现。合成结果只验证已知行为，不代表业务准确率。完整方案见 [架构说明](Docs/architecture.zh-CN.md)。
 
 ### 快速开始
 
@@ -218,7 +218,7 @@ Out of scope for phase 1: WeChat, Feishu, DingTalk, and Slack delivery (the chan
 
    如果访问不了 Docker Hub，再把 `PYTHON_IMAGE`、`NODE_IMAGE`、`NGINX_IMAGE` 设为镜像源（见 `.env.example`）。
 
-2. 仅首次运行：在 worker 启动前登记 Group 和管理员。第一份处理配置从这些数据生成；M2 提供激活功能之前，之后对 Group 的修改只会进入候选配置。`run` 会先构建镜像、启动 Postgres 并执行迁移。
+2. 仅首次运行：在 worker 启动前登记 Group 和管理员。第一份处理配置从这些数据生成。之后对 Group 的修改进入候选配置，评测通过并激活后才影响处理。`run` 会先构建镜像、启动 Postgres 并执行迁移。
 
    ```bash
    docker compose run --rm api email-digest groups add sales@example.com --list-id sales.example.com --name Sales
@@ -278,7 +278,7 @@ Out of scope for phase 1: WeChat, Feishu, DingTalk, and Slack delivery (the chan
 里程碑（M1、M2 不需要真实邮箱信息）：
 
 - M1 本地跑通：用合成邮件跑通全流程，界面可浏览和标注，样例与留出集严格隔离，摘要可输出到本地预览。
-- M2 优化闭环：建议挖掘、完整生效配置、版本化样例集、回归门禁、带字段锁的强制重跑和解析用例。合成数据只验证已知行为，不代表业务准确率。
+- M2 优化闭环：建议挖掘、完整生效配置、版本化样例集、回归门禁、带字段锁的强制重跑和解析用例。合成数据只验证已知行为，不代表业务准确率。验收：故意写坏的类别说明会被门禁拦住；候选配置和当前配置在同一套样例上比较；重跑绕过分类缓存、给出字段差异并守住字段锁，完整回退后内容哈希与旧版本一致。
 - M3 接入真实邮箱：切换到 Gmail，把确认后的真实样本拆成互不重叠的样例集和留出集，补全类别说明；样本量达标后启用正式指标并开始发送摘要。
 
 第一期不做自动回复、附件解析和模型微调。
