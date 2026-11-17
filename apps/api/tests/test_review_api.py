@@ -18,6 +18,7 @@ NONE = {
     "possible_marketing": 0,
     "unknown_group": 0,
     "example_disagreement": 0,
+    "restricted": 0,
 }
 
 
@@ -122,6 +123,7 @@ class TestQueue:
             "possible_marketing": 1,
             "unknown_group": 1,
             "example_disagreement": 0,
+            "restricted": 0,
         }
 
     def test_reason_filter_keeps_the_counts(self, admin: TestClient) -> None:

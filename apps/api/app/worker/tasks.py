@@ -46,6 +46,7 @@ CLASSIFY = "classify"
 SEND = "send"
 MINE_SUGGESTIONS = "mine_suggestions"
 EMBED_EXAMPLES = "embed_examples"
+RETAIN = "retain"
 DAILY_DIGEST = "daily_digest"
 WEEKLY_DIGEST = "weekly_digest"
 DIGEST_RETRIES = 3
@@ -319,12 +320,30 @@ def embed_job(services: WorkerServices) -> Job:
     return run
 
 
+def retain_job(services: WorkerServices) -> Job:
+    """Drop expired bodies, example text, evaluation text and log details."""
+
+    def run(context: JobContext) -> JobResult:
+        from app.learning.retention import apply_retention
+
+        with session_scope(services.factory) as session:
+            counts = apply_retention(session, services.settings, now=context.scheduled_at)
+        return JobResult(processed=sum(counts.values()), details=counts)
+
+    return run
+
+
 def default_jobs(services: WorkerServices, at: dt_time | None = None) -> list[ScheduledJob]:
     """The worker's jobs; digests go out at `at`, by default the current send time."""
     settings = services.settings
     tz = settings.tz
     triggers = digest_triggers(at or send_time(services), tz)
     return [
+        ScheduledJob(
+            RETAIN,
+            CronTrigger(hour=4, minute=15, timezone=tz),
+            retain_job(services),
+        ),
         ScheduledJob(
             EMBED_EXAMPLES,
             IntervalTrigger(minutes=settings.embedding_interval_minutes, timezone=tz),

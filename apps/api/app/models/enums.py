@@ -127,6 +127,8 @@ class ReviewReason(StrEnum):
     INVALID_OUTPUT = "invalid_output"
     # The rules kept the mail but the model says it is marketing; an admin decides.
     POSSIBLE_MARKETING = "possible_marketing"
+    # A group, domain, sender or manual mark keeps the thread out of the model.
+    RESTRICTED = "restricted"
 
 
 class ResultSource(StrEnum):

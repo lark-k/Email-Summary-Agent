@@ -42,6 +42,7 @@ class QueueReason(StrEnum):
     EXAMPLE_DISAGREEMENT = "example_disagreement"
     POSSIBLE_MARKETING = "possible_marketing"
     UNKNOWN_GROUP = "unknown_group"
+    RESTRICTED = "restricted"
 
 
 # How likely each reason means a wrong result; low confidence scores `1 - confidence`.
@@ -50,6 +51,7 @@ _RISK = {
     QueueReason.UNCLASSIFIED: 0.9,
     QueueReason.POSSIBLE_MARKETING: 0.5,
     QueueReason.UNKNOWN_GROUP: 0.4,
+    QueueReason.RESTRICTED: 0.85,
 }
 
 
@@ -95,6 +97,7 @@ def _conditions(
             _flagged(ReviewReason.POSSIBLE_MARKETING), _unlocked("is_marketing")
         ),
         QueueReason.UNKNOWN_GROUP: Thread.id.in_(in_unknown),
+        QueueReason.RESTRICTED: _flagged(ReviewReason.RESTRICTED),
         QueueReason.EXAMPLE_DISAGREEMENT: (
             Thread.id.in_(disagreements) if disagreements else false()
         ),

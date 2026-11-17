@@ -133,6 +133,15 @@ def accept(
     row = accept_suggestion(
         session, suggestion_id, settings=settings, user_id=user.id, rule=body.rule, note=body.note
     )
+    from app.learning.audit import record
+
+    record(
+        session,
+        actor_id=user.id,
+        action="suggestion_accepted",
+        subject_type="suggestion",
+        subject_id=suggestion_id,
+    )
     result = SuggestionInfo.model_validate(row)
     session.commit()
     return result

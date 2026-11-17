@@ -62,6 +62,9 @@ class Message(TimestampMixin, Base):
         server_default=ResultSource.LIVE.value,
     )
     attachment_names: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
+    # SHA-256 of the Message-ID, kept after the body is removed.
+    message_id_hash: Mapped[str | None] = mapped_column(String(64))
+    bodies_expired_at: Mapped[datetime | None]
 
     # Gmail metadata kept explicitly, never inferred from the body.
     gmail_message_id: Mapped[str | None] = mapped_column(String(64), unique=True)

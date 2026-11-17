@@ -80,6 +80,9 @@ def freeze_eval_case(
         )
         if not text:
             raise conflict("eval_case_cleaned_input_required")
+        from app.learning.restrictions import ensure_allowed
+
+        ensure_allowed(session, annotation.thread_id)
         classification = session.scalar(
             select(Classification).where(Classification.thread_id == annotation.thread_id)
         )
@@ -267,7 +270,7 @@ def _eval_items(
     offered = offered_categories(session, effective)
     config = effective.snapshot if effective else None
     items: list[tuple[EvalCase, ClassificationRequest]] = []
-    query = select(EvalCase).order_by(EvalCase.id)
+    query = select(EvalCase).where(EvalCase.disabled_at.is_(None)).order_by(EvalCase.id)
     if case_ids is not None:
         query = query.where(EvalCase.id.in_(case_ids))
     cases = session.scalars(query).all()

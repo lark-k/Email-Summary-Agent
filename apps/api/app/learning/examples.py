@@ -101,7 +101,7 @@ def working_example_set(
     The initial configuration has no set at all, so an empty one only replaces an earlier set.
     """
     newest: dict[int, Example] = {}
-    enabled = eligible_query().where(Example.disabled_at.is_(None))
+    enabled = eligible_query().where(Example.disabled_at.is_(None), Example.expired_at.is_(None))
     for example in session.scalars(enabled.order_by(Example.id.desc())):
         newest.setdefault(example.thread_id, example)
     examples = sorted(newest.values(), key=lambda e: e.id)
@@ -234,6 +234,9 @@ def generate_example(
                 remaining -= len(part) + 2
         if not chunks:
             raise conflict("example_cleaned_input_required")
+        from app.learning.restrictions import ensure_allowed
+
+        ensure_allowed(session, annotation.thread_id)
     except AppError as exc:
         if strict or exc.status_code != 409:
             raise

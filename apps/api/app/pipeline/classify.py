@@ -17,6 +17,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.core.config import Settings
+from app.learning.restrictions import Restrictions
 from app.learning.retrieval import retrieve_examples, used_record
 from app.llm import (
     CategoryInput,
@@ -137,11 +138,13 @@ def classify_threads(
             for c in effective.snapshot["pipeline"]["categories"]
         )
     category_ids = {CategoryCode(c.code): c.id for c in categories}
+    restrictions = Restrictions.load(session)
     threads = session.scalars(
         select(Thread)
         .where(Thread.id.in_(ids))
         .options(
             selectinload(Thread.messages).selectinload(Message.exclusion),
+            selectinload(Thread.messages).selectinload(Message.group_links),
             selectinload(Thread.classification),
         )
         .order_by(Thread.id)
@@ -151,6 +154,11 @@ def classify_threads(
 
     for thread in threads:
         report.checked += 1
+        if restrictions.blocks(thread):
+            _mark_restricted(session, thread)
+            report.needs_review += 1
+            report.by_review_reason[ReviewReason.RESTRICTED.value] += 1
+            continue
         customer = customer_messages(thread.messages)
         if not customer:
             report.no_customer_mail += 1
@@ -246,6 +254,20 @@ def is_cached(
         return False
     covered = next((m for m in messages if m.id == row.classified_message_id), None)
     return covered is not None and _order(customer[-1]) <= _order(covered)
+
+
+def _mark_restricted(session: Session, thread: Thread) -> None:
+    row = thread.classification
+    if row is None:
+        row = Classification(thread_id=thread.id)
+        session.add(row)
+        thread.classification = row
+    reasons = list(row.review_reasons or [])
+    if ReviewReason.RESTRICTED.value not in reasons:
+        reasons.append(ReviewReason.RESTRICTED.value)
+    row.review_reasons = reasons
+    row.needs_review = True
+    session.flush()
 
 
 def _order(message: Message) -> tuple[Any, int]:

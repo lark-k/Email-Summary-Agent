@@ -15,6 +15,7 @@ from app.admin.metrics import router as metrics_router
 from app.admin.overview import router as overview_router
 from app.admin.recipient_rules import router as recipient_rules_router
 from app.admin.reprocess import router as reprocess_router
+from app.admin.retention import router as retention_router
 from app.admin.review import router as review_router
 from app.admin.settings import router as settings_router
 from app.admin.suggestions import router as suggestions_router
@@ -29,6 +30,7 @@ router.include_router(auth_router)
 router.include_router(overview_router)
 router.include_router(threads_router)
 router.include_router(review_router)
+router.include_router(retention_router)
 router.include_router(digests_router)
 router.include_router(jobs_router)
 router.include_router(metrics_router)

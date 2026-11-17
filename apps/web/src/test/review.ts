@@ -9,6 +9,7 @@ const NO_COUNTS: Record<QueueReason, number> = {
   possible_marketing: 0,
   example_disagreement: 0,
   unknown_group: 0,
+  restricted: 0,
 };
 
 export function reviewItem(overrides: Partial<ReviewItem> = {}): ReviewItem {

@@ -338,4 +338,16 @@ def threads(
 
 @router.get("/threads/{thread_id}", response_model=ThreadDetail)
 def thread(thread_id: int, user: CurrentUser, session: DbSession) -> ThreadDetail:
-    return thread_detail(session, thread_id)
+    detail = thread_detail(session, thread_id)
+    if any(message.body_text or message.cleaned_body for message in detail.messages):
+        from app.learning.audit import record
+
+        record(
+            session,
+            actor_id=user.id,
+            action="body_viewed",
+            subject_type="thread",
+            subject_id=thread_id,
+        )
+        session.commit()
+    return detail

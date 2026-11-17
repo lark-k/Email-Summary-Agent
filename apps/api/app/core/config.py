@@ -92,7 +92,7 @@ class Settings(BaseSettings):
     cleaning_rules_file: Path | None = None
 
     # Retention in days: mail bodies, example texts, held-out evaluation snapshots, delivery
-    # and job logs, admin audit records. Stored for the console; cleanup comes later.
+    # and job logs, admin audit records. The daily retention job applies them.
     body_retention_days: int = Field(default=90, ge=1, le=MAX_RETENTION_DAYS)
     example_retention_days: int = Field(default=90, ge=1, le=MAX_RETENTION_DAYS)
     eval_retention_days: int = Field(default=180, ge=1, le=MAX_RETENTION_DAYS)

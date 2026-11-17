@@ -153,6 +153,9 @@ def login(
         raise AppError(ErrorCode.LOGIN_FAILED, 401)
     ttl = timedelta(hours=settings.session_ttl_hours)
     token = start_session(session, user, ttl=ttl, now=_utcnow())
+    from app.learning.audit import record
+
+    record(session, actor_id=user.id, action="login")
     session.commit()
     response.set_cookie(
         SESSION_COOKIE,

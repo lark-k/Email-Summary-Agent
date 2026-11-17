@@ -99,6 +99,10 @@ class ParsingCaseInfo(BaseModel):
 @router.get("/annotations/export")
 def export_annotations(user: AdminUser, session: DbSession) -> Response:
     """Active annotations as JSONL. The file is for a later training run, not one done here."""
+    from app.learning.audit import record
+
+    record(session, actor_id=user.id, action="annotations_exported")
+    session.commit()
     return Response(
         content=annotation_jsonl(session),
         media_type="application/jsonl",
@@ -149,6 +153,17 @@ def parsing_case(
     if settings.parsing_cases_dir is None:
         raise conflict("parsing_cases_dir_unset")
     name = export_parsing_case(session, annotation_id, settings.parsing_cases_dir)
+    from app.learning.audit import record
+
+    record(
+        session,
+        actor_id=user.id,
+        action="parsing_case_exported",
+        subject_type="annotation",
+        subject_id=annotation_id,
+        after={"name": name},
+    )
+    session.commit()
     return ParsingCaseInfo(name=name)
 
 
@@ -190,6 +205,15 @@ def revoke(
     annotation_id: int, user: AdminUser, session: DbSession, settings: AppSettings
 ) -> AnnotationInfo:
     annotation = revoke_annotation(session, annotation_id, user_id=user.id, settings=settings)
+    from app.learning.audit import record
+
+    record(
+        session,
+        actor_id=user.id,
+        action="annotation_revoked",
+        subject_type="annotation",
+        subject_id=annotation_id,
+    )
     session.commit()
     logger.info("annotation_revoked", user_id=user.id, annotation_id=annotation.id)
     return AnnotationInfo.model_validate(annotation)
@@ -205,6 +229,16 @@ def confirm(
 ) -> ConfirmationInfo:
     row = confirm_annotation(
         session, annotation_id, user_id=user.id, purpose=body.purpose if body else None
+    )
+    from app.learning.audit import record
+
+    record(
+        session,
+        actor_id=user.id,
+        action="annotation_confirmed",
+        subject_type="annotation",
+        subject_id=annotation_id,
+        after={"purpose": row.purpose},
     )
     generate_example(session, row.id, settings=settings, user_id=user.id, strict=False)
     freeze_eval_case(session, row.id, settings=settings, strict=False)
@@ -228,6 +262,16 @@ def purpose(
     settings: AppSettings,
 ) -> PurposeResult:
     rows = change_purpose(session, annotation_id, body.purpose, user_id=user.id)
+    from app.learning.audit import record
+
+    record(
+        session,
+        actor_id=user.id,
+        action="annotation_purpose_changed",
+        subject_type="annotation",
+        subject_id=annotation_id,
+        after={"purpose": body.purpose},
+    )
     for row in rows:
         generate_example(session, row.id, settings=settings, user_id=user.id, strict=False)
         freeze_eval_case(session, row.id, settings=settings, strict=False)

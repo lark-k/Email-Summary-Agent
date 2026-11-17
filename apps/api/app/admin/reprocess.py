@@ -200,6 +200,16 @@ def apply(proposal_id: int, user: AdminUser, session: DbSession) -> ProposalInfo
     """Replace the current result's unlocked fields. A new digest revision is still manual."""
     apply_proposal(session, proposal_id)
     row = session.get_one(ReprocessProposal, proposal_id)
+    from app.learning.audit import record
+
+    record(
+        session,
+        actor_id=user.id,
+        action="reprocess_applied",
+        subject_type="thread",
+        subject_id=row.thread_id,
+        after={"proposal_id": proposal_id},
+    )
     [result] = _info(session, [row])
     session.commit()
     return result

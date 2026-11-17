@@ -1,6 +1,6 @@
 """Frozen held-out cases and one offline evaluation of them."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import BigInteger, ForeignKey, String, Text, UniqueConstraint, func
@@ -25,6 +25,10 @@ class EvalCase(Base):
     text: Mapped[str] = mapped_column(Text)
     content_hash: Mapped[str] = mapped_column(String(64), unique=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # An admin can keep the text past the default retention.
+    retention_until: Mapped[date | None]
+    # Set when the text is removed. The expected label stays.
+    disabled_at: Mapped[datetime | None]
 
 
 class EvalRun(Base):

@@ -887,7 +887,8 @@
       "invalid_output": "The model output failed validation twice. Set the category by hand to settle them.",
       "possible_marketing": "The model calls these ads although the filter rules kept them. Say whether they are ads to settle them.",
       "example_disagreement": "The category disagrees with a similar confirmed example that was not shown to the model. Correct the category to settle them.",
-      "unknown_group": "Customer mail that reached no registered group. Assign its groups to settle them."
+      "unknown_group": "Customer mail that reached no registered group. Assign its groups to settle them.",
+      "restricted": "This mail is kept out of the model. A person classifies it."
     },
     "filters": {
       "label": "Review queue filters",
@@ -900,7 +901,8 @@
       "invalid_output": "Invalid output",
       "possible_marketing": "Possible ad",
       "example_disagreement": "Example disagrees",
-      "unknown_group": "Unknown group"
+      "unknown_group": "Unknown group",
+      "restricted": "Restricted"
     },
     "settle": {
       "low_confidence": "Correct the category to settle it",
@@ -908,7 +910,8 @@
       "invalid_output": "Set the category to settle it",
       "possible_marketing": "Mark whether it is an ad to settle it",
       "example_disagreement": "Correct the category to settle it",
-      "unknown_group": "Assign groups to the message to settle it"
+      "unknown_group": "Assign groups to the message to settle it",
+      "restricted": "Set the category by hand to settle it"
     },
     "risk": {
       "high": "High",

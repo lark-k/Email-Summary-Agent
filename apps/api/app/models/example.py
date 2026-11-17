@@ -62,6 +62,8 @@ class Example(Base):
     # A disabled example leaves the next candidate set; the active set keeps it until then.
     disabled_at: Mapped[datetime | None]
     disabled_by_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    # Set when retention removes the text. The label and the content hash stay.
+    expired_at: Mapped[datetime | None]
 
 
 class ExampleSetVersion(Base):

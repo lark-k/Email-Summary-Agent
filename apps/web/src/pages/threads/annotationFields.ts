@@ -79,6 +79,7 @@ export function reviewTarget(reason: QueueReason, thread: ThreadDetail): Annotat
     case 'invalid_output':
     case 'unclassified':
     case 'example_disagreement':
+    case 'restricted':
       return { field: 'category' };
     case 'possible_marketing':
       return { field: 'is_marketing' };

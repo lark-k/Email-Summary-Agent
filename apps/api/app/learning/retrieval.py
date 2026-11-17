@@ -135,6 +135,7 @@ def retrieve_examples(
         .where(
             ExampleSetMember.example_set_version_id == version_id,
             Example.thread_id != thread.id,
+            Example.expired_at.is_(None),
             document.bool_op("@@")(match),
             score >= policy.min_score,
             *([Example.id.not_in(excluded)] if excluded else []),
@@ -226,6 +227,7 @@ def _vector_hits(
             Example.embedding_model == embedder.identity,
             Example.embedding.is_not(None),
             Example.embedding_hash.is_not(None),
+            Example.expired_at.is_(None),
         )
     ).all()
     current = [

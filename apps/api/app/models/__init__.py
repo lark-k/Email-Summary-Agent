@@ -3,6 +3,7 @@
 from app.models.annotation import Annotation
 from app.models.annotation_confirmation import AnnotationConfirmation
 from app.models.app_setting import AppSetting
+from app.models.audit import AuditEvent
 from app.models.base import Base
 from app.models.batch_job import BatchJob
 from app.models.category import UNCLASSIFIED_CODE, Category, PriorityRule
@@ -20,6 +21,7 @@ from app.models.mail_group import MailGroup, MessageGroup, in_unknown_group
 from app.models.message import Message
 from app.models.recipient_rule import RecipientRule
 from app.models.reprocess import ReprocessProposal
+from app.models.retention import ContentRestriction, LegalHold
 from app.models.suggestion import Suggestion
 from app.models.thread import Thread
 from app.models.user import AppUser, UserSession
@@ -28,6 +30,9 @@ __all__ = [
     "Suggestion",
     "Annotation",
     "AnnotationConfirmation",
+    "AuditEvent",
+    "ContentRestriction",
+    "LegalHold",
     "UNCLASSIFIED_CODE",
     "AppSetting",
     "AppUser",

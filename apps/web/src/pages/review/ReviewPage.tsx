@@ -15,6 +15,7 @@ import {
   PartyPopper,
   Scale,
   SearchX,
+  ShieldBan,
   Users,
   UserX,
 } from 'lucide-react';
@@ -58,6 +59,7 @@ const REASON_ICONS: Record<QueueReason, LucideIcon> = {
   example_disagreement: Scale,
   possible_marketing: Megaphone,
   unknown_group: UserX,
+  restricted: ShieldBan,
 };
 
 /** Threads most likely to be wrong; an admin opens one straight into the correction it needs. */

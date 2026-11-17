@@ -205,6 +205,19 @@ def update_general(
         setattr(row, name, value)
     row.updated_by_id = user.id
     finish_settings_change(session, settings, user.id)
+    from app.learning.audit import record
+
+    record(
+        session,
+        actor_id=user.id,
+        action="settings_changed",
+        subject_type="settings",
+        subject_id=1,
+        after={
+            name: value.isoformat() if isinstance(value, time) else value
+            for name, value in changes.items()
+        },
+    )
     session.commit()
     logger.info(
         "settings_changed",

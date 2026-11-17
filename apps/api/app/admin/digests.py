@@ -279,6 +279,17 @@ def resend(
         rule_ids=[rule.id],
         settings=settings,
     )
+    from app.learning.audit import record
+
+    record(
+        session,
+        actor_id=user.id,
+        action="digest_resent",
+        subject_type="digest",
+        subject_id=draft.id,
+        before={"digest_id": old.id, "revision": old.revision},
+        after={"revision": draft.revision},
+    )
     session.commit()
     logger.info(
         "digest_resent",

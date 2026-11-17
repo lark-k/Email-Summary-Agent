@@ -194,6 +194,15 @@ def activate(body: ActivateRequest, user: AdminUser, session: DbSession) -> Acti
         candidate_run_id=body.candidate_run_id,
         signature=body.signature,
     )
+    from app.learning.audit import record
+
+    record(
+        session,
+        actor_id=user.id,
+        action="config_activation_reviewed",
+        subject_type="effective_config",
+        after={"status": decision.status},
+    )
     session.commit()
     if decision.status not in {"pass", "needs_signature"} or (
         decision.status == "needs_signature" and not (body.signature or "").strip()
@@ -221,6 +230,15 @@ def rollback(
         session, settings, user_id=user.id, target_id=body.effective_config_id
     )
     result = _restored(target, unresolved)
+    from app.learning.audit import record
+
+    record(
+        session,
+        actor_id=user.id,
+        action="config_rolled_back",
+        subject_type="effective_config",
+        subject_id=target.id,
+    )
     session.commit()
     return result
 

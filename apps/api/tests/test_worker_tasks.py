@@ -516,6 +516,7 @@ class TestDefaultJobs:
             WEEKLY_DIGEST,
             MINE_SUGGESTIONS,
             EMBED_EXAMPLES,
+            "retain",
         }
         assert jobs[EMBED_EXAMPLES].trigger.interval == timedelta(minutes=5)  # type: ignore[attr-defined]
         mining = jobs[MINE_SUGGESTIONS]
