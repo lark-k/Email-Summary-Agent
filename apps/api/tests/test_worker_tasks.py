@@ -211,7 +211,7 @@ class TestSyncJob:
 
         assert run is not None and run.status is JobStatus.SUCCEEDED
         assert run.processed_count == 1
-        assert set(run.details["steps"]) == {"ingest", "threads", "filters", "clean"}
+        assert set(run.details["steps"]) == {"ingest", "threads", "filters", "customers", "clean"}
         assert run.details["steps"]["ingest"]["stored"] == 1
         message = db_session.scalars(select(Message)).one()
         assert message.thread_id is not None

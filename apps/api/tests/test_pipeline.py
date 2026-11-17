@@ -26,7 +26,7 @@ SETTINGS = Settings(
     **MANIFEST["config"]["filters"],
 )
 CONFIG = PipelineConfig.from_settings(SETTINGS)
-STEPS = ["ingest", "threads", "filters", "clean", "classify", "priority"]
+STEPS = ["ingest", "threads", "filters", "customers", "clean", "classify", "priority"]
 CLASSIFIED = sorted(k for k, t in MANIFEST["threads"].items() if t["category"])
 
 
@@ -221,7 +221,7 @@ class TestSyntheticSamples:
         steps = {s.name: s for s in report.steps}
         assert steps["ingest"].counts["stored"] == 0
         assert steps["ingest"].counts["duplicates"] == 40
-        assert [steps[n].processed for n in STEPS[1:]] == [0, 0, 0, 0, 0]
+        assert [steps[n].processed for n in STEPS[1:]] == [0, 0, 0, 0, 0, 0]
         assert client.subjects == []
 
     def test_mail_stored_by_an_earlier_import_is_processed(

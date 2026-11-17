@@ -220,6 +220,7 @@ class TestRun:
             "ingest",
             "threads",
             "filters",
+            "customers",
             "clean",
             "classify",
             "priority",
@@ -229,8 +230,8 @@ class TestRun:
             r"unknown group 1, failed 0\)",
             lines[0],
         )
-        assert lines[4].startswith("classify: 28 in ")
-        assert "classified 28," in lines[4]
+        assert lines[5].startswith("classify: 28 in ")
+        assert "classified 28," in lines[5]
         assert count(db_session, Classification) == 28
 
     def test_without_paths_processes_pending_mail(

@@ -15,6 +15,14 @@ class SenderKind(StrEnum):
     INTERNAL = "internal"
 
 
+class AssignmentSource(StrEnum):
+    """How a thread was tied to its customer. Unset when the thread is unassigned."""
+
+    MANUAL = "manual"
+    EMAIL = "email"
+    DOMAIN = "domain"
+
+
 class GroupMatch(StrEnum):
     """How a message was attributed to a group."""
 

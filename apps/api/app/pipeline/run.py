@@ -1,4 +1,4 @@
-"""The processing pipeline: ingest, thread, filter, clean, classify, prioritize.
+"""The processing pipeline: ingest, thread, filter, assign customers, clean, classify, prioritize.
 
 The deterministic steps share one transaction, so a message is never left threaded but
 unfiltered. They pick up every message without a thread, including mail stored by an
@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.connectors.base import FetchFailure, NormalizedMessage
 from app.core.config import Settings
 from app.core.db import session_scope
+from app.customers.assign import assign_customers
 from app.learning.configs import active_config, cleaning_rules, ensure_active, filter_rules
 from app.llm import LLMClient
 from app.models import Classification, EffectiveConfig, MailGroup, Message
@@ -255,6 +256,11 @@ def _prepare(
         system_notifications=f.system_notifications,
         allowed=f.allowed.total(),
     )
+
+    started = perf_counter()
+    touched = report.threading.thread_ids
+    customers = assign_customers(session, touched)
+    _record(report, "customers", started, len(touched), **customers.counts())
 
     started = perf_counter()
     report.cleaning = cl = clean_messages(session, batch, rules=config.cleaning)

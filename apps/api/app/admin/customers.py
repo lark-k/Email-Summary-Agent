@@ -1,7 +1,8 @@
-"""Customer master data. Saving it does not change classification or assign threads.
+"""Customer master data.
 
-Both roles can read. Only an admin can create, edit or delete. A domain and a special
-email each belong to one customer. Company domains and free-mail domains are refused.
+Saving a name, domain or mailbox does not classify mail and does not move threads that
+already have an assignment. Historical threads change only through the reassignment
+endpoints, after a preview. Both roles can read. Only an admin can change rows.
 """
 
 from datetime import UTC, datetime
@@ -19,9 +20,11 @@ from app.admin.common import NOT_NULL, Domain, Email, Name, conflict, unique
 from app.core.config import Settings
 from app.core.console_settings import load_company_domains, load_console_settings
 from app.core.errors import AppError, ErrorCode
+from app.customers.assign import apply, load_rules, preview, with_customer
 from app.customers.rules import domain_problem, email_problem
 from app.learning.audit import record
-from app.models import Customer, CustomerDomain, CustomerEmail
+from app.models import Customer, CustomerDomain, CustomerEmail, Thread
+from app.models.enums import AssignmentSource
 
 logger = structlog.get_logger(__name__)
 
@@ -64,6 +67,34 @@ class CustomerUpdate(BaseModel):
     key_customer: Annotated[bool | None, NOT_NULL] = None
     domains: Annotated[Domains | None, NOT_NULL] = None
     emails: Annotated[Emails | None, NOT_NULL] = None
+
+
+class CustomerRef(BaseModel):
+    id: int
+    name: str
+
+
+class AssignmentState(BaseModel):
+    customer: CustomerRef | None
+    source: AssignmentSource | None
+    conflict: bool
+    candidates: list[CustomerRef]
+
+
+class AffectedThread(BaseModel):
+    id: int
+    subject: str | None
+    before: AssignmentState
+    after: AssignmentState
+
+
+class RuleProposal(BaseModel):
+    """Domains and mailboxes left out stay as stored. Nothing is saved by a preview."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    domains: Domains | None = None
+    emails: Emails | None = None
 
 
 def _item(customer: Customer) -> CustomerItem:
@@ -166,6 +197,62 @@ def _get(session: Session, customer_id: int, *, lock: bool) -> Customer:
     if customer is None:
         raise AppError(ErrorCode.NOT_FOUND, 404)
     return customer
+
+
+def _resulting_rules(customer: Customer, body: RuleProposal) -> tuple[list[str], list[str]]:
+    """Domains and mailboxes after applying only the fields present on `body`."""
+    current = _state(customer)
+    fields = body.model_fields_set
+    domains = (
+        body.domains if "domains" in fields and body.domains is not None else current["domains"]
+    )
+    emails = body.emails if "emails" in fields and body.emails is not None else current["emails"]
+    return domains, emails
+
+
+def _check_rules(
+    session: Session, settings: Settings, customer_id: int, domains: list[str], emails: list[str]
+) -> None:
+    _reject(domains, emails, _company_domains(session, settings))
+    _available(session, domains, emails, customer_id)
+
+
+def _affected(session: Session, changes: list[Any]) -> list[AffectedThread]:
+    ids: set[int] = set()
+    for change in changes:
+        for decision in (change.before, change.after):
+            if decision.customer_id is not None:
+                ids.add(decision.customer_id)
+            ids.update(decision.candidates)
+    names = {}
+    if ids:
+        rows = session.execute(select(Customer.id, Customer.name).where(Customer.id.in_(ids)))
+        names = dict(rows.all())
+
+    def state(decision: Any) -> AssignmentState:
+        customer = None
+        if decision.customer_id is not None and decision.customer_id in names:
+            customer = CustomerRef(id=decision.customer_id, name=names[decision.customer_id])
+        return AssignmentState(
+            customer=customer,
+            source=decision.source,
+            conflict=decision.conflict,
+            candidates=[
+                CustomerRef(id=customer_id, name=names[customer_id])
+                for customer_id in decision.candidates
+                if customer_id in names
+            ],
+        )
+
+    return [
+        AffectedThread(
+            id=change.thread_id,
+            subject=change.subject,
+            before=state(change.before),
+            after=state(change.after),
+        )
+        for change in changes
+    ]
 
 
 router = APIRouter(prefix="/api/customers")
@@ -280,9 +367,70 @@ def update_customer(
     return _item(customer)
 
 
+@router.post("/{customer_id}/reassignment-preview", response_model=list[AffectedThread])
+def preview_reassignment(
+    customer_id: int, body: RuleProposal, user: AdminUser, session: DbSession, settings: AppSettings
+) -> list[AffectedThread]:
+    """Threads whose stored customer would change. The proposal is not saved."""
+    customer = _get(session, customer_id, lock=False)
+    domains, emails = _resulting_rules(customer, body)
+    if body.model_fields_set:
+        _check_rules(session, settings, customer.id, domains, emails)
+    rules = with_customer(load_rules(session), customer.id, domains, emails)
+    return _affected(session, preview(session, customer.id, rules))
+
+
+@router.post("/{customer_id}/reassignment", response_model=list[AffectedThread])
+def confirm_reassignment(
+    customer_id: int, body: RuleProposal, user: AdminUser, session: DbSession, settings: AppSettings
+) -> list[AffectedThread]:
+    """Save the proposal, then move the threads the preview listed. Manual choices stay."""
+    customer = _get(session, customer_id, lock=True)
+    domains, emails = _resulting_rules(customer, body)
+    if body.model_fields_set:
+        before = _state(customer)
+        _check_rules(session, settings, customer.id, domains, emails)
+        if "domains" in body.model_fields_set:
+            _replace_domains(customer, domains)
+        if "emails" in body.model_fields_set:
+            _replace_emails(customer, emails)
+        customer.updated_at = datetime.now(UTC)
+        try:
+            session.flush()
+        except IntegrityError as exc:
+            raise _conflict_from(exc) from None
+        record(
+            session,
+            actor_id=user.id,
+            action="customer_updated",
+            subject_type="customer",
+            subject_id=customer.id,
+            before=before,
+            after=_state(customer),
+        )
+    changes = preview(session, customer.id, load_rules(session))
+    apply(session, changes)
+    record(
+        session,
+        actor_id=user.id,
+        action="customer_reassigned",
+        subject_type="customer",
+        subject_id=customer.id,
+        after={"threads": [change.thread_id for change in changes]},
+    )
+    session.commit()
+    logger.info(
+        "customer_reassigned", user_id=user.id, customer_id=customer.id, threads=len(changes)
+    )
+    return _affected(session, changes)
+
+
 @router.delete("/{customer_id}", status_code=204)
 def delete_customer(customer_id: int, user: AdminUser, session: DbSession) -> Response:
     customer = _get(session, customer_id, lock=True)
+    linked = session.scalar(select(Thread.id).where(Thread.customer_id == customer.id).limit(1))
+    if linked is not None:
+        raise conflict("customer_has_threads")
     before = _state(customer)
     session.delete(customer)
     record(

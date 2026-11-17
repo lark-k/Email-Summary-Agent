@@ -51,6 +51,13 @@ class TestList:
             "id": thread_of(db_session, "<i@x>"),
             "subject": "Inquiry",
             "customer": "Contoso",
+            "assignment": {
+                "customer": None,
+                "source": None,
+                "conflict": False,
+                "candidates": [],
+            },
+            "suggestion": "Contoso",
             "groups": [
                 {"id": inquiry["groups"][0]["id"], "address": SALES, "name": "Sales"},
                 {"id": inquiry["groups"][1]["id"], "address": SUPPORT, "name": "Support"},

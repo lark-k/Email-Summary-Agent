@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import ColumnElement, case, false, func, or_, select
 from sqlalchemy.orm import Session, load_only, selectinload
 
-from app.admin.auth import AppSettings, CurrentUser, DbSession
+from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import (
     GroupInfo,
     Page,
@@ -31,9 +31,10 @@ from app.admin.common import (
 )
 from app.core.errors import AppError, ErrorCode
 from app.learning.catalog import official_codes
-from app.models import Category, Classification, Message, MessageGroup, Thread
+from app.models import Category, Classification, Customer, Message, MessageGroup, Thread
 from app.models.category import UNCLASSIFIED_CODE
 from app.models.enums import (
+    AssignmentSource,
     ExclusionKind,
     Priority,
     ResultSource,
@@ -80,11 +81,38 @@ def thread_order(sort: ThreadSort, order: SortOrder) -> tuple[ColumnElement[Any]
     return (first.nulls_last(), *LATEST_FIRST)
 
 
+class CustomerRef(BaseModel):
+    id: int
+    name: str
+
+
+class ThreadAssignment(BaseModel):
+    """The ruled customer. `customer` is null when the thread is unassigned."""
+
+    customer: CustomerRef | None
+    source: AssignmentSource | None
+    # Rules named more than one customer. The thread stays unassigned.
+    conflict: bool
+    candidates: list[CustomerRef]
+
+
+class ThreadCustomerUpdate(BaseModel):
+    """An admin choice. Null leaves the thread unassigned and keeps it that way."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: int | None
+
+
 class ThreadSummary(BaseModel):
     id: int
     subject: str | None
     # Named by the model, else the sender of the latest kept customer mail.
     customer: str | None
+    # Ruled customer. Independent of `customer` and of the model suggestion.
+    assignment: ThreadAssignment
+    # Model name only. It does not decide `assignment`.
+    suggestion: str | None
     groups: list[GroupInfo]
     category: str
     category_name: str
@@ -170,13 +198,49 @@ def _customer(thread: Thread) -> str | None:
     return latest.from_name or latest.from_address
 
 
-def _summary_fields(thread: Thread, unclassified: Category) -> dict[str, Any]:
+def _assignment(thread: Thread, names: dict[int, str]) -> ThreadAssignment:
+    candidates = []
+    for customer_id in thread.assignment_candidates or []:
+        ref = _ref(customer_id, names)
+        if ref is not None:
+            candidates.append(ref)
+    return ThreadAssignment(
+        customer=_ref(thread.customer_id, names),
+        source=thread.assignment_source,
+        conflict=thread.assignment_conflict,
+        candidates=candidates,
+    )
+
+
+def _ref(customer_id: int | None, names: dict[int, str]) -> CustomerRef | None:
+    if customer_id is None or customer_id not in names:
+        return None
+    return CustomerRef(id=customer_id, name=names[customer_id])
+
+
+def _customer_names(session: Session, threads: Sequence[Thread]) -> dict[int, str]:
+    ids: set[int] = set()
+    for thread in threads:
+        if thread.customer_id is not None:
+            ids.add(thread.customer_id)
+        ids.update(thread.assignment_candidates or [])
+    if not ids:
+        return {}
+    rows = session.execute(select(Customer.id, Customer.name).where(Customer.id.in_(ids)))
+    return dict(rows.all())
+
+
+def _summary_fields(
+    thread: Thread, unclassified: Category, names: dict[int, str]
+) -> dict[str, Any]:
     row = thread.classification
     category = (row.category if row is not None else None) or unclassified
     return {
         "id": thread.id,
         "subject": thread.subject,
         "customer": _customer(thread),
+        "assignment": _assignment(thread, names),
+        "suggestion": row.customer if row is not None and row.customer else None,
         "groups": message_groups(thread.messages),
         "category": category.code,
         "category_name": category.name,
@@ -239,8 +303,9 @@ def list_threads(
         )
     ).all()
     unclassified = _unclassified(session)
+    names = _customer_names(session, threads)
     return paging.wrap(
-        [ThreadSummary(**_summary_fields(t, unclassified)) for t in threads],
+        [ThreadSummary(**_summary_fields(t, unclassified, names)) for t in threads],
         count_rows(session, base),
     )
 
@@ -257,8 +322,9 @@ def thread_detail(session: Session, thread_id: int) -> ThreadDetail:
     if thread is None:
         raise AppError(ErrorCode.NOT_FOUND, 404)
     row = thread.classification
+    names = _customer_names(session, [thread])
     return ThreadDetail(
-        **_summary_fields(thread, _unclassified(session)),
+        **_summary_fields(thread, _unclassified(session), names),
         claimed_at=thread.claimed_at,
         first_message_at=thread.first_message_at,
         classification=ClassificationDetail.model_validate(row) if row is not None else None,
@@ -364,3 +430,37 @@ def thread(thread_id: int, user: CurrentUser, session: DbSession) -> ThreadDetai
         )
         session.commit()
     return detail
+
+
+@router.put("/threads/{thread_id}/customer", response_model=ThreadAssignment)
+def set_thread_customer(
+    thread_id: int, body: ThreadCustomerUpdate, user: AdminUser, session: DbSession
+) -> ThreadAssignment:
+    """Record an admin's choice. Later rule changes do not replace it."""
+    from app.learning.audit import record
+
+    thread = session.get(Thread, thread_id, with_for_update=True)
+    if thread is None:
+        raise AppError(ErrorCode.NOT_FOUND, 404)
+    customer = None
+    if body.customer_id is not None:
+        customer = session.get(Customer, body.customer_id)
+        if customer is None:
+            raise AppError(ErrorCode.NOT_FOUND, 404)
+    before = thread.customer_id
+    thread.customer_id = body.customer_id
+    thread.assignment_source = AssignmentSource.MANUAL
+    thread.assignment_conflict = False
+    thread.assignment_candidates = []
+    record(
+        session,
+        actor_id=user.id,
+        action="thread_customer_assigned",
+        subject_type="thread",
+        subject_id=thread_id,
+        before={"customer_id": before},
+        after={"customer_id": body.customer_id},
+    )
+    session.commit()
+    names = {customer.id: customer.name} if customer is not None else {}
+    return _assignment(thread, names)

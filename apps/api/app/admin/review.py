@@ -27,6 +27,7 @@ from app.admin.common import (
 from app.admin.threads import (
     LATEST_FIRST,
     ThreadSummary,
+    _customer_names,
     _message_options,
     _summary_fields,
     _unclassified,
@@ -175,9 +176,10 @@ def review_queue(
         )
     )
     rows = session.execute(paging.apply(query)).all()
+    names = _customer_names(session, [row.Thread for row in rows])
     items = [
         ReviewItem(
-            **_summary_fields(row.Thread, unclassified),
+            **_summary_fields(row.Thread, unclassified, names),
             reasons=_ordered(
                 [r for r in QueueReason if row._mapping[r]],
                 row.Thread,
