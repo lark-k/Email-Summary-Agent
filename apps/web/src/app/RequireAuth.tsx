@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { Button } from 'antd';
 import { CloudOff } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -18,7 +19,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const location = useLocation();
   const { data: me, error, refetch, isFetching } = useMe();
 
-  if (me) return children;
+  if (me) return <Fragment key={me.id}>{children}</Fragment>;
   if (me === null) return <Navigate to={loginPath(location)} replace />;
   if (error) {
     return (

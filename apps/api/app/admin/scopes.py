@@ -14,6 +14,7 @@ from app.admin.common import Name, conflict, unique
 from app.core.errors import AppError, ErrorCode
 from app.learning.audit import record
 from app.models import Category, Customer, MailGroup
+from app.models.enums import UserRole
 from app.models.scope import DepartmentScope
 from app.models.user import AppUser
 
@@ -164,3 +165,20 @@ def delete_scope(scope_id: int, user: AdminUser, session: DbSession) -> Response
     )
     session.commit()
     return Response(status_code=204)
+
+
+class ScopeUser(BaseModel):
+    id: int
+    email: str
+    name: str | None
+    role: UserRole
+    enabled: bool
+
+
+@router.get("/users", response_model=list[ScopeUser])
+def list_scope_users(user: AdminUser, session: DbSession) -> list[ScopeUser]:
+    """Registered colleagues for the membership picker; administrators only."""
+    return [
+        ScopeUser(id=row.id, email=row.email, name=row.name, role=row.role, enabled=row.enabled)
+        for row in session.scalars(select(AppUser).order_by(AppUser.email, AppUser.id))
+    ]

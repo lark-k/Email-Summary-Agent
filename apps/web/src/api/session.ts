@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Language } from '@/i18n';
 
 import { api, isApiError } from './client';
+import { clearPrivateQueries } from './sessionCache';
 
 export type UserRole = 'admin' | 'viewer';
 
@@ -85,7 +86,9 @@ export function useSaveLanguage() {
   return useMutation({
     mutationFn: (language: Language) => api.patch<UserProfile>('/api/me', { language }),
     onSuccess: (profile) => {
-      client.setQueryData(sessionKeys.me, profile);
+      if (client.getQueryData<UserProfile | null>(sessionKeys.me)?.id === profile.id) {
+        client.setQueryData(sessionKeys.me, profile);
+      }
     },
   });
 }
@@ -94,8 +97,12 @@ export function useSaveLanguage() {
 export function useSignIn() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (email: string) => api.post<UserProfile>('/api/auth/login', { email }),
+    mutationFn: async (email: string) => {
+      clearPrivateQueries(client);
+      return api.post<UserProfile>('/api/auth/login', { email });
+    },
     onSuccess: (profile) => {
+      clearPrivateQueries(client);
       client.setQueryData(sessionKeys.me, profile);
     },
     meta: { silent: true },
@@ -107,6 +114,7 @@ export function useSignOut() {
   return useMutation({
     mutationFn: () => api.post<void>('/api/auth/logout'),
     onSuccess: () => {
+      clearPrivateQueries(client);
       client.setQueryData(sessionKeys.me, null);
     },
   });

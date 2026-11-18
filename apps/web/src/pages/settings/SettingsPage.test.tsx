@@ -356,14 +356,13 @@ describe('general settings', () => {
     await waitFor(() => expect(router.state.location.search).toBe('?section=groups'));
   });
 
-  it('lets viewers look but not change anything', async () => {
-    api({ role: 'viewer' });
+  it('denies viewers access to settings', async () => {
+    const fetchMock = api({ role: 'viewer' });
     renderApp('/settings');
-
-    expect(await screen.findByRole('spinbutton', { name: /Mail bodies/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
-    expect(screen.getByText('Only admins can change settings.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Use default' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith('/api/settings/'))).toBe(
+      false,
+    );
   });
 });
 
@@ -640,17 +639,13 @@ describe('customers', () => {
     expect(within(row('Northwind Traders')).getByText('无邮箱')).toBeInTheDocument();
   });
 
-  it('lets viewers look but not change anything', async () => {
-    api({ role: 'viewer', routes: { '/api/customers': () => jsonResponse(CUSTOMERS) } });
-    renderApp('/settings?section=customers&add=Globex');
-
-    expect(await screen.findByRole('button', { name: 'Add customer' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Edit Northwind Traders' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Delete Northwind Traders' })).toBeDisabled();
-    expect(
-      screen.getByRole('switch', { name: 'Mark Fabrikam as a key customer or not' }),
-    ).toBeDisabled();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  it('denies viewers access to settings', async () => {
+    const fetchMock = api({ role: 'viewer' });
+    renderApp('/settings');
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith('/api/settings/'))).toBe(
+      false,
+    );
   });
 });
 
@@ -854,14 +849,13 @@ describe('categories', () => {
     expect(within(row('Legacy')).getByText('已归档')).toBeInTheDocument();
   });
 
-  it('lets viewers look but not change anything', async () => {
-    api({ role: 'viewer' });
-    renderApp('/settings?section=categories');
-
-    expect(await screen.findByRole('button', { name: 'Add category' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Edit Inquiry' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Archive Inquiry' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Move Inquiry down' })).toBeDisabled();
+  it('denies viewers access to settings', async () => {
+    const fetchMock = api({ role: 'viewer' });
+    renderApp('/settings');
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith('/api/settings/'))).toBe(
+      false,
+    );
   });
 });
 
@@ -1119,12 +1113,12 @@ describe('allow and block lists', () => {
     expect(calls(fetchMock, '/api/settings/filters/11', 'PATCH')).toEqual([]);
   });
 
-  it('lets viewers look but not change anything', async () => {
-    api({ role: 'viewer' });
-    renderApp('/settings?section=filters');
-    await screen.findByText('ads.example');
-
-    expect(screen.getByRole('textbox', { name: 'Add to Blocked domains' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Edit ads.example' })).not.toBeInTheDocument();
+  it('denies viewers access to settings', async () => {
+    const fetchMock = api({ role: 'viewer' });
+    renderApp('/settings');
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith('/api/settings/'))).toBe(
+      false,
+    );
   });
 });

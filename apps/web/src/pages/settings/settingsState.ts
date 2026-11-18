@@ -17,6 +17,7 @@ export const SETTINGS_SECTIONS = [
   'general',
   'groups',
   'customers',
+  'scopes',
   'categories',
   'priorities',
   'recipients',

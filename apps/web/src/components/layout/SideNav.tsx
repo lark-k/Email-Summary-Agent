@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
 import { findNav, navigation } from '@/app/navigation';
-import { useAuthConfig, useHealth } from '@/api/session';
+import { useAuthConfig, useHealth, useIsAdmin } from '@/api/session';
 
 import { Brand } from './Brand';
 import styles from './SideNav.module.css';
@@ -17,9 +17,16 @@ interface SideNavProps {
 export function SideNav({ collapsed, onBreakpoint }: SideNavProps) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
+  const admin = useIsAdmin();
+  const visible = navigation
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => admin || !item.adminOnly),
+    }))
+    .filter((section) => section.items.length > 0);
   const selected = findNav(pathname)?.item.key;
 
-  const items: MenuProps['items'] = navigation.map((section) => ({
+  const items: MenuProps['items'] = visible.map((section) => ({
     type: 'group',
     key: section.key,
     label: t(`nav.sections.${section.key}`),

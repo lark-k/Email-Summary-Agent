@@ -1,5 +1,14 @@
 import type { LucideIcon } from 'lucide-react';
-import { Building2, Flag, Mails, ShieldBan, SlidersHorizontal, Tags, Users } from 'lucide-react';
+import {
+  Building2,
+  Flag,
+  Mails,
+  ShieldBan,
+  ShieldCheck,
+  SlidersHorizontal,
+  Tags,
+  Users,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 
@@ -12,6 +21,7 @@ import { GeneralSection } from './GeneralSection';
 import { GroupsSection } from './GroupsSection';
 import { PrioritiesSection } from './PrioritiesSection';
 import { RecipientRulesSection } from './RecipientRulesSection';
+import { ScopesSection } from './ScopesSection';
 import { ConfigBanner } from './SettingsParts';
 import styles from './SettingsPage.module.css';
 import type { SettingsSection } from './settingsState';
@@ -19,6 +29,7 @@ import { readSection, sectionSearch, SETTINGS_SECTIONS } from './settingsState';
 
 const ICONS: Record<SettingsSection, LucideIcon> = {
   general: SlidersHorizontal,
+  scopes: ShieldCheck,
   groups: Users,
   customers: Building2,
   categories: Tags,
@@ -35,7 +46,7 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title={t('pages.settings.title')} description={t('pages.settings.description')} />
-      <ConfigBanner />
+      {section !== 'scopes' && <ConfigBanner />}
       <div className={styles.layout}>
         <nav className={styles.nav} aria-label={t('settings.nav')}>
           {SETTINGS_SECTIONS.map((key) => {
@@ -62,6 +73,7 @@ export function SettingsPage() {
         </nav>
         <div className={styles.content} key={section}>
           {section === 'general' && <GeneralSection />}
+          {section === 'scopes' && <ScopesSection />}
           {section === 'groups' && <GroupsSection />}
           {section === 'customers' && <CustomersSection />}
           {section === 'categories' && <CategoriesSection />}

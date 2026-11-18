@@ -1,6 +1,7 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 
 import { isApiError } from './client';
+import { clearPrivateQueries } from './sessionCache';
 import { sessionKeys } from './session';
 
 declare module '@tanstack/react-query' {
@@ -24,6 +25,7 @@ export function createQueryClient(report: () => ErrorReporter | undefined): Quer
     queryCache: new QueryCache({
       onError: (error, query) => {
         if (isApiError(error) && error.isUnauthorized) {
+          clearPrivateQueries(client);
           client.setQueryData(sessionKeys.me, null);
           return;
         }
@@ -34,6 +36,7 @@ export function createQueryClient(report: () => ErrorReporter | undefined): Quer
     mutationCache: new MutationCache({
       onError: (error, _variables, _context, mutation) => {
         if (isApiError(error) && error.isUnauthorized) {
+          clearPrivateQueries(client);
           client.setQueryData(sessionKeys.me, null);
         }
         if (!mutation.meta?.silent) report()?.(error);

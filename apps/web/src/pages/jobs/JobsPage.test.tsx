@@ -7,7 +7,7 @@ import { jobPage, jobRun } from '@/test/digests';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { renderApp } from '@/test/renderApp';
 
-const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'viewer', language: 'en' };
+const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'admin', language: 'en' };
 
 type Route = Parameters<typeof mockFetch>[0][string];
 

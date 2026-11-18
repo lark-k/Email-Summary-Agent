@@ -319,17 +319,10 @@ describe('evaluation and activation', () => {
     await userEvent.click(within(notice).getByRole('button', { name: 'Got it' }));
   });
 
-  it('lets viewers read but not activate, discard or roll back', async () => {
+  it('denies viewers access to this management page', async () => {
     api({ role: 'viewer' });
-    renderApp('/optimization?section=evaluation');
-
-    expect(
-      await screen.findByText('Only admins can activate a configuration.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Discard candidate/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Roll back/ })).not.toBeInTheDocument();
-    const candidate = screen.getByRole('region', { name: 'Candidate' });
-    expect(within(candidate).getByRole('button', { name: /Evaluate/ })).toBeDisabled();
+    renderApp('/optimization');
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
   });
 });
 

@@ -30,6 +30,7 @@ export interface NavItem {
   key: NavKey;
   path: string;
   icon: LucideIcon;
+  adminOnly?: boolean;
 }
 
 export interface NavSection {
@@ -43,7 +44,7 @@ export const navigation: NavSection[] = [
     items: [
       { key: 'overview', path: '/overview', icon: LayoutDashboard },
       { key: 'threads', path: '/threads', icon: MessagesSquare },
-      { key: 'review', path: '/review', icon: ListChecks },
+      { adminOnly: true, key: 'review', path: '/review', icon: ListChecks },
     ],
   },
   {
@@ -51,21 +52,21 @@ export const navigation: NavSection[] = [
     items: [
       { key: 'dailyDigest', path: '/digests/daily', icon: CalendarDays },
       { key: 'weeklyDigest', path: '/digests/weekly', icon: CalendarRange },
-      { key: 'deliveries', path: '/deliveries', icon: Send },
+      { adminOnly: true, key: 'deliveries', path: '/deliveries', icon: Send },
     ],
   },
   {
     key: 'operations',
     items: [
-      { key: 'excluded', path: '/excluded', icon: Ban },
-      { key: 'jobs', path: '/jobs', icon: History },
+      { adminOnly: true, key: 'excluded', path: '/excluded', icon: Ban },
+      { adminOnly: true, key: 'jobs', path: '/jobs', icon: History },
     ],
   },
   {
     key: 'configure',
     items: [
-      { key: 'optimization', path: '/optimization', icon: Sparkles },
-      { key: 'settings', path: '/settings', icon: Settings },
+      { adminOnly: true, key: 'optimization', path: '/optimization', icon: Sparkles },
+      { adminOnly: true, key: 'settings', path: '/settings', icon: Settings },
     ],
   },
 ];

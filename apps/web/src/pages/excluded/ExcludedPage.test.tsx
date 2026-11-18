@@ -214,14 +214,10 @@ describe('excluded mail page', () => {
     ).toBeInTheDocument();
   });
 
-  it('lets viewers look but not change anything', async () => {
+  it('denies viewers access to this management page', async () => {
     api({ role: 'viewer' });
     renderApp('/excluded');
-    await screen.findByText('Black Friday: 50% off');
-
-    const ad = row('Black Friday: 50% off');
-    expect(within(ad).getByRole('button', { name: /Restore/ })).toBeDisabled();
-    expect(within(ad).getByRole('button', { name: /Allow/ })).toBeDisabled();
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
   });
 
   it('explains an empty list', async () => {

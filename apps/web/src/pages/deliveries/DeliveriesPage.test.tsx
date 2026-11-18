@@ -125,12 +125,10 @@ describe('deliveries page', () => {
     ).toBeEnabled();
   });
 
-  it('lets viewers look but not resend', async () => {
+  it('denies viewers access to this management page', async () => {
     api({ role: 'viewer' });
     renderApp('/deliveries');
-    await screen.findByText('Sales daily');
-
-    expect(within(row('Sales daily')).getByRole('button', { name: /Resend/ })).toBeDisabled();
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
   });
 
   it('opens the email exactly as it was sent', async () => {

@@ -183,3 +183,62 @@ describe('console layout without a session', () => {
     expect(await screen.findByText('API unreachable')).toBeInTheDocument();
   });
 });
+
+describe('department navigation', () => {
+  it('shows exactly four mail links for viewers', async () => {
+    api({ '/api/me': () => jsonResponse({ ...ADMIN, role: 'viewer' }) });
+    renderApp('/overview');
+    const nav = await screen.findByRole('navigation', { name: 'Main navigation' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Overview', 'Threads', 'Daily digest', 'Weekly digest']);
+  });
+
+  it.each(['/settings', '/optimization', '/deliveries', '/jobs', '/review', '/excluded'])(
+    'denies a direct viewer visit to %s without fetching its data',
+    async (path) => {
+      const fetchMock = api({ '/api/me': () => jsonResponse({ ...ADMIN, role: 'viewer' }) });
+      renderApp(path);
+      expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
+      expect(
+        fetchMock.mock.calls.every(([input]) =>
+          ['/api/me', '/api/auth/config', '/health'].includes(String(input)),
+        ),
+      ).toBe(true);
+    },
+  );
+});
+
+it('clears old mail on logout and refetches after signing in as another user', async () => {
+  let account = ADMIN;
+  const fetchMock = api({
+    '/api/me': () => jsonResponse(account),
+    '/api/auth/logout': () => new Response(null, { status: 204 }),
+    '/api/auth/login': () => {
+      account = { ...ADMIN, id: 2, name: 'Bob', email: 'bob@example.com' };
+      return jsonResponse(account);
+    },
+    '/api/customers': () => jsonResponse([]),
+    '/api/categories': () => jsonResponse([]),
+  });
+  const { queryClient } = renderApp('/overview');
+  await screen.findByRole('heading', { name: 'Overview', level: 1 });
+  queryClient.setQueryData(['threads', 7], { body: 'Ada private mail' });
+  await userEvent.click(screen.getByRole('button', { name: /Ada Lovelace/ }));
+  await userEvent.click(screen.getByText('Sign out'));
+  await screen.findByRole('heading', { name: 'Sign in', level: 1 });
+  expect(queryClient.getQueryData(['threads', 7])).toBeUndefined();
+  expect(screen.queryByText('Ada Lovelace')).not.toBeInTheDocument();
+  const before = fetchMock.mock.calls.filter(([url]) =>
+    String(url).startsWith('/api/overview'),
+  ).length;
+  await userEvent.type(screen.getByRole('textbox', { name: /email/i }), 'bob@example.com');
+  await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  await screen.findByText('Bob');
+  expect(
+    fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/overview')).length,
+  ).toBeGreaterThan(before);
+  expect(queryClient.getQueryData(['threads', 7])).toBeUndefined();
+});

@@ -1464,6 +1464,10 @@
       "filters": {
         "title": "黑白名单",
         "hint": "发件人、域名和关键词"
+      },
+      "scopes": {
+        "title": "部门范围",
+        "hint": "可见邮件与成员"
       }
     },
     "apply": {
@@ -1823,6 +1827,32 @@
         "domain": "example.com",
         "keyword": "例如 unsubscribe"
       }
+    },
+    "scopes": {
+      "title": "部门范围",
+      "hint": "同一维满足任意一项，不同维同时满足；留空表示该维不限制。用户加入多个范围时可见内容取并集，未知组仅管理员可见。",
+      "add": "创建范围",
+      "edit": "编辑范围",
+      "empty": "尚未创建部门范围",
+      "emptyHint": "创建范围并分配成员，让同事只看到授权的邮件。",
+      "name": "范围名称",
+      "nameRequired": "请输入范围名称",
+      "groups": "邮件组",
+      "categories": "类别",
+      "customers": "客户",
+      "members": "成员",
+      "unlimited": "不限制",
+      "noMembers": "暂无成员",
+      "rules": "范围保存后立即生效，不改变分类配置。",
+      "membersHint": "可将同一用户加入多个范围；没有范围的普通用户看不到邮件。",
+      "adminHint": "管理员不受范围限制；停用用户无法登录。",
+      "saved": "范围已保存",
+      "deleteTitle": "删除此范围？",
+      "deleteHint": "成员将失去此范围授予的访问权限，其他范围保持有效。",
+      "remove": "删除范围",
+      "unknown": "未找到（ID：{{id}}）",
+      "archived": "已归档",
+      "disabled": "已停用"
     }
   },
   "notFound": {
@@ -1931,7 +1961,12 @@
       "time_type": "应为有效时间。",
       "time_parsing": "应为有效时间。",
       "json_invalid": "请求内容不是有效的 JSON。",
-      "value_error": "取值无效。"
+      "value_error": "取值无效。",
+      "scope_exists": "范围名称已存在"
     }
+  },
+  "forbidden": {
+    "title": "无权访问",
+    "description": "此页面仅对管理员开放。你可以查看总览、会话、每日总结和每周总结。"
   }
 }

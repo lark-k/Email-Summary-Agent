@@ -194,21 +194,10 @@ describe('review queue page', () => {
     );
   });
 
-  it('lets viewers open a thread without a correction', async () => {
+  it('denies viewers access to this management page', async () => {
     api({ role: 'viewer' });
-    const { router } = renderApp('/review');
-    await screen.findByText('Renewal quote for 50 seats');
-
-    expect(screen.queryByRole('button', { name: /Annotate/ })).not.toBeInTheDocument();
-    await userEvent.click(
-      within(row('Renewal quote for 50 seats')).getByRole('button', { name: /View/ }),
-    );
-
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Renewal quote for 50 seats' }),
-    ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/threads/7');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    renderApp('/review');
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
   });
 
   it('opens a thread from its row', async () => {

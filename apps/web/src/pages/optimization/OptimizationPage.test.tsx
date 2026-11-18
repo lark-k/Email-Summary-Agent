@@ -209,14 +209,10 @@ describe('annotation purposes', () => {
     expect(await screen.findByText('No annotations are waiting')).toBeInTheDocument();
   });
 
-  it('lets viewers look but not confirm', async () => {
+  it('denies viewers access to this management page', async () => {
     api({ role: 'viewer' });
     renderApp('/optimization');
-    await screen.findByText('Quote request');
-
-    expect(screen.getByText('Only admins can confirm annotations.')).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Confirm/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
   });
 });
 
@@ -335,24 +331,10 @@ describe('suggestions', () => {
     expect(requests(fetchMock, '/api/suggestions/mine', 'POST')).toHaveLength(1);
   });
 
-  it('lets viewers read a suggestion but not decide', async () => {
+  it('denies viewers access to this management page', async () => {
     api({ role: 'viewer' });
-    renderApp('/optimization?section=suggestions');
-    await screen.findByText('Tell Quote( Extend) apart from Quote( New)');
-
-    expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument();
-    await userEvent.click(
-      within(row('Tell Quote( Extend) apart from Quote( New)')).getByRole('button', {
-        name: 'View',
-      }),
-    );
-    const dialog = await screen.findByRole('dialog');
-
-    expect(
-      await within(dialog).findByRole('textbox', { name: 'Instruction for the model' }),
-    ).toHaveAttribute('readonly');
-    expect(within(dialog).queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument();
-    expect(within(dialog).getByText('Close').closest('button')).toBeEnabled();
+    renderApp('/optimization');
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
   });
 });
 

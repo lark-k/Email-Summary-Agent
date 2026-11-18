@@ -1464,6 +1464,10 @@
       "filters": {
         "title": "Allow and block lists",
         "hint": "Senders, domains and keywords"
+      },
+      "scopes": {
+        "title": "Department scopes",
+        "hint": "Mail access and members"
       }
     },
     "apply": {
@@ -1823,6 +1827,32 @@
         "domain": "example.com",
         "keyword": "e.g. unsubscribe"
       }
+    },
+    "scopes": {
+      "title": "Department scopes",
+      "hint": "Match any selection within each dimension and all dimensions together. Leave a dimension empty for no restriction. Members receive the union of their scopes; unknown groups are visible only to admins.",
+      "add": "Create scope",
+      "edit": "Edit scope",
+      "empty": "No department scopes yet",
+      "emptyHint": "Create a scope and add members to give colleagues access to the right mail.",
+      "name": "Scope name",
+      "nameRequired": "Enter a scope name",
+      "groups": "Mail groups",
+      "categories": "Categories",
+      "customers": "Customers",
+      "members": "Members",
+      "unlimited": "No restriction",
+      "noMembers": "No members",
+      "rules": "Changes apply immediately and do not change classification settings.",
+      "membersHint": "A user can join multiple scopes. Viewers without a scope cannot see mail.",
+      "adminHint": "Admins have unrestricted access; disabled users cannot sign in.",
+      "saved": "Scope saved",
+      "deleteTitle": "Delete this scope?",
+      "deleteHint": "Members will lose access granted by this scope. Their other scopes still apply.",
+      "remove": "Delete scope",
+      "unknown": "Unavailable (ID: {{id}})",
+      "archived": "Archived",
+      "disabled": "Disabled"
     }
   },
   "notFound": {
@@ -1931,7 +1961,12 @@
       "time_type": "A valid time is expected.",
       "time_parsing": "A valid time is expected.",
       "json_invalid": "The request body is not valid JSON.",
-      "value_error": "The value is invalid."
+      "value_error": "The value is invalid.",
+      "scope_exists": "A scope with this name already exists."
     }
+  },
+  "forbidden": {
+    "title": "Access denied",
+    "description": "This page is for administrators. You can view the overview, threads, daily digest and weekly digest."
   }
 }

@@ -158,3 +158,14 @@ def _subjects(api: TestClient, path: str) -> list[str]:
 def ok(response, status: int = 200):
     assert response.status_code == status, response.text
     return response.json()
+
+
+def test_scope_user_picker_is_admin_only(api: TestClient, db_session: Session) -> None:
+    admin = sign_in(api, db_session)
+    response = api.get("/api/scopes/users")
+    assert response.status_code == 200
+    row = next(row for row in response.json() if row["id"] == admin.id)
+    assert set(row) == {"id", "email", "name", "role", "enabled"}
+    assert row["email"] == admin.email
+    sign_in(api, db_session, UserRole.VIEWER)
+    assert api.get("/api/scopes/users").status_code == 403
