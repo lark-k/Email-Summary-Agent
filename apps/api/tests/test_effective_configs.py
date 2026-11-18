@@ -186,7 +186,7 @@ def test_invalid_edits_and_viewers_do_not_create_candidates(
     assert api.post("/api/configs/candidates/from-settings").status_code == 403
     assert api.patch("/api/settings/general", json={"company_domains": []}).status_code == 403
     assert db_session.scalar(select(func.count()).select_from(EffectiveConfig)) == 0
-    assert api.get("/api/configs").status_code == 200
+    assert api.get("/api/configs").status_code == 403
 
 
 def test_bad_request_does_not_leave_a_partial_snapshot(

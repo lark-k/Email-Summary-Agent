@@ -7,7 +7,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
+from app.admin.auth import AdminUser, AppSettings, DbSession
 from app.admin.common import unique
 from app.admin.examples import ExampleInfo
 from app.core.errors import AppError, ErrorCode
@@ -121,7 +121,7 @@ router = APIRouter(prefix="/api/configs")
 
 
 @router.get("", response_model=ConfigStatus)
-def configs(user: CurrentUser, session: DbSession, settings: AppSettings) -> ConfigStatus:
+def configs(user: AdminUser, session: DbSession, settings: AppSettings) -> ConfigStatus:
     current = begin_settings_change(session, settings)
     state = session.get_one(ConfigState, 1)
     candidate = session.get(EffectiveConfig, state.candidate_id) if state.candidate_id else None
@@ -135,7 +135,7 @@ def configs(user: CurrentUser, session: DbSession, settings: AppSettings) -> Con
 
 @router.get("/diff", response_model=ConfigDiff)
 def diff(
-    user: CurrentUser,
+    user: AdminUser,
     session: DbSession,
     settings: AppSettings,
     base_id: Annotated[int | None, Query(ge=1)] = None,
@@ -263,7 +263,7 @@ def _restored(active: EffectiveConfig, unresolved: list[Change]) -> RestoreResul
 
 
 @router.get("/history", response_model=ConfigHistory)
-def history(user: CurrentUser, session: DbSession, settings: AppSettings) -> ConfigHistory:
+def history(user: AdminUser, session: DbSession, settings: AppSettings) -> ConfigHistory:
     current = begin_settings_change(session, settings)
     session.commit()
     rows = list(

@@ -7,7 +7,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 from sqlalchemy import select
 
-from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
+from app.admin.auth import AdminUser, AppSettings, DbSession
 from app.admin.common import Page, PageQuery, count_rows
 from app.admin.examples import ExampleInfo
 from app.core.errors import AppError, ErrorCode
@@ -80,7 +80,7 @@ router = APIRouter(prefix="/api/suggestions")
 
 @router.get("", response_model=Page[SuggestionInfo])
 def suggestions(
-    user: CurrentUser,
+    user: AdminUser,
     session: DbSession,
     paging: PageQuery,
     kind: Kind | None = None,
@@ -107,7 +107,7 @@ def mine(user: AdminUser, session: DbSession, settings: AppSettings) -> dict[str
 
 
 @router.get("/{suggestion_id}", response_model=SuggestionDetail)
-def suggestion(suggestion_id: int, user: CurrentUser, session: DbSession) -> SuggestionDetail:
+def suggestion(suggestion_id: int, user: AdminUser, session: DbSession) -> SuggestionDetail:
     row = session.get(Suggestion, suggestion_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, 404)

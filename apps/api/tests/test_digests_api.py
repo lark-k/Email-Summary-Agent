@@ -198,9 +198,9 @@ class TestWeeklyView:
 @pytest.mark.usefixtures("sent")
 class TestIssued:
     def test_lists_newest_period_first_with_deliveries(
-        self, viewer: TestClient, rules: dict[str, RecipientRule]
+        self, admin: TestClient, rules: dict[str, RecipientRule]
     ) -> None:
-        body = get(viewer, "/api/digests")
+        body = get(admin, "/api/digests")
 
         assert body["total"] == 4
         assert [(d["business_date"], d["rule"]["name"]) for d in body["items"]] == [
@@ -220,9 +220,9 @@ class TestIssued:
         ]
         assert first["deliveries"][0]["provider_message_id"].startswith("memory-")
 
-    def test_filters(self, viewer: TestClient, rules: dict[str, RecipientRule]) -> None:
+    def test_filters(self, admin: TestClient, rules: dict[str, RecipientRule]) -> None:
         def names(**params: Any) -> list[tuple[str, str]]:
-            items = get(viewer, "/api/digests", **params)["items"]
+            items = get(admin, "/api/digests", **params)["items"]
             return [(d["business_date"], d["rule"]["name"]) for d in items]
 
         assert names(rule_id=rules["everyone"].id) == [
@@ -239,20 +239,20 @@ class TestIssued:
         ]
         assert names(period="weekly") == []
 
-    def test_weekly_issue(self, viewer: TestClient, db_session: Session) -> None:
+    def test_weekly_issue(self, admin: TestClient, db_session: Session) -> None:
         issue(db_session, 2, period=DigestPeriod.WEEKLY)
 
-        (weekly,) = get(viewer, "/api/digests", period="weekly")["items"]
+        (weekly,) = get(admin, "/api/digests", period="weekly")["items"]
 
         assert (weekly["business_date"], weekly["status"]) == ("2026-11-02", "finalized")
         assert {d["status"] for d in weekly["deliveries"]} == {"pending"}
 
     def test_detail_is_what_was_sent(
-        self, viewer: TestClient, db_session: Session, rules: dict[str, RecipientRule]
+        self, admin: TestClient, db_session: Session, rules: dict[str, RecipientRule]
     ) -> None:
         digest = digest_of(db_session, rules["sales"])
 
-        body = get(viewer, f"/api/digests/{digest.id}")
+        body = get(admin, f"/api/digests/{digest.id}")
 
         assert body["content"] == digest.content
         assert (body["subject"], body["body_html"], body["body_text"]) == (
@@ -263,8 +263,8 @@ class TestIssued:
         assert body["rule_snapshot"]["mail_group"]["address"] == SALES
         assert len(body["deliveries"]) == 2
 
-    def test_unknown_digest(self, viewer: TestClient) -> None:
-        response = viewer.get("/api/digests/999999")
+    def test_unknown_digest(self, admin: TestClient) -> None:
+        response = admin.get("/api/digests/999999")
 
         assert response.status_code == 404
 
@@ -393,8 +393,10 @@ class TestResend:
         self, viewer: TestClient, db_session: Session, rules: dict[str, RecipientRule]
     ) -> None:
         response = self.resend(viewer, digest_of(db_session, rules["sales"]))
+        issued = digest_of(db_session, rules["sales"])
 
         assert response.status_code == 403
+        assert viewer.get(f"/api/digests/{issued.id}").status_code == 403
         assert digest_of(db_session, rules["sales"], revision=1).revision == 1
         assert db_session.scalar(select(Digest).where(Digest.revision == 2)) is None
 

@@ -83,8 +83,8 @@ def message(session: Session, rfc_message_id: str) -> Message:
 
 @pytest.mark.usefixtures("groups")
 class TestList:
-    def test_latest_first(self, viewer: TestClient) -> None:
-        assert listed(viewer) == [
+    def test_latest_first(self, admin: TestClient) -> None:
+        assert listed(admin) == [
             "Offer <e1@x>",
             "Offer <s1@x>",
             "Offer <n2@x>",
@@ -94,8 +94,8 @@ class TestList:
             "Automatic reply: away",
         ]
 
-    def test_item(self, viewer: TestClient, db_session: Session, groups: dict) -> None:
-        item = viewer.get("/api/exclusions", params={"page_size": 1}).json()["items"][0]
+    def test_item(self, admin: TestClient, db_session: Session, groups: dict) -> None:
+        item = admin.get("/api/exclusions", params={"page_size": 1}).json()["items"][0]
         e1 = message(db_session, "<e1@x>")
 
         assert item == {
@@ -116,37 +116,37 @@ class TestList:
             },
         }
 
-    def test_kind(self, viewer: TestClient) -> None:
-        assert len(listed(viewer, kind="marketing")) == 4
-        assert listed(viewer, kind="system_notification") == [
+    def test_kind(self, admin: TestClient) -> None:
+        assert len(listed(admin, kind="marketing")) == 4
+        assert listed(admin, kind="system_notification") == [
             BOUNCE,
             "Automatic reply: away",
             "Automatic reply: away",
         ]
 
-    def test_group(self, viewer: TestClient, groups: dict[str, MailGroup]) -> None:
-        assert listed(viewer, group_id=groups[SUPPORT].id) == [BOUNCE]
-        assert len(listed(viewer, group_id=groups[SALES].id)) == 6
+    def test_group(self, admin: TestClient, groups: dict[str, MailGroup]) -> None:
+        assert listed(admin, group_id=groups[SUPPORT].id) == [BOUNCE]
+        assert len(listed(admin, group_id=groups[SALES].id)) == 6
 
-    def test_dates(self, viewer: TestClient) -> None:
-        assert listed(viewer, date_to="2026-11-01") == ["Automatic reply: away"]
-        assert len(listed(viewer, date_from="2026-11-02", date_to="2026-11-02")) == 6
+    def test_dates(self, admin: TestClient) -> None:
+        assert listed(admin, date_to="2026-11-01") == ["Automatic reply: away"]
+        assert len(listed(admin, date_from="2026-11-02", date_to="2026-11-02")) == 6
 
-    def test_matches_the_overview(self, viewer: TestClient, groups: dict[str, MailGroup]) -> None:
+    def test_matches_the_overview(self, admin: TestClient, groups: dict[str, MailGroup]) -> None:
         for group in (None, SALES, SUPPORT):
             params: dict[str, Any] = {"date": "2026-11-02"}
             if group:
                 params["group_id"] = groups[group].id
-            excluded = viewer.get("/api/overview", params=params).json()["excluded"]
+            excluded = admin.get("/api/overview", params=params).json()["excluded"]
             filters = {k: v for k, v in params.items() if k != "date"}
-            body = viewer.get(
+            body = admin.get(
                 "/api/exclusions",
                 params=filters | {"date_from": "2026-11-02", "date_to": "2026-11-02"},
             ).json()
             assert body["total"] == sum(excluded.values())
 
-    def test_invalid_query(self, viewer: TestClient) -> None:
-        response = viewer.get("/api/exclusions", params={"kind": "spam"})
+    def test_invalid_query(self, admin: TestClient) -> None:
+        response = admin.get("/api/exclusions", params={"kind": "spam"})
 
         assert response.status_code == 422
 
@@ -193,6 +193,7 @@ class TestRestore:
         response = viewer.post(f"/api/exclusions/{excluded_id(db_session, '<e1@x>')}/restore")
 
         assert response.status_code == 403
+        assert viewer.get("/api/exclusions").status_code == 403
         assert exclusion_of(db_session, "<e1@x>") is not None
 
 
@@ -284,6 +285,7 @@ class TestAllow:
 
     def test_viewers_cannot_allow(self, viewer: TestClient, db_session: Session) -> None:
         assert self.allow(viewer, db_session, "<n1@x>", "sender").status_code == 403
+        assert viewer.get("/api/exclusions").status_code == 403
         assert db_session.scalar(select(FilterEntry)) is None
 
 
@@ -292,10 +294,10 @@ def test_requires_sign_in(api: TestClient) -> None:
     assert api.post("/api/exclusions/1/restore").status_code == 401
 
 
-def test_exclusion_kinds_are_listed(viewer: TestClient, db_session: Session) -> None:
+def test_exclusion_kinds_are_listed(admin: TestClient, db_session: Session) -> None:
     prepare(db_session, ad("<n1@x>", 9, "news@promo.example"))
 
-    (item,) = viewer.get("/api/exclusions").json()["items"]
+    (item,) = admin.get("/api/exclusions").json()["items"]
 
     assert item["kind"] == ExclusionKind.MARKETING.value
     assert item["message"]["groups"] == []

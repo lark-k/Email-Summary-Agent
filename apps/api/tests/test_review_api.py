@@ -188,13 +188,13 @@ def test_pending_threads_wait_for_classification(
     assert subjects(admin) == ["Pending elsewhere", "Demo elsewhere"]
 
 
-def test_viewers_do_not_see_unknown_group_mail(
-    api: TestClient, db_session: Session, groups: Any
-) -> None:
+def test_viewers_cannot_open_the_queue(api: TestClient, db_session: Session) -> None:
     sign_in(api, db_session, UserRole.VIEWER)
 
-    assert subjects(api) == []
-    assert queue(api)["counts"]["unknown_group"] == 0
+    response = api.get("/api/review")
+
+    assert response.status_code == 403
+    assert response.json() == {"error": {"code": "forbidden"}}
 
 
 def test_requires_sign_in(api: TestClient) -> None:

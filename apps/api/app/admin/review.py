@@ -15,7 +15,7 @@ from sqlalchemy import ColumnElement, Float, and_, case, cast, false, func, lite
 from sqlalchemy.orm import Session, selectinload
 
 from app.access import load_access
-from app.admin.auth import CurrentUser, DbSession
+from app.admin.auth import AdminUser, DbSession
 from app.admin.common import (
     Page,
     PageQuery,
@@ -243,7 +243,7 @@ router = APIRouter(prefix="/api")
 
 @router.get("/review", response_model=ReviewPage)
 def review(
-    user: CurrentUser,
+    user: AdminUser,
     session: DbSession,
     paging: PageQuery,
     group_id: Annotated[int | None, Query(ge=1)] = None,

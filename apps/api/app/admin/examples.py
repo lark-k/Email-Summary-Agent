@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
-from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
+from app.admin.auth import AdminUser, AppSettings, DbSession
 from app.admin.common import Page, PageQuery, count_rows
 from app.core.errors import AppError, ErrorCode
 from app.learning.configs import begin_settings_change
@@ -105,7 +105,7 @@ def build_example(
 
 @router.get("/examples", response_model=Page[ManagedExample])
 def examples(
-    user: CurrentUser,
+    user: AdminUser,
     session: DbSession,
     settings: AppSettings,
     paging: PageQuery,
@@ -157,7 +157,7 @@ def enable(
 
 
 @router.get("/example-sets/{version_id}", response_model=ExampleSetInfo)
-def example_set(version_id: int, user: CurrentUser, session: DbSession) -> ExampleSetInfo:
+def example_set(version_id: int, user: AdminUser, session: DbSession) -> ExampleSetInfo:
     version = session.get(ExampleSetVersion, version_id)
     if version is None:
         raise AppError(ErrorCode.NOT_FOUND, 404)

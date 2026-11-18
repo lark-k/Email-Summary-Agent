@@ -1,9 +1,9 @@
 """Digests: the console's daily and weekly views, issued digests with their deliveries, resend.
 
 The views are built by the digest builder the emails use, so they list the same threads in
-the same order with the same counts. An issued digest returns what was finalized and sent,
-unchanged. Resending finalizes a new revision with the current mail and rule; the worker's
-`send` job delivers it.
+the same order with the same counts. Issued digest records are admin-only and return what
+was finalized and sent, unchanged. Resending finalizes a new revision with the current mail
+and rule; the worker's `send` job delivers it.
 """
 
 from datetime import UTC, date, datetime
@@ -233,7 +233,7 @@ def weekly_view(
 
 @router.get("/digests", response_model=Page[DigestIssue])
 def digests(
-    user: CurrentUser,
+    user: AdminUser,
     session: DbSession,
     settings: AppSettings,
     paging: PageQuery,
@@ -272,7 +272,7 @@ def digests(
 
 @router.get("/digests/{digest_id}", response_model=DigestIssueDetail)
 def digest(
-    digest_id: int, user: CurrentUser, session: DbSession, settings: AppSettings
+    digest_id: int, user: AdminUser, session: DbSession, settings: AppSettings
 ) -> DigestIssueDetail:
     found = _load(session, digest_id)
     return DigestIssueDetail(

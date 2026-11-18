@@ -7,7 +7,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from app.admin.auth import AppSettings, CurrentUser, DbSession
+from app.admin.auth import AdminUser, AppSettings, DbSession
 from app.admin.review import queued_thread_ids
 from app.digest.periods import weekly_window
 from app.learning.operations import operation_metrics, week_containing
@@ -50,7 +50,7 @@ router = APIRouter(prefix="/api/metrics")
 
 @router.get("/operations", response_model=OperationMetrics)
 def operations(
-    user: CurrentUser,
+    user: AdminUser,
     session: DbSession,
     settings: AppSettings,
     week: Annotated[date | None, Query()] = None,
@@ -65,7 +65,7 @@ def operations(
 
 @router.get("/trend", response_model=MetricsTrend)
 def trend(
-    user: CurrentUser,
+    user: AdminUser,
     session: DbSession,
     settings: AppSettings,
     weeks: Annotated[int, Query(ge=1, le=MAX_TREND_WEEKS)] = 8,

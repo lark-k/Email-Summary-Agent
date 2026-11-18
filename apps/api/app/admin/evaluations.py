@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
+from app.admin.auth import AdminUser, AppSettings, DbSession
 from app.admin.batch_jobs import (
     BatchJobInfo,
     Runner,
@@ -105,7 +105,7 @@ def _target(session: Session, target: Target) -> tuple[EffectiveConfig, int | No
 
 
 @router.get("", response_model=Page[EvalRunInfo])
-def evaluations(user: CurrentUser, session: DbSession, paging: PageQuery) -> Page[EvalRunInfo]:
+def evaluations(user: AdminUser, session: DbSession, paging: PageQuery) -> Page[EvalRunInfo]:
     query = select(EvalRun)
     rows = session.scalars(paging.apply(query.order_by(EvalRun.id.desc())))
     return paging.wrap([EvalRunInfo.model_validate(r) for r in rows], count_rows(session, query))
@@ -114,7 +114,7 @@ def evaluations(user: CurrentUser, session: DbSession, paging: PageQuery) -> Pag
 @router.get("/estimate", response_model=EvaluationEstimate)
 def estimate(
     target: Target,
-    user: CurrentUser,
+    user: AdminUser,
     session: DbSession,
     settings: AppSettings,
     factory: SessionFactory,
@@ -187,7 +187,7 @@ def start(
 
 
 @router.get("/comparison", response_model=Comparison)
-def comparison(user: CurrentUser, session: DbSession, settings: AppSettings) -> Comparison:
+def comparison(user: AdminUser, session: DbSession, settings: AppSettings) -> Comparison:
     """The latest baseline and candidate runs on the candidate's example set, and the gate."""
     begin_settings_change(session, settings)
     session.commit()

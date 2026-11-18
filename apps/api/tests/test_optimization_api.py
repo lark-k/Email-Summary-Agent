@@ -54,6 +54,10 @@ def test_pending_permissions_and_validation(api: TestClient, db_session: Session
     assert api.get("/api/annotations/pending").status_code == 401
     assert api.get("/api/configs/diff").status_code == 401
     sign_in(api, db_session, UserRole.VIEWER)
+    assert api.get("/api/annotations/pending").status_code == 403
+    assert api.get("/api/configs/diff").status_code == 403
+    api.post("/api/auth/logout")
+    sign_in(api, db_session, UserRole.ADMIN)
     assert pending(api)["items"] == []
     assert api.get("/api/annotations/pending", params={"stage": "bogus"}).status_code == 422
 

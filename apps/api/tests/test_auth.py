@@ -254,6 +254,26 @@ class TestSession:
         assert other.get("/api/me").status_code == 200
         assert len(sessions(db_session)) == 1
 
+    def test_signing_in_ends_the_cookie_already_presented(
+        self, api: TestClient, db_session: Session
+    ) -> None:
+        first = sign_in(api, db_session, UserRole.VIEWER)
+        stale = api.cookies[SESSION_COOKIE]
+        second = add_user(db_session, "other@example.com", UserRole.ADMIN)
+        response = api.post("/api/auth/login", json={"email": "not-a-user@example.com"})
+
+        assert response.status_code == 401
+        assert api.get("/api/me").json()["id"] == first.id
+        response = api.post("/api/auth/login", json={"email": second.email})
+
+        assert response.status_code == 200
+        assert api.get("/api/me").json()["id"] == second.id
+        other = TestClient(api.app, raise_server_exceptions=False)
+        other.cookies.set(SESSION_COOKIE, stale)
+        assert other.get("/api/me").status_code == 401
+        assert other.get("/api/threads").status_code == 401
+        assert [row.user_id for row in sessions(db_session)] == [second.id]
+
     def test_logout_without_session(self, api: TestClient) -> None:
         assert api.post("/api/auth/logout").status_code == 204
 

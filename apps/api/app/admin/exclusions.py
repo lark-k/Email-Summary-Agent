@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
+from app.admin.auth import AdminUser, AppSettings, DbSession
 from app.admin.common import (
     GroupInfo,
     Page,
@@ -148,7 +148,7 @@ router = APIRouter(prefix="/api")
 
 @router.get("/exclusions", response_model=Page[ExclusionItem])
 def exclusions(
-    user: CurrentUser,
+    user: AdminUser,
     session: DbSession,
     settings: AppSettings,
     paging: PageQuery,

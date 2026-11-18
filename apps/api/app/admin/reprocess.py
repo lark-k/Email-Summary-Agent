@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
+from app.admin.auth import AdminUser, AppSettings, DbSession
 from app.admin.batch_jobs import BatchJobInfo, Runner, SessionFactory, guarded, token_budget
 from app.admin.common import Page, PageQuery, count_rows, days_window, invalid
 from app.learning.batch import BatchLimits, judge_plan
@@ -105,7 +105,7 @@ def _info(session: Session, rows: list[ReprocessProposal]) -> list[ProposalInfo]
 def estimate(
     date_from: date,
     date_to: date,
-    user: CurrentUser,
+    user: AdminUser,
     session: DbSession,
     settings: AppSettings,
     factory: SessionFactory,
@@ -183,7 +183,7 @@ def start(
 
 @router.get("/proposals", response_model=Page[ProposalInfo])
 def proposals(
-    user: CurrentUser,
+    user: AdminUser,
     session: DbSession,
     paging: PageQuery,
     status: ProposalStatus | None = "pending",

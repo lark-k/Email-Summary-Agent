@@ -7,7 +7,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 
-from app.admin.auth import CurrentUser, DbSession
+from app.admin.auth import AdminUser, DbSession
 from app.admin.common import Page, PageQuery, count_rows
 from app.models import JobRun
 from app.models.enums import JobStatus
@@ -34,7 +34,7 @@ router = APIRouter(prefix="/api")
 
 @router.get("/jobs", response_model=Page[JobRunInfo])
 def jobs(
-    user: CurrentUser,
+    user: AdminUser,
     session: DbSession,
     paging: PageQuery,
     job_name: Annotated[list[str] | None, Query(max_length=64)] = None,

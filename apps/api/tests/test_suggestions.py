@@ -364,8 +364,8 @@ def test_permissions_paging_and_validation(api: TestClient, db_session: Session)
     )
     api.post("/api/auth/logout")
     sign_in(api, db_session, UserRole.VIEWER)
-    assert api.get("/api/suggestions").status_code == 200
-    assert api.get(f"/api/suggestions/{row['id']}").status_code == 200
+    assert api.get("/api/suggestions").status_code == 403
+    assert api.get(f"/api/suggestions/{row['id']}").status_code == 403
     for path in [
         "/api/suggestions/mine",
         f"/api/suggestions/{row['id']}/accept",

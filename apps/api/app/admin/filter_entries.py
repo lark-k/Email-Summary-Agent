@@ -14,7 +14,7 @@ from pydantic_core import PydanticCustomError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
+from app.admin.auth import AdminUser, AppSettings, DbSession
 from app.admin.common import clean_domain, clean_email, conflict, invalid
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
@@ -140,7 +140,7 @@ router = APIRouter(prefix="/api/settings")
 
 @router.get("/filters", response_model=list[FilterItem])
 def filters(
-    user: CurrentUser,
+    user: AdminUser,
     session: DbSession,
     settings: AppSettings,
     action: FilterAction | None = None,

@@ -13,7 +13,7 @@ START = datetime(2026, 11, 12, 0, 0, tzinfo=UTC)
 
 @pytest.fixture
 def viewer(api: TestClient, db_session: Session) -> TestClient:
-    sign_in(api, db_session, UserRole.VIEWER)
+    sign_in(api, db_session, UserRole.ADMIN)
     return api
 
 

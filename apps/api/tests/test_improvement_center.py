@@ -357,14 +357,21 @@ def test_discard_disables_a_group_in_use_and_reports_it(
     assert state(admin)["candidate"] is None
 
 
-def test_viewers_read_but_cannot_act(api: TestClient, db_session: Session, runner: Runner) -> None:
+def test_viewers_cannot_read_or_act(api: TestClient, db_session: Session, runner: Runner) -> None:
     assert api.get("/api/evaluations/comparison").status_code == 401
     sign_in(api, db_session, UserRole.VIEWER)
-    assert api.get("/api/evaluations/comparison").status_code == 200
-    assert api.get("/api/batch-jobs").status_code == 200
-    assert api.get("/api/reprocess/proposals").status_code == 200
-    assert api.get("/api/metrics/trend").status_code == 200
-    assert api.get("/api/configs/history").status_code == 200
+    for path in (
+        "/api/evaluations/comparison",
+        "/api/evaluations",
+        "/api/batch-jobs",
+        "/api/reprocess/proposals",
+        "/api/metrics/trend",
+        "/api/metrics/operations",
+        "/api/configs/history",
+        "/api/examples",
+        "/api/suggestions",
+    ):
+        assert api.get(path).status_code == 403, path
     window = {"date_from": "2026-11-01", "date_to": "2026-11-02"}
     for path, body in [
         ("/api/evaluations", {"target": "active"}),
@@ -378,5 +385,7 @@ def test_viewers_read_but_cannot_act(api: TestClient, db_session: Session, runne
         ("/api/suggestions/1/revoke", None),
     ]:
         assert api.post(path, json=body).status_code == 403, path
+    api.post("/api/auth/logout")
+    sign_in(api, db_session, UserRole.ADMIN)
     assert api.get("/api/metrics/trend", params={"weeks": 0}).status_code == 422
     assert api.get("/api/metrics/trend", params={"weeks": 27}).status_code == 422

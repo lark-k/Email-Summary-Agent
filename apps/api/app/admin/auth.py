@@ -2,8 +2,8 @@
 
 The `app_user` table is the allow list. `AUTH_MODE=dev` signs in any enabled user by
 email alone and is meant for local development only. A session is a random token in an
-HttpOnly cookie; the database keeps only its SHA-256 and expiry, so signing out or
-disabling the user ends it at once.
+HttpOnly cookie; the database keeps only its SHA-256 and expiry. Signing out, signing
+in over that cookie, or disabling the user ends it at once.
 """
 
 import hashlib
@@ -139,7 +139,11 @@ def auth_config(settings: AppSettings) -> AuthConfig:
 
 @router.post("/auth/login", response_model=UserProfile)
 def login(
-    body: LoginRequest, response: Response, session: DbSession, settings: AppSettings
+    body: LoginRequest,
+    request: Request,
+    response: Response,
+    session: DbSession,
+    settings: AppSettings,
 ) -> UserProfile:
     if settings.auth_mode != "dev":
         raise AppError(ErrorCode.NOT_FOUND, 404)
@@ -151,6 +155,9 @@ def login(
     if user is None or not user.enabled:
         logger.info("login_failed", mode="dev")
         raise AppError(ErrorCode.LOGIN_FAILED, 401)
+    previous = request.cookies.get(SESSION_COOKIE)
+    if previous:
+        end_session(session, previous)
     ttl = timedelta(hours=settings.session_ttl_hours)
     token = start_session(session, user, ttl=ttl, now=_utcnow())
     from app.learning.audit import record

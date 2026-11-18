@@ -67,13 +67,13 @@ def add(api: TestClient, action: str, target: str, value: str) -> Any:
 
 class TestList:
     def test_environment_entries_first_within_each_kind(
-        self, viewer: TestClient, db_session: Session
+        self, admin: TestClient, db_session: Session
     ) -> None:
         store(db_session, "block", "keyword", "Clearance")
         store(db_session, "allow", "domain", "friends.example")
         store(db_session, "allow", "sender", "news@friends.example")
 
-        items = viewer.get("/api/settings/filters").json()
+        items = admin.get("/api/settings/filters").json()
 
         assert [(i["action"], i["target"], i["value"], i["source"]) for i in items] == [
             ("allow", "sender", "partner@vendor.example", "environment"),
@@ -86,10 +86,10 @@ class TestList:
         assert items[0]["id"] is None and items[0]["created_at"] is None
         assert items[1]["id"] is not None and items[1]["created_at"] is not None
 
-    def test_filtered_by_action_and_target(self, viewer: TestClient, db_session: Session) -> None:
+    def test_filtered_by_action_and_target(self, admin: TestClient, db_session: Session) -> None:
         store(db_session, "block", "keyword", "Clearance")
 
-        items = viewer.get(
+        items = admin.get(
             "/api/settings/filters", params={"action": "block", "target": "keyword"}
         ).json()
 
@@ -224,6 +224,7 @@ class TestDelete:
 def test_viewers_cannot_change(viewer: TestClient, db_session: Session) -> None:
     entry = store(db_session, "allow", "domain", "friends.example")
 
+    assert viewer.get("/api/settings/filters").status_code == 403
     assert add(viewer, "block", "domain", "spam.example").status_code == 403
     assert (
         viewer.patch(f"/api/settings/filters/{entry.id}", json={"value": "x.example"}).status_code

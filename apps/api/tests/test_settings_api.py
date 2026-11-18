@@ -52,8 +52,8 @@ def errors(response: Any) -> list[dict[str, str]]:
 
 
 class TestGeneral:
-    def test_environment_values_while_nothing_is_saved(self, viewer: TestClient) -> None:
-        response = viewer.get("/api/settings/general")
+    def test_environment_values_while_nothing_is_saved(self, admin: TestClient) -> None:
+        response = admin.get("/api/settings/general")
 
         assert response.status_code == 200
         assert response.json() == DEFAULTS | {
@@ -130,6 +130,7 @@ class TestGeneral:
         response = viewer.patch("/api/settings/general", json={"log_retention_days": 30})
 
         assert response.status_code == 403
+        assert viewer.get("/api/settings/general").status_code == 403
         assert db_session.get(AppSetting, 1) is None
 
 
@@ -277,10 +278,10 @@ class TestGroups:
 
 
 class TestPriorities:
-    def test_every_category_in_display_order(self, viewer: TestClient, db_session: Session) -> None:
+    def test_every_category_in_display_order(self, admin: TestClient, db_session: Session) -> None:
         seed_threads(db_session)
 
-        items = viewer.get("/api/settings/priorities").json()
+        items = admin.get("/api/settings/priorities").json()
 
         categories = db_session.scalars(select(Category).order_by(Category.sort_order)).all()
         assert [i["category"] for i in items] == [c.code for c in categories]
@@ -332,6 +333,7 @@ class TestPriorities:
         response = viewer.put("/api/settings/priorities/demo", json={"priority": "high"})
 
         assert response.status_code == 403
+        assert viewer.get("/api/settings/priorities").status_code == 403
 
     def priority(self, session: Session, rfc_message_id: str) -> Priority | None:
         session.expire_all()

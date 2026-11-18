@@ -4,7 +4,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Category, Classification, Customer, MailGroup, Thread
+from app.models import (
+    Category,
+    Classification,
+    ConfigState,
+    Customer,
+    EffectiveConfig,
+    MailGroup,
+    Thread,
+)
 from app.models.enums import UserRole
 from app.models.scope import DepartmentScope
 from tests.api_utils import sign_in
@@ -68,7 +76,10 @@ def test_scopes_combine_with_or_across_and_within_each_dimension(
         select(Classification).where(Classification.thread_id == quote_sales)
     )
     assert stored is not None and stored.category_id == quote.id and stored.customer == "Contoso"
-    assert ok(api.get("/api/configs"))["active"]["content_hash"] == before
+    state = db_session.get(ConfigState, 1)
+    assert state is not None
+    active = db_session.get(EffectiveConfig, state.active_id)
+    assert active is not None and active.content_hash == before
 
 
 def test_direct_annotation_id_of_a_hidden_thread_is_not_found(

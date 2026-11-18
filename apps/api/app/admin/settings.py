@@ -1,8 +1,9 @@
 """Editable console settings; processing changes create candidate snapshots.
 
-Both roles read the working copy; only admins edit it. Processing continues with the
-active snapshot until a gated activation. Send time and retention are operational
-settings outside the processing snapshot and retain their existing behavior.
+Both roles can read mail groups, which the overview, threads and digests use as filters.
+General settings and priorities are admin-only, and only admins edit anything. Processing
+continues with the active snapshot until a gated activation. Send time and retention are
+operational settings outside the processing snapshot and retain their existing behavior.
 """
 
 from datetime import datetime, time
@@ -191,7 +192,7 @@ router = APIRouter(prefix="/api/settings")
 
 
 @router.get("/general", response_model=GeneralSettings)
-def general(user: CurrentUser, session: DbSession, settings: AppSettings) -> GeneralSettings:
+def general(user: AdminUser, session: DbSession, settings: AppSettings) -> GeneralSettings:
     return _general(session, settings)
 
 
@@ -272,7 +273,7 @@ def update_group(
 
 
 @router.get("/priorities", response_model=list[CategoryPriority])
-def priorities(user: CurrentUser, session: DbSession) -> list[CategoryPriority]:
+def priorities(user: AdminUser, session: DbSession) -> list[CategoryPriority]:
     """The default priority of every category, in display order."""
     rows = session.execute(
         select(Category, PriorityRule.priority)

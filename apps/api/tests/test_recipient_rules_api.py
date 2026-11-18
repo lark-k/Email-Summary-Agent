@@ -43,14 +43,14 @@ def fetch(session: Session, rule_id: int) -> RecipientRule | None:
 
 class TestList:
     def test_rules_with_their_scope(
-        self, viewer: TestClient, db_session: Session, sales: MailGroup
+        self, admin: TestClient, db_session: Session, sales: MailGroup
     ) -> None:
         demo = db_session.scalar(select(Category).where(Category.code == "demo"))
         assert demo is not None
         rule(db_session, name="Weekly all", period=DigestPeriod.WEEKLY, enabled=False)
         rule(db_session, name="Sales demos", mail_group_id=sales.id, category_id=demo.id)
 
-        items = viewer.get("/api/settings/recipient-rules").json()
+        items = admin.get("/api/settings/recipient-rules").json()
 
         assert [(r["name"], r["period"], r["enabled"]) for r in items] == [
             ("Sales demos", "daily", True),
@@ -206,6 +206,7 @@ class TestDelete:
 def test_viewers_cannot_change(viewer: TestClient, db_session: Session) -> None:
     found = rule(db_session)
 
+    assert viewer.get("/api/settings/recipient-rules").status_code == 403
     assert viewer.post("/api/settings/recipient-rules", json={}).status_code == 403
     assert viewer.patch(f"/api/settings/recipient-rules/{found.id}", json={}).status_code == 403
     assert viewer.delete(f"/api/settings/recipient-rules/{found.id}").status_code == 403

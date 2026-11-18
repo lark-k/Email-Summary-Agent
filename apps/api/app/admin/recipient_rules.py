@@ -1,6 +1,6 @@
 """Recipient rules: who receives which digest, set up in the console.
 
-Both roles can read them; only admins change them. A change applies from the next digest;
+Only admins can read or change them. A change applies from the next digest;
 issued digests keep the rule as it was in their snapshot. A rule that has digests cannot be
 deleted, only disabled, so its delivery history stays.
 """
@@ -14,7 +14,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.admin.auth import AdminUser, CurrentUser, DbSession
+from app.admin.auth import AdminUser, DbSession
 from app.admin.common import NOT_NULL, Email, GroupInfo, Name, conflict, invalid, unique
 from app.core.errors import AppError, ErrorCode
 from app.models import Category, Digest, MailGroup, RecipientRule
@@ -124,7 +124,7 @@ router = APIRouter(prefix="/api/settings")
 
 
 @router.get("/recipient-rules", response_model=list[RecipientRuleItem])
-def recipient_rules(user: CurrentUser, session: DbSession) -> list[RecipientRuleItem]:
+def recipient_rules(user: AdminUser, session: DbSession) -> list[RecipientRuleItem]:
     rows = session.scalars(
         select(RecipientRule)
         .options(selectinload(RecipientRule.mail_group), selectinload(RecipientRule.category))

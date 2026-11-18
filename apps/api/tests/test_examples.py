@@ -432,10 +432,11 @@ def test_example_api_permissions_and_paging(api: TestClient, db_session: Session
     assert len(result["items"]) == 1 and result["total"] == 2
     assert api.get("/api/examples?example_set_version_id=999999999").status_code == 404
     assert api.get("/api/example-sets/999999999").status_code == 404
+    version_id = version(api)
     api.post("/api/auth/logout")
     sign_in(api, db_session, UserRole.VIEWER)
-    assert api.get("/api/examples").status_code == 200
-    assert api.get(f"/api/example-sets/{version(api)}").status_code == 200
+    assert api.get("/api/examples").status_code == 403
+    assert api.get(f"/api/example-sets/{version_id}").status_code == 403
     assert api.post(f"/api/examples/from-confirmation/{decision['id']}").status_code == 403
 
 

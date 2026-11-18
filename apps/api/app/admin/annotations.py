@@ -113,7 +113,7 @@ def export_annotations(user: AdminUser, session: DbSession) -> Response:
 
 @router.get("/annotations/pending", response_model=Page[PendingAnnotation])
 def pending_annotations(
-    user: CurrentUser, session: DbSession, paging: PageQuery, stage: Stage | None = None
+    user: AdminUser, session: DbSession, paging: PageQuery, stage: Stage | None = None
 ) -> Page[PendingAnnotation]:
     """Corrections in effect that wait for an administrator to confirm their purpose."""
     query = select(Annotation).where(

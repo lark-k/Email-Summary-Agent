@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.admin.auth import AdminUser, CurrentUser, DbSession
+from app.admin.auth import AdminUser, DbSession
 from app.admin.common import Page, PageQuery, count_rows
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
@@ -113,7 +113,7 @@ router = APIRouter(prefix="/api/batch-jobs")
 
 @router.get("", response_model=Page[BatchJobInfo])
 def batch_jobs(
-    user: CurrentUser, session: DbSession, paging: PageQuery, kind: Kind | None = None
+    user: AdminUser, session: DbSession, paging: PageQuery, kind: Kind | None = None
 ) -> Page[BatchJobInfo]:
     query = select(BatchJob)
     if kind is not None:
@@ -125,7 +125,7 @@ def batch_jobs(
 
 
 @router.get("/{job_id}", response_model=BatchJobInfo)
-def batch_job(job_id: int, user: CurrentUser, session: DbSession) -> BatchJobInfo:
+def batch_job(job_id: int, user: AdminUser, session: DbSession) -> BatchJobInfo:
     job = session.get(BatchJob, job_id)
     if job is None:
         raise AppError(ErrorCode.NOT_FOUND, 404)
