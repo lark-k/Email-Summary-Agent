@@ -4,32 +4,31 @@ import { CalendarDays, CloudOff, Globe2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
-import { useOverview } from '@/api/overview';
+import type { CustomerFilter } from '@/api/overview';
+import { UNASSIGNED, useOverview } from '@/api/overview';
 import { describeError } from '@/app/errorMessage';
+import { customerOf, positive } from '@/app/urlParams';
 import { PageHeader } from '@/components/PageHeader';
 import { Panel, PanelHeader } from '@/components/Panel';
 import { StatusScreen } from '@/components/StatusScreen';
 
 import { CategoryBreakdown } from './CategoryBreakdown';
 import { parseDay, todayIn } from './chart';
+import { CustomerBreakdown } from './CustomerBreakdown';
 import { ExcludedCard } from './ExcludedCard';
 import { KpiCards } from './KpiCards';
 import { OverviewFilters } from './OverviewFilters';
 import styles from './OverviewPage.module.css';
 import { TrendChart } from './TrendChart';
 
-function parseGroup(value: string | null): number | undefined {
-  const id = Number(value);
-  return Number.isInteger(id) && id > 0 ? id : undefined;
-}
-
-/** One business day at a glance; the day and group live in the URL, so a view can be shared. */
+/** One business day at a glance; the day and scope live in the URL, so a view can be shared. */
 export function OverviewPage() {
   const { t } = useTranslation();
   const [search, setSearch] = useSearchParams();
   const date = parseDay(search.get('date'));
-  const groupId = parseGroup(search.get('group'));
-  const overview = useOverview({ date, groupId });
+  const groupId = positive(search.get('group'));
+  const customer = customerOf(search.get('customer'));
+  const overview = useOverview({ date, groupId, customer });
   const { data } = overview;
   const today = data ? todayIn(data.timezone) : undefined;
 
@@ -48,6 +47,18 @@ export function OverviewPage() {
   // Today is the API's default, so the address stays clean and keeps following the calendar.
   const selectDate = (day: string) => update({ date: day === today ? undefined : day });
   const selectGroup = (id: number | undefined) => update({ group: id ? String(id) : undefined });
+  const selectCustomer = (next: CustomerFilter | undefined) =>
+    update({ customer: next ? String(next) : undefined });
+  const threadsLink = (next: CustomerFilter) => {
+    const params = new URLSearchParams();
+    if (groupId) params.set('group', String(groupId));
+    params.set('customer', String(next));
+    return `/threads?${params}`;
+  };
+  const customerName =
+    customer === UNASSIGNED
+      ? t('customers.unassigned')
+      : (data?.customers.find((row) => row.id === customer)?.name ?? t('customers.filter.all'));
 
   return (
     <>
@@ -59,8 +70,10 @@ export function OverviewPage() {
             date={date ?? data?.date}
             today={today}
             groupId={groupId}
+            customer={customer}
             onDateChange={selectDate}
             onGroupChange={selectGroup}
+            onCustomerChange={selectCustomer}
           />
         }
       />
@@ -73,6 +86,8 @@ export function OverviewPage() {
               <strong>{dayjs(data.date).format(t('overview.formats.day'))}</strong>
               <span className={styles.scopeDot} aria-hidden="true" />
               {data.group?.name ?? t('overview.filters.allGroups')}
+              <span className={styles.scopeDot} aria-hidden="true" />
+              {customerName}
             </span>
             <span className={styles.scopeItem} data-muted>
               <Globe2 size={14} aria-hidden="true" />
@@ -96,7 +111,14 @@ export function OverviewPage() {
             <ExcludedCard data={data} index={5} />
           </div>
 
-          <CategoryBreakdown categories={data.categories} total={data.total} index={6} />
+          <CustomerBreakdown
+            customers={data.customers}
+            selected={customer}
+            threadsLink={threadsLink}
+            onSelect={selectCustomer}
+            index={6}
+          />
+          <CategoryBreakdown categories={data.categories} total={data.total} index={7} />
         </div>
       ) : overview.error ? (
         <StatusScreen
@@ -116,6 +138,11 @@ export function OverviewPage() {
               {groupId && (
                 <Button onClick={() => selectGroup(undefined)}>
                   {t('overview.error.allGroups')}
+                </Button>
+              )}
+              {customer && (
+                <Button onClick={() => selectCustomer(undefined)}>
+                  {t('overview.error.allCustomers')}
                 </Button>
               )}
             </>

@@ -1,4 +1,5 @@
 import { ArrowUpRight, BellOff, CalendarDays, Globe2, Info, Megaphone } from 'lucide-react';
+import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -30,6 +31,8 @@ export function ScopeBar({ period, scope, categoryName, timezone }: ScopeBarProp
         <span className={styles.scopeDot} aria-hidden="true" />
         {scope.group?.name ?? t('overview.filters.allGroups')}
         <span className={styles.scopeDot} aria-hidden="true" />
+        {scopeCustomer(scope, t)}
+        <span className={styles.scopeDot} aria-hidden="true" />
         {categoryName ?? t('digests.filters.allCategories')}
       </span>
       <span className={styles.scopeItem} data-muted>
@@ -39,6 +42,11 @@ export function ScopeBar({ period, scope, categoryName, timezone }: ScopeBarProp
       <span className={styles.progress} aria-hidden="true" />
     </div>
   );
+}
+
+function scopeCustomer(scope: Pick<DigestScope, 'customer' | 'unassigned'>, t: TFunction): string {
+  if (scope.unassigned) return t('customers.unassigned');
+  return scope.customer?.name ?? t('customers.filter.all');
 }
 
 /** Says what the priority filter leaves out, since the counts beside it do not follow it. */

@@ -134,7 +134,11 @@
     "unassigned": "未归属",
     "toConfirm": "待确认",
     "conflictHint": "规则同时指向多个客户（{{names}}），会话保持未归属，等管理员确认。",
-    "keyCustomer": "重点客户"
+    "keyCustomer": "重点客户",
+    "filter": {
+      "label": "客户",
+      "all": "全部客户"
+    }
   },
   "statuses": {
     "new": "新",
@@ -332,10 +336,28 @@
       "title": "按类别",
       "subtitle": "当天 {{active}} / {{total}} 个类别有会话"
     },
+    "customers": {
+      "title": "按客户",
+      "subtitle": "当天和近 14 天的会话数。同一客户的多个域名合并计为一个客户。",
+      "hint": "点击客户可只看该客户",
+      "hintSelected": "再次点击查看全部客户",
+      "customer": "客户",
+      "threads": "会话",
+      "unreplied": "未回复",
+      "trend": "近 14 天",
+      "trendLabel_one": "{{name}}：近 14 天 {{total}} 个会话",
+      "trendLabel_other": "{{name}}：近 14 天 {{total}} 个会话",
+      "open": "会话",
+      "openOne": "打开 {{name}} 的会话",
+      "empty": "近 14 天没有客户邮件",
+      "more": "显示全部 {{count}} 个",
+      "less": "收起"
+    },
     "error": {
       "title": "总览加载失败",
       "retry": "重试",
-      "allGroups": "查看全部 Group"
+      "allGroups": "查看全部 Group",
+      "allCustomers": "查看全部客户"
     }
   },
   "threads": {
@@ -700,7 +722,7 @@
       "empty": {
         "title": "当天没有客户邮件",
         "hint": "这一天的摘要没有内容；设置了「无内容不发送」的规则不会发出。",
-        "filteredHint": "当前范围内没有会话，可以换一个 Group 或类别。"
+        "filteredHint": "当前范围内没有会话，可以换一个 Group、客户或类别。"
       },
       "noPriority": {
         "title": "所选优先级下没有会话",

@@ -11,16 +11,20 @@ import {
 describe('digest state', () => {
   it('reads the scope and drops what is malformed', () => {
     const search = new URLSearchParams(
-      'group=2&category=quote_new&priority=high&priority=urgent&priority=high',
+      'group=2&category=quote_new&customer=3&priority=high&priority=urgent&priority=high',
     );
     expect(readDigestFilters(search)).toEqual({
       groupId: 2,
       category: 'quote_new',
+      customer: 3,
       priorities: ['high'],
     });
-    expect(readDigestFilters(new URLSearchParams('group=-1&category=Quote%20New'))).toEqual({
+    expect(
+      readDigestFilters(new URLSearchParams('group=-1&category=Quote%20New&customer=none')),
+    ).toEqual({
       groupId: undefined,
       category: undefined,
+      customer: undefined,
       priorities: [],
     });
   });
@@ -31,11 +35,20 @@ describe('digest state', () => {
   });
 
   it('writes the scope back and counts the active filters', () => {
-    const filters = { groupId: 1, category: 'demo', priorities: ['high', 'low'] as const };
+    const filters = {
+      groupId: 1,
+      category: 'demo',
+      customer: 'unassigned' as const,
+      priorities: ['high', 'low'] as const,
+    };
     const search = new URLSearchParams();
     writeDigestFilters(search, { ...filters, priorities: [...filters.priorities] });
-    expect(search.toString()).toBe('group=1&category=demo&priority=high&priority=low');
-    expect(activeDigestFilters({ ...filters, priorities: [] })).toBe(2);
+    expect(search.toString()).toBe(
+      'group=1&category=demo&customer=unassigned&priority=high&priority=low',
+    );
+    expect(readDigestFilters(search).customer).toBe('unassigned');
+    expect(activeDigestFilters({ ...filters, priorities: [] })).toBe(3);
+    expect(activeDigestFilters({ ...filters, customer: undefined, priorities: [] })).toBe(2);
   });
 
   it('turns any day of a week into its Monday', () => {

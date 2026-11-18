@@ -1,3 +1,5 @@
+import type { CustomerFilter } from '@/api/overview';
+import { UNASSIGNED } from '@/api/overview';
 import { parseDay } from '@/pages/overview/chart';
 
 export const PAGE_SIZES = [10, 20, 50, 100] as const;
@@ -7,6 +9,11 @@ export const DEFAULT_PAGE_SIZE = 20;
 export function positive(value: string | null): number | undefined {
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/** A customer id, or `unassigned` for the threads without one. */
+export function customerOf(value: string | null): CustomerFilter | undefined {
+  return value === UNASSIGNED ? UNASSIGNED : positive(value);
 }
 
 /** The known values among `values`, each once, in their order. */

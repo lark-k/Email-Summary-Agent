@@ -2,7 +2,9 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 
 import type { Page } from './client';
 import { api } from './client';
-import type { CategoryCount, Priority } from './overview';
+import type { CustomerRef } from './customers';
+import type { CategoryCount, CustomerFilter, Priority } from './overview';
+import { customerQuery } from './overview';
 import type { ThreadStatus } from './threads';
 
 export type DigestPeriod = 'daily' | 'weekly';
@@ -47,6 +49,9 @@ export interface ExcludedCounts {
 export interface DigestScope {
   group: GroupRef | null;
   category: string | null;
+  /** Null with `unassigned` set means the threads without a customer. */
+  customer: CustomerRef | null;
+  unassigned: boolean;
 }
 
 export interface CategorySection {
@@ -101,6 +106,7 @@ export interface WeeklyDigest {
 interface ScopeParams {
   groupId?: number;
   category?: string;
+  customer?: CustomerFilter;
   /** Narrows the listed threads only; the counts stay those of the scope, as in the email. */
   priorities?: readonly Priority[];
 }
@@ -182,6 +188,7 @@ export const digestKeys = {
 const scopeQuery = (params: ScopeParams) => ({
   group_id: params.groupId,
   category: params.category,
+  ...customerQuery(params.customer),
   priority: params.priorities,
 });
 

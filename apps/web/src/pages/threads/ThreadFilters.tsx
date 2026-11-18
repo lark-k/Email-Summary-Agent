@@ -8,6 +8,7 @@ import { PRIORITIES } from '@/api/overview';
 import { useGroups, useOfficialCategories } from '@/api/settings';
 import type { ThreadStatus } from '@/api/threads';
 import { THREAD_STATUSES } from '@/api/threads';
+import { CustomerSelect } from '@/components/CustomerSelect';
 import { PriorityBadge, StatusBadge } from '@/components/ThreadBadges';
 
 import type { Filters } from './listState';
@@ -48,6 +49,12 @@ export function ThreadFilters({ value, onChange }: ThreadFiltersProps) {
         prefix={<Users size={15} className={styles.selectIcon} aria-hidden="true" />}
         aria-label={t('overview.filters.group')}
         popupMatchSelectWidth={false}
+      />
+      <CustomerSelect
+        className={styles.groupSelect}
+        iconClassName={styles.selectIcon}
+        value={value.customer}
+        onChange={(customer) => onChange({ customer })}
       />
       <DatePicker.RangePicker
         className={styles.range}

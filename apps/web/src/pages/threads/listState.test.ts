@@ -8,6 +8,7 @@ describe('thread list state', () => {
   it('defaults to the latest customer mail, first page of 20', () => {
     expect(read('')).toEqual({
       groupId: undefined,
+      customer: undefined,
       categories: [],
       priorities: [],
       statuses: [],
@@ -24,13 +25,15 @@ describe('thread list state', () => {
 
   it('round-trips every filter, the sort and the page', () => {
     const query =
-      'group=2&category=demo&category=quote_new&priority=high&status=new&status=reopened' +
-      '&review=1&from=2026-11-01&to=2026-11-12&sort=confidence&order=asc&page=3&size=50';
+      'group=2&customer=7&category=demo&category=quote_new&priority=high&status=new' +
+      '&status=reopened&review=1&from=2026-11-01&to=2026-11-12&sort=confidence&order=asc' +
+      '&page=3&size=50';
 
     const state = read(query);
 
     expect(state).toMatchObject({
       groupId: 2,
+      customer: 7,
       categories: ['demo', 'quote_new'],
       priorities: ['high'],
       statuses: ['new', 'reopened'],
@@ -43,7 +46,16 @@ describe('thread list state', () => {
       pageSize: 50,
     });
     expect(writeListState(state).toString()).toBe(query);
-    expect(activeFilters(state)).toBe(8);
+    expect(activeFilters(state)).toBe(9);
+  });
+
+  it('reads the unassigned threads as a customer of their own', () => {
+    const state = read('customer=unassigned');
+    expect(state.customer).toBe('unassigned');
+    expect(writeListState(state).toString()).toBe('customer=unassigned');
+    expect(activeFilters(state)).toBe(1);
+    expect(read('customer=0').customer).toBeUndefined();
+    expect(read('customer=Northwind').customer).toBeUndefined();
   });
 
   it('drops malformed values instead of sending them to the API', () => {

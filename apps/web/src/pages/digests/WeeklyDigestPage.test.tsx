@@ -7,7 +7,7 @@ import { weeklyDigest } from '@/test/digests';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
-import { CATEGORIES } from '@/test/threads';
+import { CATEGORIES, CUSTOMERS } from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'viewer', language: 'en' };
 
@@ -20,6 +20,7 @@ function api(weekly: Route = () => jsonResponse(weeklyDigest()), language = 'en'
     '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
     '/api/settings/groups': () => jsonResponse(GROUPS),
     '/api/categories': () => jsonResponse(CATEGORIES),
+    '/api/customers': () => jsonResponse(CUSTOMERS),
     '/api/digests/weekly': weekly,
   });
 }
@@ -90,6 +91,43 @@ describe('weekly digest page', () => {
     );
   });
 
+  it('scopes the week to a customer, keeping the week and group', async () => {
+    const fetchMock = api(({ searchParams }) =>
+      jsonResponse(
+        weeklyDigest({
+          scope: {
+            group: null,
+            category: null,
+            customer: searchParams.get('customer_id') === '2' ? { id: 2, name: 'Fabrikam' } : null,
+            unassigned: searchParams.get('unassigned') === 'true',
+          },
+        }),
+      ),
+    );
+    const { router } = renderApp('/digests/weekly?week=2026-11-02&group=2&customer=unassigned');
+    const period = await screen.findByText('Nov 2 – Nov 8, 2026');
+    expect(period.parentElement).toHaveTextContent(/Unassigned/);
+    expect(requests(fetchMock)).toEqual([
+      { week: '2026-11-02', group_id: '2', unassigned: 'true' },
+    ]);
+    expect(screen.getByRole('button', { name: /Clear \(2\)/ })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Customer' }));
+    await userEvent.click(await screen.findByTitle('Fabrikam'));
+
+    await waitFor(() =>
+      expect(router.state.location.search).toBe('?week=2026-11-02&group=2&customer=2'),
+    );
+    expect(requests(fetchMock).at(-1)).toEqual({
+      week: '2026-11-02',
+      group_id: '2',
+      customer_id: '2',
+    });
+    await waitFor(() =>
+      expect(screen.getByText('Nov 2 – Nov 8, 2026').parentElement).toHaveTextContent(/Fabrikam/),
+    );
+  });
+
   it('explains a list hidden by a priority filter without high', async () => {
     const fetchMock = api(() => jsonResponse(weeklyDigest({ unreplied_high: [] })));
     const { router } = renderApp('/digests/weekly?week=2026-11-02&priority=low');
@@ -116,6 +154,7 @@ describe('weekly digest page', () => {
 
     expect(await screen.findByText('较上周 +2')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '仍在等待回复' })).toBeInTheDocument();
-    expect(screen.getByText('11月2日 – 2026年11月8日')).toBeInTheDocument();
+    expect(screen.getByText('11月2日 – 2026年11月8日').parentElement).toHaveTextContent(/全部客户/);
+    expect(screen.getByRole('combobox', { name: '客户' })).toBeInTheDocument();
   });
 });

@@ -134,7 +134,11 @@
     "unassigned": "Unassigned",
     "toConfirm": "To confirm",
     "conflictHint": "The rules point to more than one customer ({{names}}), so the thread stays unassigned until an admin chooses.",
-    "keyCustomer": "Key customer"
+    "keyCustomer": "Key customer",
+    "filter": {
+      "label": "Customer",
+      "all": "All customers"
+    }
   },
   "statuses": {
     "new": "New",
@@ -332,10 +336,28 @@
       "title": "By category",
       "subtitle": "{{active}} of {{total}} categories have threads on this day"
     },
+    "customers": {
+      "title": "By customer",
+      "subtitle": "Threads on this day and over the last 14 days. Each customer counts once across all its domains.",
+      "hint": "Click a customer to focus the overview",
+      "hintSelected": "Click again to show all customers",
+      "customer": "Customer",
+      "threads": "Threads",
+      "unreplied": "Unreplied",
+      "trend": "Last 14 days",
+      "trendLabel_one": "{{name}}: {{total}} thread in the last 14 days",
+      "trendLabel_other": "{{name}}: {{total}} threads in the last 14 days",
+      "open": "Threads",
+      "openOne": "Open the threads of {{name}}",
+      "empty": "No customer mail in these 14 days",
+      "more": "Show all {{count}}",
+      "less": "Show fewer"
+    },
     "error": {
       "title": "The overview could not be loaded",
       "retry": "Try again",
-      "allGroups": "Show all groups"
+      "allGroups": "Show all groups",
+      "allCustomers": "Show all customers"
     }
   },
   "threads": {
@@ -700,7 +722,7 @@
       "empty": {
         "title": "No customer mail on this day",
         "hint": "The digest of this day lists nothing. Rules that skip empty digests send nothing for it.",
-        "filteredHint": "Nothing in this scope. Try another group or category."
+        "filteredHint": "Nothing in this scope. Try another group, customer or category."
       },
       "noPriority": {
         "title": "No threads at the selected priority",

@@ -7,7 +7,7 @@ import { dailyDigest } from '@/test/digests';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
-import { CATEGORIES } from '@/test/threads';
+import { CATEGORIES, CUSTOMERS } from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'viewer', language: 'en' };
 
@@ -20,6 +20,7 @@ function api(daily: Route = () => jsonResponse(dailyDigest()), language = 'en') 
     '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
     '/api/settings/groups': () => jsonResponse(GROUPS),
     '/api/categories': () => jsonResponse(CATEGORIES),
+    '/api/customers': () => jsonResponse(CUSTOMERS),
     '/api/digests/daily': daily,
   });
 }
@@ -120,6 +121,68 @@ describe('daily digest page', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /Clear \(1\)/ }));
     await waitFor(() => expect(router.state.location.search).toBe('?date=2026-11-11'));
+  });
+
+  it('narrows to a customer with the group, and the counts follow', async () => {
+    const fetchMock = api(({ searchParams }) =>
+      jsonResponse(
+        searchParams.get('customer_id') === '1'
+          ? dailyDigest({
+              scope: {
+                group: null,
+                category: null,
+                customer: { id: 1, name: 'Northwind Traders' },
+                unassigned: false,
+              },
+              sections: dailyDigest().sections.slice(0, 1),
+              total: 1,
+            })
+          : dailyDigest(),
+      ),
+    );
+    const { router } = renderApp('/digests/daily?date=2026-11-12');
+    const day = await screen.findByText('Thursday, November 12, 2026');
+    expect(day.parentElement).toHaveTextContent(/All groups\s*All customers\s*All categories/);
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Customer' }));
+    await userEvent.click(await screen.findByTitle('Northwind Traders'));
+
+    await waitFor(() => expect(router.state.location.search).toBe('?date=2026-11-12&customer=1'));
+    expect(requests(fetchMock).at(-1)).toEqual({ date: '2026-11-12', customer_id: '1' });
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Low priority' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText('Thursday, November 12, 2026').parentElement).toHaveTextContent(
+      /All groups\s*Northwind Traders\s*All categories/,
+    );
+    expect(screen.getByText('Threads in this digest').closest('section')).toHaveTextContent('1');
+
+    await userEvent.click(screen.getByRole('button', { name: /Clear \(1\)/ }));
+    await waitFor(() => expect(router.state.location.search).toBe('?date=2026-11-12'));
+  });
+
+  it('shows the unassigned threads and says when there are none', async () => {
+    const fetchMock = api(() =>
+      jsonResponse(
+        dailyDigest({
+          scope: { group: null, category: null, customer: null, unassigned: true },
+          sections: [],
+          total: 0,
+        }),
+      ),
+    );
+    renderApp('/digests/daily?date=2026-11-12&group=1&customer=unassigned');
+
+    expect(await screen.findByText('No customer mail on this day')).toBeInTheDocument();
+    expect(
+      screen.getByText('Nothing in this scope. Try another group, customer or category.'),
+    ).toBeInTheDocument();
+    expect(requests(fetchMock)).toEqual([
+      { date: '2026-11-12', group_id: '1', unassigned: 'true' },
+    ]);
+    expect(screen.getByText('Thursday, November 12, 2026').parentElement).toHaveTextContent(
+      /Unassigned/,
+    );
   });
 
   it('explains when the priority filter hides every thread of the day', async () => {

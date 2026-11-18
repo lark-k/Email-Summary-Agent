@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { Priority } from '@/api/overview';
 import { PRIORITIES } from '@/api/overview';
 import { useGroups, useOfficialCategories } from '@/api/settings';
+import { CustomerSelect } from '@/components/CustomerSelect';
 import { PriorityBadge } from '@/components/ThreadBadges';
 
 import type { DigestFilters } from './digestState';
@@ -45,6 +46,12 @@ export function DigestFilterBar({ value, onChange }: DigestFilterBarProps) {
         prefix={<Users size={15} className={styles.selectIcon} aria-hidden="true" />}
         aria-label={t('overview.filters.group')}
         popupMatchSelectWidth={false}
+      />
+      <CustomerSelect
+        className={styles.groupSelect}
+        iconClassName={styles.selectIcon}
+        value={value.customer}
+        onChange={(customer) => onChange({ customer })}
       />
       <Select
         className={styles.categorySelect}

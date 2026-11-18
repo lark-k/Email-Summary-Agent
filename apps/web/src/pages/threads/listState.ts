@@ -1,9 +1,9 @@
-import type { Priority } from '@/api/overview';
+import type { CustomerFilter, Priority } from '@/api/overview';
 import { PRIORITIES } from '@/api/overview';
 import { CATEGORY_CODE } from '@/api/settings';
 import type { SortOrder, ThreadSort, ThreadStatus } from '@/api/threads';
 import { THREAD_STATUSES } from '@/api/threads';
-import { dayRangeOf, oneOf, pageSizeOf, positive, writePaging } from '@/app/urlParams';
+import { customerOf, dayRangeOf, oneOf, pageSizeOf, positive, writePaging } from '@/app/urlParams';
 
 export const DEFAULT_SORT: ThreadSort = 'last_customer_message_at';
 export const DEFAULT_ORDER: SortOrder = 'desc';
@@ -13,6 +13,7 @@ const SORTS: readonly ThreadSort[] = ['last_customer_message_at', 'priority', 'c
 /** What the list shows; every field has a value, defaults included. */
 export interface ListState {
   groupId: number | undefined;
+  customer: CustomerFilter | undefined;
   categories: string[];
   priorities: Priority[];
   statuses: ThreadStatus[];
@@ -27,7 +28,14 @@ export interface ListState {
 
 export type Filters = Pick<
   ListState,
-  'groupId' | 'categories' | 'priorities' | 'statuses' | 'needsReview' | 'dateFrom' | 'dateTo'
+  | 'groupId'
+  | 'customer'
+  | 'categories'
+  | 'priorities'
+  | 'statuses'
+  | 'needsReview'
+  | 'dateFrom'
+  | 'dateTo'
 >;
 
 /** The list state of an address; anything malformed falls back to its default. */
@@ -36,6 +44,7 @@ export function readListState(search: URLSearchParams): ListState {
   const { dateFrom, dateTo } = dayRangeOf(search.get('from'), search.get('to'));
   return {
     groupId: positive(search.get('group')),
+    customer: customerOf(search.get('customer')),
     categories: [...new Set(search.getAll('category'))].filter((c) => CATEGORY_CODE.test(c)),
     priorities: oneOf(search.getAll('priority'), PRIORITIES),
     statuses: oneOf(search.getAll('status'), THREAD_STATUSES),
@@ -53,6 +62,7 @@ export function readListState(search: URLSearchParams): ListState {
 export function writeListState(state: ListState): URLSearchParams {
   const search = new URLSearchParams();
   if (state.groupId) search.set('group', String(state.groupId));
+  if (state.customer) search.set('customer', String(state.customer));
   for (const category of state.categories) search.append('category', category);
   for (const priority of state.priorities) search.append('priority', priority);
   for (const status of state.statuses) search.append('status', status);
@@ -71,6 +81,7 @@ export function writeListState(state: ListState): URLSearchParams {
 export function activeFilters(state: Filters): number {
   return (
     (state.groupId ? 1 : 0) +
+    (state.customer ? 1 : 0) +
     state.categories.length +
     state.priorities.length +
     state.statuses.length +
@@ -81,6 +92,7 @@ export function activeFilters(state: Filters): number {
 
 export const NO_FILTERS: Filters = {
   groupId: undefined,
+  customer: undefined,
   categories: [],
   priorities: [],
   statuses: [],

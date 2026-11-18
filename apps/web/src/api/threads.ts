@@ -3,7 +3,8 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { Page } from './client';
 import { api } from './client';
 import type { ThreadAssignment } from './customers';
-import type { GroupInfo, Priority } from './overview';
+import type { CustomerFilter, GroupInfo, Priority } from './overview';
+import { customerQuery } from './overview';
 
 export type ThreadStatus = 'new' | 'in_progress' | 'replied' | 'reopened';
 
@@ -113,6 +114,7 @@ export interface ThreadDetail extends ThreadSummary {
 
 export interface ThreadListParams {
   groupId?: number;
+  customer?: CustomerFilter;
   categories?: readonly string[];
   priorities?: readonly Priority[];
   statuses?: readonly ThreadStatus[];
@@ -140,6 +142,7 @@ export function useThreads(params: ThreadListParams) {
       api.get<Page<ThreadSummary>>('/api/threads', {
         query: {
           group_id: params.groupId,
+          ...customerQuery(params.customer),
           category: params.categories,
           priority: params.priorities,
           status: params.statuses,

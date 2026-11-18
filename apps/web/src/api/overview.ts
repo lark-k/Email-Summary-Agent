@@ -8,6 +8,17 @@ export const PRIORITIES: readonly Priority[] = ['high', 'medium', 'low'];
 
 export const UNCLASSIFIED = 'unclassified';
 
+/** The customer filter value of threads no customer is assigned to. */
+export const UNASSIGNED = 'unassigned';
+
+/** One customer by id, or the unassigned threads. Every customer's domains count as one. */
+export type CustomerFilter = number | typeof UNASSIGNED;
+
+/** The query of a customer filter; the API refuses an id together with `unassigned`. */
+export function customerQuery(customer: CustomerFilter | undefined) {
+  return customer === UNASSIGNED ? { unassigned: true } : { customer_id: customer };
+}
+
 export interface GroupInfo {
   id: number;
   address: string;
@@ -32,6 +43,18 @@ export interface TrendPoint {
   excluded: number;
 }
 
+/** Threads of one customer, or of every thread without one when `id` is null. */
+export interface CustomerOverview {
+  id: number | null;
+  name: string | null;
+  /** Threads with customer mail on the day. */
+  threads: number;
+  /** How many of those still wait for a reply. */
+  unreplied: number;
+  /** The 14 days ending on the day, oldest first. */
+  trend: { date: string; total: number }[];
+}
+
 export interface Overview {
   date: string;
   timezone: string;
@@ -44,16 +67,24 @@ export interface Overview {
   excluded: { marketing: number; system_notifications: number };
   /** The 14 days ending on `date`, oldest first. */
   trend: TrendPoint[];
+  /** Customers with mail in the trend by name, unassigned last; a filtered one even without. */
+  customers: CustomerOverview[];
 }
 
 export interface OverviewParams {
   /** Without a date the API uses today in its time zone. */
   date?: string;
   groupId?: number;
+  customer?: CustomerFilter;
 }
 
 export const overviewKeys = {
-  day: (params: OverviewParams) => ['overview', params.date ?? 'today', params.groupId ?? 'all'],
+  day: (params: OverviewParams) => [
+    'overview',
+    params.date ?? 'today',
+    params.groupId ?? 'all',
+    params.customer ?? 'all',
+  ],
 };
 
 /** Counts of one day; the previous day stays on screen while another loads. */
@@ -62,7 +93,11 @@ export function useOverview(params: OverviewParams) {
     queryKey: overviewKeys.day(params),
     queryFn: ({ signal }) =>
       api.get<Overview>('/api/overview', {
-        query: { date: params.date, group_id: params.groupId },
+        query: {
+          date: params.date,
+          group_id: params.groupId,
+          ...customerQuery(params.customer),
+        },
         signal,
       }),
     placeholderData: keepPreviousData,

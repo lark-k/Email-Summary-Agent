@@ -59,7 +59,7 @@ export function dailyDigest(overrides: Partial<DailyDigest> = {}): DailyDigest {
     timezone: 'Asia/Shanghai',
     period_start: '2026-11-11T16:00:00Z',
     period_end: '2026-11-12T16:00:00Z',
-    scope: { group: null, category: null },
+    scope: { group: null, category: null, customer: null, unassigned: false },
     sections: [
       {
         priority: 'high',
@@ -82,7 +82,7 @@ export function weeklyDigest(overrides: Partial<WeeklyDigest> = {}): WeeklyDiges
     timezone: 'Asia/Shanghai',
     period_start: '2026-11-01T16:00:00Z',
     period_end: '2026-11-08T16:00:00Z',
-    scope: { group: null, category: null },
+    scope: { group: null, category: null, customer: null, unassigned: false },
     category_counts: [
       { category: 'quote_extend', name: 'Quote( Extend)', count: 3, previous: 1 },
       { category: 'quote_new', name: 'Quote( New)', count: 0, previous: 2 },

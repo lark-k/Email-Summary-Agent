@@ -83,14 +83,15 @@ describe('threads page', () => {
   it('reads the filters, sort and page from the address', async () => {
     const fetchMock = api();
     renderApp(
-      '/threads?group=2&category=demo&priority=high&priority=low&status=new&review=1' +
-        '&from=2026-11-01&to=2026-11-12&sort=confidence&order=asc&page=2&size=50',
+      '/threads?group=2&customer=1&category=demo&priority=high&priority=low&status=new' +
+        '&review=1&from=2026-11-01&to=2026-11-12&sort=confidence&order=asc&page=2&size=50',
     );
 
     await screen.findByRole('link', { name: 'Renewal quote for 50 seats' });
     expect(requests(fetchMock)).toEqual([
       {
         group_id: '2',
+        customer_id: '1',
         category: 'demo',
         priority: ['high', 'low'],
         status: 'new',
@@ -108,7 +109,35 @@ describe('threads page', () => {
       'aria-pressed',
       'true',
     );
-    expect(screen.getByRole('button', { name: /Clear \(7\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Clear \(8\)/ })).toBeInTheDocument();
+  });
+
+  it('narrows to one customer or the unassigned threads, with the other filters', async () => {
+    const fetchMock = api();
+    const { router } = renderApp('/threads?group=1&page=3');
+    await screen.findByRole('link', { name: 'Renewal quote for 50 seats' });
+    const customer = screen.getByRole('combobox', { name: 'Customer' });
+
+    await userEvent.click(customer);
+    await userEvent.click(await screen.findByTitle('Fabrikam'));
+
+    await waitFor(() => expect(router.state.location.search).toBe('?group=1&customer=2'));
+    expect(requests(fetchMock).at(-1)).toEqual({ ...FIRST_PAGE, group_id: '1', customer_id: '2' });
+
+    await userEvent.click(customer);
+    await userEvent.click(await screen.findByTitle('Unassigned'));
+
+    await waitFor(() => expect(router.state.location.search).toBe('?group=1&customer=unassigned'));
+    expect(requests(fetchMock).at(-1)).toEqual({
+      ...FIRST_PAGE,
+      group_id: '1',
+      unassigned: 'true',
+    });
+
+    await userEvent.click(customer);
+    await userEvent.click(await screen.findByTitle('All customers'));
+    await waitFor(() => expect(router.state.location.search).toBe('?group=1'));
+    expect(requests(fetchMock).at(-1)).toEqual({ ...FIRST_PAGE, group_id: '1' });
   });
 
   it('narrows the list and starts again from the first page', async () => {

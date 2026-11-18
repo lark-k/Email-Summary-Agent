@@ -3,7 +3,9 @@ import dayjs from 'dayjs';
 import { CalendarDays, ChevronLeft, ChevronRight, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import type { CustomerFilter } from '@/api/overview';
 import { useGroups } from '@/api/settings';
+import { CustomerSelect } from '@/components/CustomerSelect';
 
 import { shiftDay } from './chart';
 import styles from './OverviewPage.module.css';
@@ -16,16 +18,20 @@ interface OverviewFiltersProps {
   /** Today in the API's time zone; later days cannot be picked. */
   today: string | undefined;
   groupId: number | undefined;
+  customer: CustomerFilter | undefined;
   onDateChange: (date: string) => void;
   onGroupChange: (groupId: number | undefined) => void;
+  onCustomerChange: (customer: CustomerFilter | undefined) => void;
 }
 
 export function OverviewFilters({
   date,
   today,
   groupId,
+  customer,
   onDateChange,
   onGroupChange,
+  onCustomerChange,
 }: OverviewFiltersProps) {
   const { t } = useTranslation();
   const groups = useGroups();
@@ -51,6 +57,12 @@ export function OverviewFilters({
         prefix={<Users size={15} className={styles.selectIcon} aria-hidden="true" />}
         aria-label={t('overview.filters.group')}
         popupMatchSelectWidth={false}
+      />
+      <CustomerSelect
+        className={styles.groupSelect}
+        iconClassName={styles.selectIcon}
+        value={customer}
+        onChange={onCustomerChange}
       />
       <div className={styles.dateNav}>
         <Tooltip title={t('overview.filters.previousDay')}>

@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import i18n from '@/i18n';
 import { jsonResponse, mockFetch } from '@/test/fetch';
-import { GROUPS, overviewFixture } from '@/test/overview';
+import { customerTrend, GROUPS, overviewFixture } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
+import { CUSTOMERS } from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'viewer', language: 'en' };
 
@@ -17,9 +18,22 @@ function api(overview: Route = () => jsonResponse(overviewFixture()), language =
     '/api/auth/config': () => jsonResponse({ mode: 'dev' }),
     '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
     '/api/settings/groups': () => jsonResponse(GROUPS),
+    '/api/customers': () => jsonResponse(CUSTOMERS),
     '/api/overview': overview,
   });
 }
+
+/** The overview as the API narrows it: only the filtered customer's row is left. */
+const scoped: Route = ({ searchParams }) => {
+  const id = searchParams.get('customer_id');
+  const unassigned = searchParams.get('unassigned') === 'true';
+  const rows = overviewFixture().customers.filter((row) =>
+    unassigned ? row.id === null : id === null || String(row.id) === id,
+  );
+  return jsonResponse(overviewFixture({ customers: rows }));
+};
+
+const customerRows = () => within(card('By customer')).getAllByRole('row').slice(1);
 
 /** The query of every overview request, in order. */
 const requests = (fetchMock: ReturnType<typeof api>) =>
@@ -246,6 +260,140 @@ describe('overview page', () => {
     expect(router.state.location.search).toBe('');
   });
 
+  it('lists customers busiest first, with the unassigned threads last', async () => {
+    api();
+    renderApp('/overview');
+
+    const panel = await screen.findByRole('region', { name: 'By customer' });
+    expect(
+      within(panel).getByText(/Each customer counts once across all its domains/),
+    ).toBeInTheDocument();
+    const [northwind, fabrikam, unassigned] = customerRows();
+    expect(within(northwind!).getByRole('button', { name: /Northwind Traders/ })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(await within(northwind!).findByLabelText('Key customer')).toBeInTheDocument();
+    expect(
+      within(northwind!)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['3', '2', '18', '']);
+    expect(
+      within(northwind!).getByRole('img', {
+        name: 'Northwind Traders: 18 threads in the last 14 days',
+      }),
+    ).toBeInTheDocument();
+    expect(within(fabrikam!).getByText('Fabrikam')).toBeInTheDocument();
+    expect(within(unassigned!).getByText('Unassigned')).toBeInTheDocument();
+    expect(
+      within(unassigned!).getByRole('link', { name: 'Open the threads of Unassigned' }),
+    ).toHaveAttribute('href', '/threads?customer=unassigned');
+    expect(
+      within(northwind!).getByRole('link', { name: 'Open the threads of Northwind Traders' }),
+    ).toHaveAttribute('href', '/threads?customer=1');
+  });
+
+  it('focuses every count on a customer and back', async () => {
+    const fetchMock = api(scoped);
+    const { router } = renderApp('/overview');
+    await screen.findByRole('region', { name: 'By customer' });
+
+    await userEvent.click(screen.getByRole('button', { name: /Northwind Traders/ }));
+
+    await waitFor(() => expect(router.state.location.search).toBe('?customer=1'));
+    expect(requests(fetchMock).at(-1)).toEqual({ customer_id: '1' });
+    await waitFor(() => expect(customerRows()).toHaveLength(1));
+    const only = screen.getByRole('button', { name: /Northwind Traders/ });
+    expect(only).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Click again to show all customers')).toBeInTheDocument();
+    expect(
+      screen.getByRole('combobox', { name: 'Customer' }).closest('.ant-select'),
+    ).toHaveTextContent('Northwind Traders');
+
+    await userEvent.click(only);
+
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    expect(requests(fetchMock).at(-1)).toEqual({});
+    await waitFor(() => expect(customerRows()).toHaveLength(3));
+  });
+
+  it('picks the unassigned threads from the customer filter, with the group', async () => {
+    const fetchMock = api(scoped);
+    const { router } = renderApp('/overview?group=1');
+    await screen.findByRole('region', { name: 'By customer' });
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Customer' }));
+    await userEvent.click(await screen.findByTitle('Unassigned'));
+
+    await waitFor(() => expect(router.state.location.search).toBe('?group=1&customer=unassigned'));
+    expect(requests(fetchMock).at(-1)).toEqual({ group_id: '1', unassigned: 'true' });
+    await waitFor(() => expect(customerRows()).toHaveLength(1));
+    expect(within(customerRows()[0]!).getByRole('link')).toHaveAttribute(
+      'href',
+      '/threads?group=1&customer=unassigned',
+    );
+  });
+
+  it('reads the customer from the address and ignores a malformed one', async () => {
+    const fetchMock = api(scoped);
+    renderApp('/overview?customer=2');
+    const day = await screen.findByText('Thursday, November 12, 2026');
+    expect(day.parentElement).toHaveTextContent(/All groups\s*Fabrikam$/);
+    expect(requests(fetchMock)).toEqual([{ customer_id: '2' }]);
+  });
+
+  it('ignores a customer the address cannot name', async () => {
+    const fetchMock = api();
+    renderApp('/overview?customer=northwind');
+
+    await screen.findByRole('region', { name: 'By customer' });
+    expect(requests(fetchMock)).toEqual([{}]);
+  });
+
+  it('folds a long customer list', async () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      id: i + 1,
+      name: `Customer ${String(i + 1).padStart(2, '0')}`,
+      threads: i,
+      unreplied: 0,
+      trend: customerTrend('2026-11-12', Array<number>(14).fill(1)),
+    }));
+    api(() => jsonResponse(overviewFixture({ customers: many })));
+    renderApp('/overview');
+    await screen.findByRole('region', { name: 'By customer' });
+
+    expect(customerRows()).toHaveLength(8);
+    expect(within(customerRows()[0]!).getByText('Customer 10')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show all 10' }));
+    expect(customerRows()).toHaveLength(10);
+    await userEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(customerRows()).toHaveLength(8);
+  });
+
+  it('says when no customer mail came in', async () => {
+    api(() => jsonResponse(overviewFixture({ customers: [] })));
+    renderApp('/overview');
+
+    expect(await screen.findByText('No customer mail in these 14 days')).toBeInTheDocument();
+    expect(within(card('By customer')).queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('offers all customers when the selected one is gone', async () => {
+    api(({ searchParams }) =>
+      searchParams.has('customer_id')
+        ? jsonResponse({ error: { code: 'not_found', details: [] } }, 404)
+        : jsonResponse(overviewFixture()),
+    );
+    const { router } = renderApp('/overview?customer=9');
+
+    expect(await screen.findByText('The item no longer exists.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show all customers' }));
+
+    expect(await screen.findByRole('region', { name: 'By customer' })).toBeInTheDocument();
+    expect(router.state.location.search).toBe('');
+  });
+
   it('is fully translated in Chinese, keeping category names in English', async () => {
     await act(() => i18n.changeLanguage('zh-CN'));
     api(undefined, 'zh-CN');
@@ -258,6 +406,12 @@ describe('overview page', () => {
     expect(screen.getByRole('button', { name: '11月12日 周四 · 会话 6 · 已排除 5' })).toBeVisible();
     expect(within(card('按类别')).getByText('Quote( Extend)')).toBeInTheDocument();
     expect(within(card('已排除邮件')).getByText('广告')).toBeInTheDocument();
+    const customers = card('按客户');
+    expect(within(customers).getByText('未归属')).toBeInTheDocument();
+    expect(
+      within(customers).getByRole('img', { name: 'Northwind Traders：近 14 天 18 个会话' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '客户' })).toBeInTheDocument();
     // Ant Design spaces out a two-character Chinese label.
     expect(screen.getByRole('button', { name: '今 天' })).toBeDisabled();
   });

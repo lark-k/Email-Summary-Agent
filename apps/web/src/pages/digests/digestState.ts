@@ -1,9 +1,9 @@
 import dayjs from 'dayjs';
 
-import type { Priority } from '@/api/overview';
+import type { CustomerFilter, Priority } from '@/api/overview';
 import { PRIORITIES } from '@/api/overview';
 import { CATEGORY_CODE } from '@/api/settings';
-import { oneOf, positive } from '@/app/urlParams';
+import { customerOf, oneOf, positive } from '@/app/urlParams';
 import { parseDay } from '@/pages/overview/chart';
 
 const DAY_FORMAT = 'YYYY-MM-DD';
@@ -12,6 +12,7 @@ const DAY_FORMAT = 'YYYY-MM-DD';
 export interface DigestFilters {
   groupId: number | undefined;
   category: string | undefined;
+  customer: CustomerFilter | undefined;
   /** Narrows the listed threads only; the counts stay those of the scope. */
   priorities: Priority[];
 }
@@ -19,6 +20,7 @@ export interface DigestFilters {
 export const NO_DIGEST_FILTERS: DigestFilters = {
   groupId: undefined,
   category: undefined,
+  customer: undefined,
   priorities: [],
 };
 
@@ -27,6 +29,7 @@ export function readDigestFilters(search: URLSearchParams): DigestFilters {
   return {
     groupId: positive(search.get('group')),
     category: category && CATEGORY_CODE.test(category) ? category : undefined,
+    customer: customerOf(search.get('customer')),
     priorities: oneOf(search.getAll('priority'), PRIORITIES),
   };
 }
@@ -34,11 +37,17 @@ export function readDigestFilters(search: URLSearchParams): DigestFilters {
 export function writeDigestFilters(search: URLSearchParams, filters: DigestFilters): void {
   if (filters.groupId) search.set('group', String(filters.groupId));
   if (filters.category) search.set('category', filters.category);
+  if (filters.customer) search.set('customer', String(filters.customer));
   for (const p of filters.priorities) search.append('priority', p);
 }
 
 export function activeDigestFilters(filters: DigestFilters): number {
-  return [filters.groupId, filters.category, filters.priorities.length > 0].filter(Boolean).length;
+  return [
+    filters.groupId,
+    filters.category,
+    filters.customer,
+    filters.priorities.length > 0,
+  ].filter(Boolean).length;
 }
 
 /** The Monday of the week that `day` falls in. */

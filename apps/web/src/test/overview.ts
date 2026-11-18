@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 
-import type { Overview, TrendPoint } from '@/api/overview';
+import type { CustomerOverview, Overview, TrendPoint } from '@/api/overview';
 
 const CATEGORIES: [string, string][] = [
   ['tech_support_others_desktop', 'Tech support(Others-Desktop)'],
@@ -42,6 +42,39 @@ export const GROUPS = [
 /** Totals of the 13 days before the selected one, oldest first. */
 const EARLIER = [3, 5, 2, 0, 0, 4, 6, 3, 2, 5, 1, 0, 4];
 
+/** A customer's 14 days ending on `date`, oldest first. */
+export function customerTrend(date: string, totals: number[]): CustomerOverview['trend'] {
+  const first = dayjs(date).subtract(totals.length - 1, 'day');
+  return totals.map((total, i) => ({ date: first.add(i, 'day').format('YYYY-MM-DD'), total }));
+}
+
+/** By name as the API sends them: Fabrikam 1 thread, Northwind 3 (2 unreplied), unassigned 2. */
+function customerRows(date: string): CustomerOverview[] {
+  return [
+    {
+      id: 2,
+      name: 'Fabrikam',
+      threads: 1,
+      unreplied: 0,
+      trend: customerTrend(date, [0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 1]),
+    },
+    {
+      id: 1,
+      name: 'Northwind Traders',
+      threads: 3,
+      unreplied: 2,
+      trend: customerTrend(date, [1, 2, 1, 0, 0, 2, 3, 1, 1, 2, 0, 0, 2, 3]),
+    },
+    {
+      id: null,
+      name: null,
+      threads: 2,
+      unreplied: 1,
+      trend: customerTrend(date, [2, 2, 1, 0, 0, 1, 2, 1, 1, 2, 1, 0, 1, 2]),
+    },
+  ];
+}
+
 /**
  * The overview of `date` (Thursday 2026-11-12 by default): 6 threads, 1 high, 3 medium and
  * 2 low; 4 ads and 1 system notification; 4 threads the day before.
@@ -52,6 +85,7 @@ export function overviewFixture({
   priorities = { high: 1, medium: 3, low: 2 },
   excluded = { marketing: 4, system_notifications: 1 },
   group = null as Overview['group'],
+  customers = undefined as CustomerOverview[] | undefined,
 } = {}): Overview {
   const total = priorities.high + priorities.medium + priorities.low;
   const first = dayjs(date).subtract(13, 'day');
@@ -86,5 +120,6 @@ export function overviewFixture({
     ],
     excluded,
     trend,
+    customers: customers ?? customerRows(date),
   };
 }
