@@ -324,9 +324,7 @@ def thread_detail(session: Session, thread_id: int, access=None) -> ThreadDetail
     from app.access import Access
 
     if access is None:
-        unclassified = session.scalar(
-            select(Category.id).where(Category.code == UNCLASSIFIED_CODE)
-        )
+        unclassified = session.scalar(select(Category.id).where(Category.code == UNCLASSIFIED_CODE))
         access = Access.allow_all(unclassified or 0)
     if not can_see_thread(session, thread_id, access):
         raise AppError(ErrorCode.NOT_FOUND, 404)
