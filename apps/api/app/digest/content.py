@@ -110,7 +110,7 @@ class Placement:
 class DigestQuery:
     """Stored threads, summaries and exclusions within one scope; never the mail bodies."""
 
-    def __init__(self, session: Session, scope: DigestScope) -> None:
+    def __init__(self, session: Session, scope: DigestScope, access=None) -> None:
         from app.learning.configs import active_config
 
         current = active_config(session)
@@ -131,6 +131,9 @@ class DigestQuery:
             values = self.active_groups.get(self.group.id)
             if values is not None:
                 self.group = MailGroup(**values)
+        from app.access import Access
+
+        self.access = access if access is not None else Access.allow_all(self.unclassified.id)
 
     @property
     def ref(self) -> ScopeRef:
@@ -164,7 +167,9 @@ class DigestQuery:
         elif self.scope.customer_id is not None:
             owned = select(Thread.id).where(Thread.customer_id == self.scope.customer_id)
             query = query.where(Message.thread_id.in_(owned))
-        return query
+        from app.access import limit_thread_messages
+
+        return limit_thread_messages(query, self.access)
 
     def customer_mail(self, start: datetime, end: datetime) -> dict[int, datetime]:
         """Thread id -> latest kept customer mail in `[start, end)`."""

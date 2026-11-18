@@ -66,10 +66,15 @@ class WeeklyDigestContent(ContentModel):
 
 
 def build_weekly_digest(
-    session: Session, week_start: date, *, tz: ZoneInfo, scope: DigestScope = EVERYTHING
+    session: Session,
+    week_start: date,
+    *,
+    tz: ZoneInfo,
+    scope: DigestScope = EVERYTHING,
+    access=None,
 ) -> WeeklyDigestContent:
     start, end = weekly_window(week_start, tz)
-    query = DigestQuery(session, scope)
+    query = DigestQuery(session, scope, access)
     counts = _counts(query, start, end)
     previous = _counts(query, *weekly_window(week_start - timedelta(days=7), tz))
     return WeeklyDigestContent(

@@ -14,6 +14,7 @@ from fastapi import APIRouter, Query
 from sqlalchemy import ColumnElement, Float, and_, case, cast, false, func, literal, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.access import load_access
 from app.admin.auth import CurrentUser, DbSession
 from app.admin.common import (
     Page,
@@ -129,6 +130,7 @@ def review_queue(
     paging: Paging,
     group_id: int | None = None,
     reasons: list[QueueReason] | None = None,
+    access=None,
 ) -> ReviewPage:
     unclassified = _unclassified(session)
     disagreements = _disagreements(session)
@@ -139,6 +141,10 @@ def review_queue(
     ]
     if group_id is not None:
         scope.append(Thread.id.in_(threads_in_group(get_group(session, group_id).id)))
+    if access is not None and not access.unrestricted:
+        from app.access import visible_thread_ids
+
+        scope.append(Thread.id.in_(visible_thread_ids(access)))
     joined = select(Thread.id).outerjoin(Classification, Classification.thread_id == Thread.id)
 
     totals = session.execute(
@@ -179,7 +185,7 @@ def review_queue(
     names = _customer_names(session, [row.Thread for row in rows])
     items = [
         ReviewItem(
-            **_summary_fields(row.Thread, unclassified, names),
+            **_summary_fields(row.Thread, unclassified, names, access),
             reasons=_ordered(
                 [r for r in QueueReason if row._mapping[r]],
                 row.Thread,
@@ -244,4 +250,10 @@ def review(
     reason: Annotated[list[QueueReason] | None, Query()] = None,
 ) -> ReviewPage:
     """Repeat `reason` to match any of them; `counts` ignores it so filters can show totals."""
-    return review_queue(session, paging=paging, group_id=group_id, reasons=reason)
+    return review_queue(
+        session,
+        paging=paging,
+        group_id=group_id,
+        reasons=reason,
+        access=load_access(session, user),
+    )

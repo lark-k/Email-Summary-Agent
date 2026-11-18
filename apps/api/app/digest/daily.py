@@ -66,10 +66,10 @@ class DailyDigestContent(ContentModel):
 
 
 def build_daily_digest(
-    session: Session, day: date, *, tz: ZoneInfo, scope: DigestScope = EVERYTHING
+    session: Session, day: date, *, tz: ZoneInfo, scope: DigestScope = EVERYTHING, access=None
 ) -> DailyDigestContent:
     start, end = daily_window(day, tz)
-    query = DigestQuery(session, scope)
+    query = DigestQuery(session, scope, access)
     latest = query.customer_mail(start, end)
 
     buckets: dict[tuple[Priority, int], list[DigestItem]] = defaultdict(list)

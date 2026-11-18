@@ -9,6 +9,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 
+from app.access import can_see_thread, load_access, visible_thread_ids
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import Page, PageQuery, count_rows
 from app.core.errors import AppError, ErrorCode
@@ -118,6 +119,9 @@ def pending_annotations(
     query = select(Annotation).where(
         Annotation.status == "active", Annotation.confirmation_status == "pending"
     )
+    visible = visible_thread_ids(load_access(session, user))
+    if visible is not None:
+        query = query.where(Annotation.thread_id.in_(visible))
     if stage is not None:
         query = query.where(Annotation.stage == stage)
     rows = list(session.scalars(paging.apply(query.order_by(Annotation.id.desc()))))
@@ -171,7 +175,7 @@ def parsing_case(
 def annotations(
     thread_id: int, user: CurrentUser, session: DbSession, paging: PageQuery
 ) -> Page[AnnotationInfo]:
-    if session.get(Thread, thread_id) is None:
+    if not can_see_thread(session, thread_id, load_access(session, user)):
         raise AppError(ErrorCode.NOT_FOUND, 404)
     query = select(Annotation).where(Annotation.thread_id == thread_id)
     rows = session.scalars(paging.apply(query.order_by(Annotation.id.desc())))
@@ -303,7 +307,10 @@ def unconfirm(annotation_id: int, user: AdminUser, session: DbSession) -> Confir
 def confirmation_history(
     annotation_id: int, user: CurrentUser, session: DbSession, paging: PageQuery
 ) -> Page[ConfirmationInfo]:
-    if session.get(Annotation, annotation_id) is None:
+    annotation = session.get(Annotation, annotation_id)
+    if annotation is None or not can_see_thread(
+        session, annotation.thread_id, load_access(session, user)
+    ):
         raise AppError(ErrorCode.NOT_FOUND, 404)
     query = select(AnnotationConfirmation).where(
         AnnotationConfirmation.annotation_id == annotation_id

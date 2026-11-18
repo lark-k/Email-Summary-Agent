@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.access import limit_thread_messages, load_access
 from app.admin.auth import AppSettings, CurrentUser, DbSession
 from app.admin.common import (
     GroupInfo,
@@ -95,6 +96,7 @@ def build_overview(
     group: MailGroup | None = None,
     customer: Customer | None = None,
     unassigned: bool = False,
+    access=None,
 ) -> Overview:
     first = day - timedelta(days=TREND_DAYS - 1)
     start, end = days_window(first, day, tz)
@@ -119,6 +121,8 @@ def build_overview(
     owned = threads_of_customer(customer.id if customer else None, unassigned=unassigned)
     if owned is not None:
         active = active.where(Message.thread_id.in_(owned))
+    if access is not None:
+        active = limit_thread_messages(active, access)
     active_sq = active.subquery()
     placed = select(
         active_sq.c.day,
@@ -151,6 +155,8 @@ def build_overview(
         excluded_query = excluded_query.where(Message.thread_id.in_(threads_in_group(group.id)))
     if owned is not None:
         excluded_query = excluded_query.where(Message.thread_id.in_(owned))
+    if access is not None:
+        excluded_query = limit_thread_messages(excluded_query, access)
     excluded: dict[date, Counter[ExclusionKind]] = {}
     for mail_date, kind, n in session.execute(excluded_query):
         excluded.setdefault(mail_date, Counter())[kind] = n
@@ -268,4 +274,5 @@ def overview(
         group=group,
         customer=customer,
         unassigned=unassigned,
+        access=load_access(session, user),
     )

@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.access import load_access
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import conflict
 from app.core.errors import AppError, ErrorCode
@@ -104,7 +105,10 @@ router = APIRouter(prefix="/api/categories")
 @router.get("", response_model=list[CategoryItem])
 def list_categories(user: CurrentUser, session: DbSession) -> list[CategoryItem]:
     active = official_codes(session)
-    rows = session.scalars(select(Category).order_by(Category.sort_order, Category.id))
+    rows = list(session.scalars(select(Category).order_by(Category.sort_order, Category.id)))
+    access = load_access(session, user)
+    if access.category_ids is not None:
+        rows = [row for row in rows if row.id in access.category_ids]
     return [_item(row, active) for row in rows]
 
 

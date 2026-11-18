@@ -19,6 +19,7 @@ from app.admin.recipient_rules import router as recipient_rules_router
 from app.admin.reprocess import router as reprocess_router
 from app.admin.retention import router as retention_router
 from app.admin.review import router as review_router
+from app.admin.scopes import router as scopes_router
 from app.admin.settings import router as settings_router
 from app.admin.suggestions import router as suggestions_router
 from app.admin.threads import router as threads_router
@@ -40,6 +41,7 @@ router.include_router(exclusions_router)
 router.include_router(settings_router)
 router.include_router(categories_router)
 router.include_router(customers_router)
+router.include_router(scopes_router)
 router.include_router(recipient_rules_router)
 router.include_router(filter_entries_router)
 router.include_router(evaluations_router)

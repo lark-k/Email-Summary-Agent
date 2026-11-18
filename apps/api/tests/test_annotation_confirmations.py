@@ -22,7 +22,7 @@ from app.learning.isolation import (
     duplicate_reason,
     input_fingerprints,
 )
-from app.models import Annotation, AnnotationConfirmation, AppUser, Message, Thread
+from app.models import Annotation, AnnotationConfirmation, AppUser, MailGroup, Message, Thread
 from app.models.enums import SenderKind, UserRole
 from app.pipeline.cleaning import clean_messages, load_cleaning_rules
 from app.pipeline.filters import FilterRules, apply_filters
@@ -317,6 +317,8 @@ def test_merging_opposite_threads_invalidates_both_partitions(
 
 def test_admin_only_mutation_and_viewer_history(api: TestClient, db_session: Session) -> None:
     sign_in(api, db_session, UserRole.ADMIN)
+    db_session.add(MailGroup(address="sales@example.com", name="Sales"))
+    db_session.flush()
     annotation = new_annotation(api, db_session)
     paths = ["confirm", "unconfirm"]
     api.post("/api/auth/logout")

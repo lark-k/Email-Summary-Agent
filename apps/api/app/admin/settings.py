@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.access import load_access
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import NOT_NULL, Domain, Email, Name, conflict, unique
 from app.core.config import MAX_RETENTION_DAYS, Settings
@@ -233,7 +234,10 @@ def update_general(
 @router.get("/groups", response_model=list[GroupItem])
 def groups(user: CurrentUser, session: DbSession) -> list[GroupItem]:
     """Every registered group, disabled ones too, by address."""
-    rows = session.scalars(select(MailGroup).order_by(MailGroup.address))
+    rows = list(session.scalars(select(MailGroup).order_by(MailGroup.address)))
+    access = load_access(session, user)
+    if not access.unrestricted:
+        rows = [row for row in rows if row.id in access.group_ids]
     return [GroupItem.model_validate(g) for g in rows]
 
 

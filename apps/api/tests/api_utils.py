@@ -38,9 +38,28 @@ def add_user(
     return user
 
 
-def sign_in(api: TestClient, session: Session, role: UserRole = UserRole.ADMIN) -> AppUser:
-    """Add a user with `role` and sign the client in as them."""
+def sign_in(
+    api: TestClient,
+    session: Session,
+    role: UserRole = UserRole.ADMIN,
+    *,
+    open_scope: bool | None = None,
+) -> AppUser:
+    """Add a user with `role` and sign the client in as them.
+
+    A viewer receives one scope with no limits, so existing reads keep their mail.
+    Pass `open_scope=False` when the test assigns its own scopes.
+    """
     user = add_user(session, ADMIN if role == UserRole.ADMIN else VIEWER, role)
+    if open_scope is None:
+        open_scope = role == UserRole.VIEWER
+    if open_scope:
+        from app.models.scope import DepartmentScope
+
+        scope = DepartmentScope(name=f"Open {user.id}", name_key=f"open-{user.id}")
+        scope.members.append(user)
+        session.add(scope)
+        session.flush()
     response = api.post("/api/auth/login", json={"email": user.email})
     assert response.status_code == 200, response.text
     return user

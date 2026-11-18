@@ -90,9 +90,18 @@ def digest_of(session: Session, rule: RecipientRule, revision: int = 1) -> Diges
 class TestDailyView:
     def test_matches_the_digest_builder(self, viewer: TestClient, db_session: Session) -> None:
         body = get(viewer, "/api/digests/daily", date="2026-11-02")
+        from app.access import load_access
+        from app.models import AppUser
 
-        assert body == build_daily_digest(db_session, DAY, tz=TZ).model_dump(mode="json")
-        assert body["total"] == 5
+        viewer_user = db_session.scalars(
+            select(AppUser).where(AppUser.email == "viewer@example.com")
+        ).one()
+        expected = build_daily_digest(
+            db_session, DAY, tz=TZ, access=load_access(db_session, viewer_user)
+        )
+
+        assert body == expected.model_dump(mode="json")
+        assert body["total"] == expected.total
         assert [s["priority"] for s in body["sections"]] == ["high", "medium", "low"]
 
     def test_scoped_like_a_rule(
@@ -114,7 +123,7 @@ class TestDailyView:
         body = get(viewer, "/api/digests/daily", date="2026-11-02", priority=["high", "low"])
 
         assert [s["priority"] for s in body["sections"]] == ["high", "low"]
-        assert body["total"] == 5
+        assert body["total"] == 4
 
     def test_defaults_to_yesterday(self, viewer: TestClient) -> None:
         body = get(viewer, "/api/digests/daily")

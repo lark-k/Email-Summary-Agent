@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.access import load_access
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import (
     Page,
@@ -186,6 +187,7 @@ def daily_view(
         day or previous_business_day(datetime.now(UTC), tz),
         tz=tz,
         scope=_scope(session, group_id, category, customer_id, unassigned),
+        access=load_access(session, user),
     )
     if priority:
         sections = tuple(s for s in content.sections if s.priority in priority)
@@ -217,7 +219,11 @@ def weekly_view(
             ErrorCode.VALIDATION_FAILED, 422, [{"field": "query.week", "code": "not_monday"}]
         )
     content = build_weekly_digest(
-        session, week, tz=tz, scope=_scope(session, group_id, category, customer_id, unassigned)
+        session,
+        week,
+        tz=tz,
+        scope=_scope(session, group_id, category, customer_id, unassigned),
+        access=load_access(session, user),
     )
     if priority:
         waiting = tuple(i for i in content.unreplied_high if i.priority in priority)

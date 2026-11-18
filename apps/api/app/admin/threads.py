@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import ColumnElement, case, false, func, or_, select
 from sqlalchemy.orm import Session, load_only, selectinload
 
+from app.access import can_see_thread, limit_threads, load_access, visible_messages
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import (
     GroupInfo,
@@ -189,11 +190,13 @@ class ThreadDetail(ThreadSummary):
     messages: list[MessageDetail]
 
 
-def _customer(thread: Thread) -> str | None:
+def _customer(thread: Thread, messages: Sequence[Message] | None = None) -> str | None:
     if thread.classification is not None and thread.classification.customer:
         return thread.classification.customer
     kept = [
-        m for m in thread.messages if m.sender_kind == SenderKind.CUSTOMER and m.exclusion is None
+        m
+        for m in (thread.messages if messages is None else messages)
+        if m.sender_kind == SenderKind.CUSTOMER and m.exclusion is None
     ]
     if not kept:
         return None
@@ -234,17 +237,19 @@ def _customer_names(session: Session, threads: Sequence[Thread]) -> dict[int, st
 
 
 def _summary_fields(
-    thread: Thread, unclassified: Category, names: dict[int, str]
+    thread: Thread, unclassified: Category, names: dict[int, str], access
 ) -> dict[str, Any]:
     row = thread.classification
     category = (row.category if row is not None else None) or unclassified
+    messages = visible_messages(thread.messages, access)
+    allowed = None if access.unrestricted else access.group_ids
     return {
         "id": thread.id,
         "subject": thread.subject,
-        "customer": _customer(thread),
+        "customer": _customer(thread, messages),
         "assignment": _assignment(thread, names),
         "suggestion": row.customer if row is not None and row.customer else None,
-        "groups": message_groups(thread.messages),
+        "groups": message_groups(messages, allowed=allowed),
         "category": category.code,
         "category_name": category.name,
         "priority": (row.priority if row is not None else None) or DEFAULT_PRIORITY,
@@ -256,7 +261,7 @@ def _summary_fields(
         "summary_zh": row.summary_zh if row is not None else None,
         "last_customer_message_at": thread.last_customer_message_at,
         "last_message_at": thread.last_message_at,
-        "message_count": len(thread.messages),
+        "message_count": len(messages),
     }
 
 
@@ -280,11 +285,13 @@ def list_threads(
     conditions: Sequence[ColumnElement[bool]],
     paging: Paging,
     order_by: Sequence[ColumnElement[Any]] = LATEST_FIRST,
+    access,
 ) -> Page[ThreadSummary]:
-    base = (
+    base = limit_threads(
         select(Thread.id)
         .outerjoin(Classification, Classification.thread_id == Thread.id)
-        .where(Thread.last_customer_message_at.is_not(None), *conditions)
+        .where(Thread.last_customer_message_at.is_not(None), *conditions),
+        access,
     )
     query = (
         select(Thread)
@@ -308,12 +315,21 @@ def list_threads(
     unclassified = _unclassified(session)
     names = _customer_names(session, threads)
     return paging.wrap(
-        [ThreadSummary(**_summary_fields(t, unclassified, names)) for t in threads],
+        [ThreadSummary(**_summary_fields(t, unclassified, names, access)) for t in threads],
         count_rows(session, base),
     )
 
 
-def thread_detail(session: Session, thread_id: int) -> ThreadDetail:
+def thread_detail(session: Session, thread_id: int, access=None) -> ThreadDetail:
+    from app.access import Access
+
+    if access is None:
+        unclassified = session.scalar(
+            select(Category.id).where(Category.code == UNCLASSIFIED_CODE)
+        )
+        access = Access.allow_all(unclassified or 0)
+    if not can_see_thread(session, thread_id, access):
+        raise AppError(ErrorCode.NOT_FOUND, 404)
     thread = session.scalar(
         select(Thread)
         .where(Thread.id == thread_id)
@@ -326,8 +342,10 @@ def thread_detail(session: Session, thread_id: int) -> ThreadDetail:
         raise AppError(ErrorCode.NOT_FOUND, 404)
     row = thread.classification
     names = _customer_names(session, [thread])
+    messages = visible_messages(thread.messages, access)
+    allowed = None if access.unrestricted else access.group_ids
     return ThreadDetail(
-        **_summary_fields(thread, _unclassified(session), names),
+        **_summary_fields(thread, _unclassified(session), names, access),
         claimed_at=thread.claimed_at,
         first_message_at=thread.first_message_at,
         classification=ClassificationDetail.model_validate(row) if row is not None else None,
@@ -349,10 +367,10 @@ def thread_detail(session: Session, thread_id: int) -> ThreadDetail:
                 locked_fields=m.locked_fields,
                 result_source=m.result_source,
                 attachment_names=m.attachment_names,
-                groups=message_groups([m]),
+                groups=message_groups([m], allowed=allowed),
                 exclusion=ExclusionInfo.model_validate(m.exclusion) if m.exclusion else None,
             )
-            for m in thread.messages
+            for m in messages
         ],
     )
 
@@ -421,14 +439,28 @@ def threads(
         start, end = local_days(date_from, date_to, settings.tz)
         active = select(Message.thread_id).where(*kept_customer_mail(start, end))
         conditions.append(Thread.id.in_(active))
+    access = load_access(session, user)
+    outside_customer = (
+        customer_id is not None
+        and access.customer_ids is not None
+        and customer_id not in access.customer_ids
+    )
+    if outside_customer:
+        raise AppError(ErrorCode.NOT_FOUND, 404)
+    if group_id is not None and not access.unrestricted and group_id not in access.group_ids:
+        raise AppError(ErrorCode.NOT_FOUND, 404)
     return list_threads(
-        session, conditions=conditions, paging=paging, order_by=thread_order(sort, order)
+        session,
+        conditions=conditions,
+        paging=paging,
+        order_by=thread_order(sort, order),
+        access=access,
     )
 
 
 @router.get("/threads/{thread_id}", response_model=ThreadDetail)
 def thread(thread_id: int, user: CurrentUser, session: DbSession) -> ThreadDetail:
-    detail = thread_detail(session, thread_id)
+    detail = thread_detail(session, thread_id, load_access(session, user))
     if any(message.body_text or message.cleaned_body for message in detail.messages):
         from app.learning.audit import record
 

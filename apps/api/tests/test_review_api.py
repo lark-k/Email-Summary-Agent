@@ -188,10 +188,13 @@ def test_pending_threads_wait_for_classification(
     assert subjects(admin) == ["Pending elsewhere", "Demo elsewhere"]
 
 
-def test_viewers_can_read(api: TestClient, db_session: Session, groups: Any) -> None:
+def test_viewers_do_not_see_unknown_group_mail(
+    api: TestClient, db_session: Session, groups: Any
+) -> None:
     sign_in(api, db_session, UserRole.VIEWER)
 
-    assert subjects(api) == ["Demo elsewhere"]
+    assert subjects(api) == []
+    assert queue(api)["counts"]["unknown_group"] == 0
 
 
 def test_requires_sign_in(api: TestClient) -> None:

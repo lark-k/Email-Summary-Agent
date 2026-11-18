@@ -23,6 +23,7 @@ from app.models.message import Message
 from app.models.recipient_rule import RecipientRule
 from app.models.reprocess import ReprocessProposal
 from app.models.retention import ContentRestriction, LegalHold
+from app.models.scope import DepartmentScope
 from app.models.suggestion import Suggestion
 from app.models.thread import Thread
 from app.models.user import AppUser, UserSession
@@ -66,6 +67,7 @@ __all__ = [
     "PriorityRule",
     "RecipientRule",
     "ReprocessProposal",
+    "DepartmentScope",
     "Thread",
     "UserSession",
     "in_unknown_group",

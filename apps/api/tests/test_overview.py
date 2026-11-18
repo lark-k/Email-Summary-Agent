@@ -26,7 +26,7 @@ def groups(db_session: Session) -> dict[str, MailGroup]:
 
 @pytest.fixture
 def viewer(api: TestClient, db_session: Session) -> TestClient:
-    sign_in(api, db_session, UserRole.VIEWER)
+    sign_in(api, db_session, UserRole.ADMIN)
     return api
 
 

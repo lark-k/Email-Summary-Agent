@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.access import load_access
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import NOT_NULL, Domain, Email, Name, conflict, unique
 from app.core.config import Settings
@@ -266,11 +267,16 @@ router = APIRouter(prefix="/api/customers")
 
 @router.get("", response_model=list[CustomerItem])
 def list_customers(user: CurrentUser, session: DbSession) -> list[CustomerItem]:
-    rows = session.scalars(
-        select(Customer)
-        .options(selectinload(Customer.domains), selectinload(Customer.emails))
-        .order_by(Customer.name_key, Customer.id)
+    rows = list(
+        session.scalars(
+            select(Customer)
+            .options(selectinload(Customer.domains), selectinload(Customer.emails))
+            .order_by(Customer.name_key, Customer.id)
+        )
     )
+    access = load_access(session, user)
+    if access.customer_ids is not None:
+        rows = [row for row in rows if row.id in access.customer_ids]
     return [_item(row) for row in rows]
 
 
