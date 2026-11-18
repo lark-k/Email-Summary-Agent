@@ -17,7 +17,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
-from app.admin.common import Page, PageQuery, count_rows, get_group, invalid, local_days
+from app.admin.common import (
+    Page,
+    PageQuery,
+    count_rows,
+    get_customer,
+    get_group,
+    invalid,
+    local_days,
+    reject_customer_clash,
+)
 from app.core.errors import AppError, ErrorCode
 from app.digest.content import DigestScope
 from app.digest.daily import DailyDigestContent, build_daily_digest
@@ -110,7 +119,14 @@ def _issue(digest: Digest, tz: ZoneInfo) -> dict[str, Any]:
     }
 
 
-def _scope(session: Session, group_id: int | None, category: str | None) -> DigestScope:
+def _scope(
+    session: Session,
+    group_id: int | None,
+    category: str | None,
+    customer_id: int | None = None,
+    unassigned: bool = False,
+) -> DigestScope:
+    reject_customer_clash(customer_id, unassigned)
     category_id = None
     if category is not None:
         if category not in official_codes(session):
@@ -118,9 +134,13 @@ def _scope(session: Session, group_id: int | None, category: str | None) -> Dige
             code = "category_unknown" if found is None else "category_inactive"
             raise invalid("query.category", code)
         category_id = session.scalars(select(Category.id).where(Category.code == category)).one()
+    if customer_id is not None:
+        get_customer(session, customer_id)
     return DigestScope(
         mail_group_id=get_group(session, group_id).id if group_id is not None else None,
         category_id=category_id,
+        customer_id=customer_id,
+        unassigned=unassigned,
     )
 
 
@@ -152,6 +172,8 @@ def daily_view(
     group_id: Annotated[int | None, Query(ge=1)] = None,
     category: str | None = None,
     priority: Annotated[list[Priority] | None, Query()] = None,
+    customer_id: Annotated[int | None, Query(ge=1)] = None,
+    unassigned: bool = False,
 ) -> DailyDigestContent:
     """The daily digest of `date` (default yesterday), scoped like a recipient rule.
 
@@ -163,7 +185,7 @@ def daily_view(
         session,
         day or previous_business_day(datetime.now(UTC), tz),
         tz=tz,
-        scope=_scope(session, group_id, category),
+        scope=_scope(session, group_id, category, customer_id, unassigned),
     )
     if priority:
         sections = tuple(s for s in content.sections if s.priority in priority)
@@ -180,6 +202,8 @@ def weekly_view(
     group_id: Annotated[int | None, Query(ge=1)] = None,
     category: str | None = None,
     priority: Annotated[list[Priority] | None, Query()] = None,
+    customer_id: Annotated[int | None, Query(ge=1)] = None,
+    unassigned: bool = False,
 ) -> WeeklyDigestContent:
     """The weekly digest of the week starting on Monday `week` (default last week).
 
@@ -192,7 +216,9 @@ def weekly_view(
         raise AppError(
             ErrorCode.VALIDATION_FAILED, 422, [{"field": "query.week", "code": "not_monday"}]
         )
-    content = build_weekly_digest(session, week, tz=tz, scope=_scope(session, group_id, category))
+    content = build_weekly_digest(
+        session, week, tz=tz, scope=_scope(session, group_id, category, customer_id, unassigned)
+    )
     if priority:
         waiting = tuple(i for i in content.unreplied_high if i.priority in priority)
         content = content.model_copy(update={"unreplied_high": waiting})

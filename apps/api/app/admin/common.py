@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from app.admin.auth import normalize_email
 from app.core.errors import AppError, ErrorCode
 from app.digest.periods import daily_window
-from app.models import MailGroup, Message, MessageGroup
+from app.models import Customer, MailGroup, Message, MessageGroup, Thread
 from app.models.enums import SenderKind
 
 MAX_PAGE_SIZE = 100
@@ -140,6 +140,29 @@ def get_group(session: Session, group_id: int) -> MailGroup:
     if group is None:
         raise AppError(ErrorCode.NOT_FOUND, 404)
     return group
+
+
+def get_customer(session: Session, customer_id: int) -> Customer:
+    customer = session.get(Customer, customer_id)
+    if customer is None:
+        raise AppError(ErrorCode.NOT_FOUND, 404)
+    return customer
+
+
+def reject_customer_clash(customer_id: int | None, unassigned: bool) -> None:
+    """A request names one customer or the unassigned bucket, not both."""
+    if customer_id is not None and unassigned:
+        raise invalid("query.unassigned", "customer_and_unassigned")
+
+
+def threads_of_customer(customer_id: int | None, *, unassigned: bool) -> Select[tuple[int]] | None:
+    """Thread ids of one customer, of the unassigned bucket, or None when the filter is off."""
+    if customer_id is None and not unassigned:
+        return None
+    query = select(Thread.id)
+    if unassigned:
+        return query.where(Thread.customer_id.is_(None))
+    return query.where(Thread.customer_id == customer_id)
 
 
 def local_date(column: ColumnElement[datetime], tz: ZoneInfo) -> ColumnElement[date]:

@@ -16,7 +16,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.learning.catalog import official_categories
-from app.models import Category, Exclusion, MailGroup, Message, MessageGroup, Thread
+from app.models import Category, Customer, Exclusion, MailGroup, Message, MessageGroup, Thread
 from app.models.category import UNCLASSIFIED_CODE
 from app.models.enums import ExclusionKind, Priority, SenderKind, ThreadStatus
 from app.pipeline.priority import DEFAULT_PRIORITY
@@ -61,11 +61,19 @@ class ExcludedCounts(ContentModel):
     system_notifications: int = 0
 
 
+class ScopeCustomer(ContentModel):
+    id: int
+    name: str
+
+
 class ScopeRef(ContentModel):
     """What the digest covers; a null side means all."""
 
     group: GroupRef | None = None
     category: str | None = None
+    # The ruled customer. Null with `unassigned` means threads that have none.
+    customer: ScopeCustomer | None = None
+    unassigned: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +87,9 @@ class DigestScope:
 
     mail_group_id: int | None = None
     category_id: int | None = None
+    # Set together with `unassigned` is rejected by the API. Neither set means every customer.
+    customer_id: int | None = None
+    unassigned: bool = False
 
 
 EVERYTHING = DigestScope()
@@ -124,23 +135,36 @@ class DigestQuery:
     @property
     def ref(self) -> ScopeRef:
         category = self.scope.category_id
+        customer = None
+        if self.scope.customer_id is not None:
+            row = self.session.get(Customer, self.scope.customer_id)
+            if row is not None:
+                customer = ScopeCustomer(id=row.id, name=row.name)
         return ScopeRef(
             group=GroupRef(address=self.group.address, name=self.group.name)
             if self.group
             else None,
             category=self.by_id[category].code if category is not None else None,
+            customer=customer,
+            unassigned=self.scope.unassigned,
         )
 
     def in_group(self, query: Select) -> Select:
-        """Narrow a query over `message` to threads that reached the scope's group, if any."""
-        if self.group is None:
-            return query
-        reached = (
-            select(Message.thread_id)
-            .join(MessageGroup, MessageGroup.message_id == Message.id)
-            .where(MessageGroup.mail_group_id == self.group.id)
-        )
-        return query.where(Message.thread_id.in_(reached))
+        """Narrow a query over `message` to the scope's group and customer, when set."""
+        if self.group is not None:
+            reached = (
+                select(Message.thread_id)
+                .join(MessageGroup, MessageGroup.message_id == Message.id)
+                .where(MessageGroup.mail_group_id == self.group.id)
+            )
+            query = query.where(Message.thread_id.in_(reached))
+        if self.scope.unassigned:
+            owned = select(Thread.id).where(Thread.customer_id.is_(None))
+            query = query.where(Message.thread_id.in_(owned))
+        elif self.scope.customer_id is not None:
+            owned = select(Thread.id).where(Thread.customer_id == self.scope.customer_id)
+            query = query.where(Message.thread_id.in_(owned))
+        return query
 
     def customer_mail(self, start: datetime, end: datetime) -> dict[int, datetime]:
         """Thread id -> latest kept customer mail in `[start, end)`."""

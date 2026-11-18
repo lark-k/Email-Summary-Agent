@@ -22,12 +22,15 @@ from app.admin.common import (
     PageQuery,
     Paging,
     count_rows,
+    get_customer,
     get_group,
     invalid,
     kept_customer_mail,
     local_days,
     message_groups,
+    reject_customer_clash,
     threads_in_group,
+    threads_of_customer,
 )
 from app.core.errors import AppError, ErrorCode
 from app.learning.catalog import official_codes
@@ -382,6 +385,8 @@ def threads(
     needs_review: bool | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    customer_id: Annotated[int | None, Query(ge=1)] = None,
+    unassigned: bool = False,
     sort: ThreadSort = ThreadSort.LAST_CUSTOMER_MESSAGE,
     order: SortOrder = SortOrder.DESC,
 ) -> Page[ThreadSummary]:
@@ -406,6 +411,12 @@ def threads(
         conditions.append(Thread.status.in_(status))
     if needs_review is not None:
         conditions.append(func.coalesce(Classification.needs_review, false()) == needs_review)
+    reject_customer_clash(customer_id, unassigned)
+    if customer_id is not None:
+        get_customer(session, customer_id)
+    owned = threads_of_customer(customer_id, unassigned=unassigned)
+    if owned is not None:
+        conditions.append(Thread.id.in_(owned))
     if date_from is not None or date_to is not None:
         start, end = local_days(date_from, date_to, settings.tz)
         active = select(Message.thread_id).where(*kept_customer_mail(start, end))
