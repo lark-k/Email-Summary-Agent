@@ -6,7 +6,7 @@ import i18n from '@/i18n';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
-import { CATEGORIES, threadDetail, threadPage } from '@/test/threads';
+import { CATEGORIES, CUSTOMERS, threadDetail, threadPage } from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'viewer', language: 'en' };
 const FIRST_PAGE = { sort: 'last_customer_message_at', order: 'desc', page: '1', page_size: '20' };
@@ -20,6 +20,7 @@ function api(threads: Route = () => jsonResponse(threadPage()), language = 'en')
     '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
     '/api/settings/groups': () => jsonResponse(GROUPS),
     '/api/categories': () => jsonResponse(CATEGORIES),
+    '/api/customers': () => jsonResponse(CUSTOMERS),
     '/api/threads': threads,
     '/api/threads/7': () => jsonResponse(threadDetail()),
   });
@@ -52,7 +53,7 @@ describe('threads page', () => {
     expect(screen.getByText('Latest customer mail first')).toBeInTheDocument();
 
     const [first, second] = rows();
-    expect(within(first!).getByText('Northwind Traders')).toBeInTheDocument();
+    expect(within(first!).getAllByText('Northwind Traders')).toHaveLength(2);
     expect(within(first!).getByText('Asks for a renewal quote for 50 seats.')).toBeInTheDocument();
     expect(within(first!).getByText('Quote( Extend)')).toBeInTheDocument();
     expect(within(first!).getByText('High')).toBeInTheDocument();
@@ -65,6 +66,18 @@ describe('threads page', () => {
     expect(screen.getByText('1–2 of 2')).toBeInTheDocument();
 
     expect(requests(fetchMock)).toEqual([FIRST_PAGE]);
+  });
+
+  it('shows the assigned customer, and Unassigned while the rules disagree', async () => {
+    api();
+    renderApp('/threads');
+    await screen.findByRole('link', { name: 'Renewal quote for 50 seats' });
+
+    const [first, second] = rows();
+    expect(await within(first!).findByLabelText('Key customer')).toBeInTheDocument();
+    expect(within(second!).getByText('Unassigned')).toBeInTheDocument();
+    expect(within(second!).getByText('To confirm')).toBeInTheDocument();
+    expect(within(second!).getByText('Fabrikam')).toBeInTheDocument();
   });
 
   it('reads the filters, sort and page from the address', async () => {
@@ -164,7 +177,7 @@ describe('threads page', () => {
     api();
     const { router } = renderApp('/threads?priority=high');
 
-    await userEvent.click(await screen.findByText('Northwind Traders'));
+    await userEvent.click((await screen.findAllByText('Northwind Traders'))[0]!);
 
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Renewal quote for 50 seats' }),

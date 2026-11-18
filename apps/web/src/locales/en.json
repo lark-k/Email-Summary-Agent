@@ -130,6 +130,12 @@
     "medium": "Medium",
     "low": "Low"
   },
+  "customers": {
+    "unassigned": "Unassigned",
+    "toConfirm": "To confirm",
+    "conflictHint": "The rules point to more than one customer ({{names}}), so the thread stays unassigned until an admin chooses.",
+    "keyCustomer": "Key customer"
+  },
   "statuses": {
     "new": "New",
     "in_progress": "In progress",
@@ -365,6 +371,7 @@
     },
     "columns": {
       "thread": "Thread",
+      "customer": "Customer",
       "category": "Category",
       "priority": "Priority",
       "status": "Status",
@@ -490,6 +497,31 @@
       "lastCustomer": "Last customer mail",
       "last": "Last activity",
       "claimed": "Claimed"
+    },
+    "customer": {
+      "title": "Customer",
+      "how": {
+        "manual": "Chosen by an admin",
+        "manualNone": "Left unassigned by an admin",
+        "email": "Matched by sender address",
+        "domain": "Matched by sender domain",
+        "conflict": "The rules disagree",
+        "none": "No rule matches the senders"
+      },
+      "conflictTitle": "Waiting for confirmation",
+      "conflictHint": "More than one customer's rules match this thread. Choose the right one; the rules do not guess.",
+      "assignTo": "Assign to {{name}}",
+      "suggestion": "The model suggests",
+      "suggestionMatch": "A customer by this name exists. It is used only after an admin assigns it.",
+      "suggestionSame": "Same as the assigned customer.",
+      "suggestionUnknown": "No customer has this name yet. The suggestion does not assign the thread.",
+      "addSuggested": "Add {{name}} as a customer",
+      "choose": "Assign by hand",
+      "leaveUnassigned": "Leave unassigned",
+      "save": "Assign",
+      "chooseHint": "A choice by hand stays when rules change. Category and priority are not affected.",
+      "assignedDone": "The thread is assigned to {{name}}.",
+      "unassignedDone": "The thread stays unassigned."
     }
   },
   "annotations": {
@@ -1391,6 +1423,10 @@
         "title": "Groups",
         "hint": "Mailing lists that customer mail arrives through"
       },
+      "customers": {
+        "title": "Customers",
+        "hint": "Names, domains and addresses that identify each customer"
+      },
       "categories": {
         "title": "Categories",
         "hint": "Business categories and what each one means"
@@ -1534,6 +1570,73 @@
         "listIdHint": "Matches forwarded mail too. A full header such as Sales <sales.example.com> is fine; only the part in angle brackets is kept.",
         "enabled": "On",
         "enabledHint": "Off marks the group as disabled; its mail is still assigned to it."
+      }
+    },
+    "customers": {
+      "title_one": "{{count}} customer",
+      "title_other": "{{count}} customers",
+      "hint": "A thread belongs to at most one customer: chosen by hand first, then an exact sender address, then a sender domain; otherwise it is unassigned. The model's customer name is only a suggestion. Rules that point to two customers leave the thread waiting for confirmation. Changes apply at once and do not affect categories.",
+      "add": "Add customer",
+      "addTitle": "Add a customer",
+      "editTitle": "Edit customer",
+      "nowNote": "The name and key customer flag apply at once. When domains or addresses change, the earlier threads they would move are listed first; history changes only after you confirm.",
+      "empty": "No customers yet",
+      "emptyHint": "Add customers with their domains or addresses so threads can be counted and filtered by customer.",
+      "noDomains": "No domains",
+      "noEmails": "No addresses",
+      "more_one": "+{{count}} more",
+      "more_other": "+{{count}} more",
+      "keyYes": "Key",
+      "keyNo": "Regular",
+      "toggleKey": "Mark {{name}} as a key customer or not",
+      "keyOnDone": "{{name}} is a key customer.",
+      "keyOffDone": "{{name}} is no longer a key customer.",
+      "edit": "Edit {{name}}",
+      "delete": "Delete {{name}}",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteHint": "A customer with assigned threads cannot be deleted; move those threads to another customer first.",
+      "addedDone": "{{name}} was added.",
+      "savedDone": "{{name}} was saved.",
+      "deletedDone": "{{name}} was deleted.",
+      "reassignedDone_one": "{{name}} was saved and {{count}} thread was reassigned.",
+      "reassignedDone_other": "{{name}} was saved and {{count}} threads were reassigned.",
+      "noHistoryDone": "{{name}} was saved. No earlier thread changes customer.",
+      "columns": {
+        "customer": "Customer",
+        "domains": "Domains",
+        "emails": "Special addresses",
+        "key": "Key customer"
+      },
+      "fields": {
+        "name": "Display name",
+        "namePlaceholder": "e.g. Contoso Ltd.",
+        "nameRequired": "Enter a name.",
+        "domains": "Domains",
+        "domainsPlaceholder": "Type a domain and press Enter, e.g. contoso.com",
+        "domainsHint": "Mail from these domains and their subdomains belongs to the customer. One customer can have several domains; they are counted together. Free mail such as gmail.com, outlook.com or qq.com and company domains are not allowed.",
+        "domainInvalid": "Not a valid domain: {{values}}",
+        "emails": "Special addresses",
+        "emailsPlaceholder": "Type an address and press Enter",
+        "emailsHint": "An exact sender address outranks any domain. Use it for free-mail senders or for one person on another customer's domain.",
+        "emailInvalid": "Not a valid address: {{values}}",
+        "tooMany": "At most {{max}} entries.",
+        "key": "Key customer",
+        "keyHint": "Marks the customer in lists. It does not change category or priority."
+      },
+      "preview": {
+        "title": "Confirm reassignment",
+        "note_one": "Saving these rules for {{name}} changes the customer of {{count}} earlier thread. Nothing is saved until you confirm; threads assigned by hand keep their customer.",
+        "note_other": "Saving these rules for {{name}} changes the customer of {{count}} earlier threads. Nothing is saved until you confirm; threads assigned by hand keep their customer.",
+        "summary": "What changes",
+        "gained": "move to {{name}}",
+        "lost": "leave {{name}}",
+        "conflicts": "wait for confirmation",
+        "thread": "Thread",
+        "before": "Now",
+        "after": "After confirming",
+        "back": "Back to edit",
+        "confirm_one": "Confirm and reassign {{count}} thread",
+        "confirm_other": "Confirm and reassign {{count}} threads"
       }
     },
     "categories": {
@@ -1737,6 +1840,15 @@
       "category_order": "The category list changed meanwhile. Refresh and try again.",
       "category_inactive": "This category is not in the active configuration, so it cannot be used here.",
       "category_unknown": "This category does not exist.",
+      "name_taken": "Another customer already uses this name.",
+      "domain_taken": "A domain here already belongs to another customer.",
+      "email_taken": "An address here already belongs to another customer.",
+      "customer_conflict": "The customer conflicts with another one. Refresh and try again.",
+      "customer_has_threads": "Threads are assigned to this customer, so it cannot be deleted.",
+      "free_mail_domain": "Free-mail domains such as gmail.com cannot identify a customer. Add the sender as a special address instead.",
+      "company_domain": "A company domain is internal mail and cannot be a customer domain.",
+      "company_email": "An address on a company domain cannot identify a customer.",
+      "customer_and_unassigned": "Choose one customer or the unassigned threads, not both.",
       "string_pattern_mismatch": "The value has an invalid format.",
       "not_marketing": "Only mail excluded as an ad can be allowed.",
       "no_sender": "The message has no sender address.",

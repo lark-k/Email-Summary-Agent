@@ -1,9 +1,37 @@
 import type { Page } from '@/api/client';
+import type { CustomerItem } from '@/api/customers';
 import type { CategoryItem } from '@/api/settings';
 import type { MessageDetail, ThreadDetail, ThreadSummary } from '@/api/threads';
 
 const SUPPORT = { id: 1, address: 'support@example.com', name: 'Support' };
 const SALES = { id: 2, address: 'sales@example.com', name: 'Sales' };
+const NORTHWIND = { id: 1, name: 'Northwind Traders' };
+const FABRIKAM = { id: 2, name: 'Fabrikam' };
+
+export function customerItem(overrides: Partial<CustomerItem> = {}): CustomerItem {
+  return {
+    id: 1,
+    name: 'Northwind Traders',
+    key_customer: true,
+    domains: ['northwind.example'],
+    emails: [],
+    created_at: '2026-11-10T00:00:00Z',
+    updated_at: '2026-11-12T00:00:00Z',
+    ...overrides,
+  };
+}
+
+/** Northwind is a key customer with a domain; Fabrikam is known by one free-mail sender. */
+export const CUSTOMERS: CustomerItem[] = [
+  customerItem({
+    id: 2,
+    name: 'Fabrikam',
+    key_customer: false,
+    domains: [],
+    emails: ['li@qq.com'],
+  }),
+  customerItem(),
+];
 
 export const CATEGORY_PRIORITIES = [
   { category: 'quote_extend', category_name: 'Quote( Extend)', priority: 'medium' },
@@ -48,6 +76,8 @@ export function threadSummary(overrides: Partial<ThreadSummary> = {}): ThreadSum
     id: 7,
     subject: 'Renewal quote for 50 seats',
     customer: 'Northwind Traders',
+    assignment: { customer: NORTHWIND, source: 'domain', conflict: false, candidates: [] },
+    suggestion: 'Northwind Traders',
     groups: [SALES, SUPPORT],
     category: 'quote_extend',
     category_name: 'Quote( Extend)',
@@ -74,6 +104,13 @@ export function threadPage(overrides: Partial<Page<ThreadSummary>> = {}): Page<T
         id: 8,
         subject: 'Product demo next week',
         customer: 'Fabrikam',
+        assignment: {
+          customer: null,
+          source: null,
+          conflict: true,
+          candidates: [NORTHWIND, FABRIKAM],
+        },
+        suggestion: 'Fabrikam',
         groups: [SUPPORT],
         category: 'demo',
         category_name: 'Demo',

@@ -1,6 +1,8 @@
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 
+import type { AffectedThread, CustomerInput, CustomerItem, RuleProposal } from '@/api/customers';
+import { UNSAVED_CUSTOMER } from '@/api/customers';
 import type {
   CategoryItem,
   GeneralField,
@@ -14,6 +16,7 @@ import { MAX_CATEGORY_CODE, RETENTION_FIELDS } from '@/api/settings';
 export const SETTINGS_SECTIONS = [
   'general',
   'groups',
+  'customers',
   'categories',
   'priorities',
   'recipients',
@@ -137,6 +140,92 @@ export function codeOf(name: string): string {
     .replace(/^[^a-z]+/, '')
     .slice(0, MAX_CATEGORY_CODE);
   return code.replace(/_+$/, '');
+}
+
+/** Opens the customers section with the form for a new customer of this name. */
+export const ADD_CUSTOMER_PARAM = 'add';
+
+/** The customers section, optionally opening the form for a new customer named `name`. */
+export function addCustomerSearch(name: string): string {
+  return `?${new URLSearchParams({ section: 'customers', [ADD_CUSTOMER_PARAM]: name })}`;
+}
+
+export interface CustomerFormValues {
+  name: string;
+  key_customer: boolean;
+  domains: string[];
+  emails: string[];
+}
+
+export function customerValuesOf(customer: CustomerItem | null, name = ''): CustomerFormValues {
+  return {
+    name: customer?.name ?? name,
+    key_customer: customer?.key_customer ?? false,
+    domains: customer?.domains ?? [],
+    emails: customer?.emails ?? [],
+  };
+}
+
+/** The form as the API takes it: trimmed, lowercase, without repeats. */
+export function customerInputOf(values: CustomerFormValues): CustomerInput {
+  return {
+    name: values.name.trim(),
+    key_customer: values.key_customer,
+    domains: uniqueValues(values.domains, cleanDomain),
+    emails: uniqueValues(values.emails, cleanEmail),
+  };
+}
+
+const sameSet = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((value) => b.includes(value));
+
+export interface CustomerChanges {
+  /** Saved at once. */
+  details: Partial<Pick<CustomerInput, 'name' | 'key_customer'>>;
+  /** Saved together with moving the threads they change, after a preview. */
+  rules: RuleProposal;
+}
+
+/** What an edit changes; a new customer changes everything it sets. */
+export function customerChanges(
+  customer: CustomerItem | null,
+  input: CustomerInput,
+): CustomerChanges {
+  const details: CustomerChanges['details'] = {};
+  const rules: RuleProposal = {};
+  if (input.name !== customer?.name) details.name = input.name;
+  if (input.key_customer !== (customer?.key_customer ?? false)) {
+    details.key_customer = input.key_customer;
+  }
+  if (!sameSet(input.domains, customer?.domains ?? [])) rules.domains = input.domains;
+  if (!sameSet(input.emails, customer?.emails ?? [])) rules.emails = input.emails;
+  return { details, rules };
+}
+
+export interface PreviewCounts {
+  /** Threads that move to the customer. */
+  gained: number;
+  /** Threads that leave it. */
+  lost: number;
+  /** Threads whose rules would disagree, so they wait for confirmation unassigned. */
+  conflicts: number;
+}
+
+/** A summary of a reassignment preview for one customer; null for one not saved yet. */
+export function previewCounts(
+  affected: AffectedThread[],
+  customerId: number | null,
+): PreviewCounts {
+  const id = customerId ?? UNSAVED_CUSTOMER;
+  const counts: PreviewCounts = { gained: 0, lost: 0, conflicts: 0 };
+  for (const { before, after } of affected) {
+    const was = before.customer?.id === id;
+    const is = after.customer?.id === id;
+    if (is && !was) counts.gained += 1;
+    if (was && !is) counts.lost += 1;
+    if (after.conflict) counts.conflicts += 1;
+  }
+  return counts;
 }
 
 /**

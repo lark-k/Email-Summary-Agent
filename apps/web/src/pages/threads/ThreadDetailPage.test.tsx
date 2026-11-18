@@ -2,11 +2,13 @@ import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
+import type { ThreadAssignment } from '@/api/customers';
+import type { ThreadDetail } from '@/api/threads';
 import i18n from '@/i18n';
 import { annotationPage } from '@/test/annotations';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { renderApp } from '@/test/renderApp';
-import { message, threadDetail } from '@/test/threads';
+import { CUSTOMERS, message, threadDetail } from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'viewer', language: 'en' };
 
@@ -216,5 +218,152 @@ describe('thread detail page', () => {
     ).toBeVisible();
     expect(within(region('模型输出')).getByText('实时处理')).toBeInTheDocument();
     expect(screen.getAllByRole('article', { name: '来自 Nina Buyer 的邮件' })).toHaveLength(2);
+  });
+});
+
+describe('thread customer', () => {
+  /** The thread as stored; a manual choice replaces its assignment, as the API does. */
+  function customerApi(thread: ThreadDetail, role = 'admin', language = 'en') {
+    let current = thread;
+    return mockFetch({
+      '/api/me': () => jsonResponse({ ...PROFILE, role, language }),
+      '/api/auth/config': () => jsonResponse({ mode: 'dev' }),
+      '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
+      '/api/threads/7': () => jsonResponse(current),
+      '/api/threads/7/annotations': () => jsonResponse(annotationPage([])),
+      '/api/customers': () => jsonResponse(CUSTOMERS),
+      '/api/threads/7/customer': (_url, init) => {
+        const { customer_id } = JSON.parse(String(init.body)) as { customer_id: number | null };
+        const chosen = CUSTOMERS.find((customer) => customer.id === customer_id);
+        const assignment: ThreadAssignment = {
+          customer: chosen ? { id: chosen.id, name: chosen.name } : null,
+          source: 'manual',
+          conflict: false,
+          candidates: [],
+        };
+        current = { ...current, assignment };
+        return jsonResponse(assignment);
+      },
+    });
+  }
+
+  const puts = (fetchMock: ReturnType<typeof mockFetch>) =>
+    fetchMock.mock.calls
+      .filter(
+        ([input, init]) => String(input) === '/api/threads/7/customer' && init?.method === 'PUT',
+      )
+      .map(([, init]) => JSON.parse(String(init?.body)) as unknown);
+
+  const CONFLICT: ThreadAssignment = {
+    customer: null,
+    source: null,
+    conflict: true,
+    candidates: [
+      { id: 1, name: 'Northwind Traders' },
+      { id: 2, name: 'Fabrikam' },
+    ],
+  };
+
+  it('shows the ruled customer apart from the model suggestion', async () => {
+    customerApi(threadDetail());
+    renderApp('/threads/7');
+
+    const panel = await screen.findByRole('region', { name: 'Customer' });
+    expect(within(panel).getByText('Matched by sender domain')).toBeInTheDocument();
+    expect(within(panel).getAllByText('Northwind Traders')).toHaveLength(2);
+    expect(await within(panel).findByLabelText('Key customer')).toBeInTheDocument();
+    expect(within(panel).getByText('Same as the assigned customer.')).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: /^Assign to/ })).not.toBeInTheDocument();
+    expect(within(region('Model output')).getByText('Quote( Extend)')).toBeInTheDocument();
+  });
+
+  it('waits for an admin to choose when the rules disagree', async () => {
+    const fetchMock = customerApi(threadDetail({ assignment: CONFLICT, suggestion: 'fabrikam' }));
+    renderApp('/threads/7');
+
+    const panel = await screen.findByRole('region', { name: 'Customer' });
+    expect(within(panel).getByText('The rules disagree')).toBeInTheDocument();
+    expect(within(panel).getByText('Unassigned')).toBeInTheDocument();
+    expect(within(panel).getByText('Waiting for confirmation')).toBeInTheDocument();
+    const note = within(panel).getByRole('note');
+    expect(within(note).getByRole('button', { name: 'Assign to Fabrikam' })).toBeInTheDocument();
+    expect(await within(panel).findByText(/A customer by this name exists/)).toBeInTheDocument();
+
+    await userEvent.click(
+      within(note).getByRole('button', { name: 'Assign to Northwind Traders' }),
+    );
+
+    expect(
+      await screen.findByText('The thread is assigned to Northwind Traders.'),
+    ).toBeInTheDocument();
+    expect(puts(fetchMock)).toEqual([{ customer_id: 1 }]);
+    expect(await within(panel).findByText('Chosen by an admin')).toBeInTheDocument();
+    expect(within(panel).queryByRole('note')).not.toBeInTheDocument();
+  });
+
+  it('uses a matching suggestion only when an admin assigns it', async () => {
+    const fetchMock = customerApi(
+      threadDetail({
+        assignment: { customer: null, source: null, conflict: false, candidates: [] },
+        suggestion: 'Fabrikam',
+      }),
+    );
+    renderApp('/threads/7');
+
+    const panel = await screen.findByRole('region', { name: 'Customer' });
+    expect(within(panel).getByText('No rule matches the senders')).toBeInTheDocument();
+    expect(puts(fetchMock)).toEqual([]);
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Assign to Fabrikam' }));
+
+    expect(await screen.findByText('The thread is assigned to Fabrikam.')).toBeInTheDocument();
+    expect(puts(fetchMock)).toEqual([{ customer_id: 2 }]);
+  });
+
+  it('offers to add a suggested customer that does not exist yet', async () => {
+    customerApi(threadDetail({ suggestion: 'Globex' }));
+    renderApp('/threads/7');
+
+    const panel = await screen.findByRole('region', { name: 'Customer' });
+    expect(await within(panel).findByText(/No customer has this name yet/)).toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: 'Add Globex as a customer' })).toHaveAttribute(
+      'href',
+      '/settings?section=customers&add=Globex',
+    );
+  });
+
+  it('keeps a thread unassigned by hand', async () => {
+    const fetchMock = customerApi(threadDetail());
+    renderApp('/threads/7');
+    const panel = await screen.findByRole('region', { name: 'Customer' });
+    const save = within(panel).getByRole('button', { name: 'Assign' });
+
+    await userEvent.click(within(panel).getByRole('combobox', { name: 'Assign by hand' }));
+    await userEvent.click(await screen.findByTitle('Leave unassigned'));
+    await userEvent.click(save);
+
+    expect(await screen.findByText('The thread stays unassigned.')).toBeInTheDocument();
+    expect(puts(fetchMock)).toEqual([{ customer_id: null }]);
+    expect(await within(panel).findByText('Left unassigned by an admin')).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Assign' })).toBeDisabled();
+  });
+
+  it('lets viewers see the customer but not change it', async () => {
+    customerApi(threadDetail({ assignment: CONFLICT }), 'viewer');
+    renderApp('/threads/7');
+
+    const panel = await screen.findByRole('region', { name: 'Customer' });
+    expect(within(panel).getByRole('button', { name: 'Assign to Fabrikam' })).toBeDisabled();
+    expect(within(panel).queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('is translated in Chinese', async () => {
+    await act(() => i18n.changeLanguage('zh-CN'));
+    customerApi(threadDetail({ assignment: CONFLICT }), 'admin', 'zh-CN');
+    renderApp('/threads/7');
+
+    const panel = await screen.findByRole('region', { name: '客户' });
+    expect(within(panel).getByText('规则冲突')).toBeInTheDocument();
+    expect(within(panel).getByText('未归属')).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: '归给 Fabrikam' })).toBeInTheDocument();
   });
 });

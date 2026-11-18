@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
 
 import { CATEGORIES, generalSettings } from '@/test/settings';
+import { customerItem } from '@/test/threads';
 
 import {
+  addCustomerSearch,
   categoryState,
   cleanDomain,
   codeOf,
+  customerChanges,
+  customerInputOf,
+  customerValuesOf,
   formValuesOf,
   generalChanges,
   isDomain,
   isEmail,
   movedOrder,
+  previewCounts,
   readSection,
   sectionSearch,
   timeOf,
@@ -109,5 +115,96 @@ describe('general changes', () => {
 
   it('parses the send time without seconds', () => {
     expect(timeOf('07:45:00').format('HH:mm:ss')).toBe('07:45:00');
+  });
+});
+
+describe('customers', () => {
+  const northwind = customerItem({ emails: ['ada@gmail.com'] });
+  const unassigned = { customer: null, source: null, conflict: false, candidates: [] };
+  const assigned = (id: number, name: string) => ({
+    customer: { id, name },
+    source: 'domain' as const,
+    conflict: false,
+    candidates: [],
+  });
+
+  it('cleans the form as the API takes it', () => {
+    expect(
+      customerInputOf({
+        name: '  Contoso ',
+        key_customer: true,
+        domains: ['@Contoso.com', 'contoso.com', ''],
+        emails: [' Ada@Gmail.com '],
+      }),
+    ).toEqual({
+      name: 'Contoso',
+      key_customer: true,
+      domains: ['contoso.com'],
+      emails: ['ada@gmail.com'],
+    });
+  });
+
+  it('separates details from rules, and ignores the order of rules', () => {
+    const same = customerInputOf(customerValuesOf(northwind));
+    expect(customerChanges(northwind, same)).toEqual({ details: {}, rules: {} });
+    expect(
+      customerChanges(northwind, {
+        ...same,
+        name: 'Northwind',
+        domains: ['northwind.cn', 'northwind.example'],
+      }),
+    ).toEqual({
+      details: { name: 'Northwind' },
+      rules: { domains: ['northwind.cn', 'northwind.example'] },
+    });
+    expect(customerChanges(northwind, { ...same, key_customer: false, emails: [] })).toEqual({
+      details: { key_customer: false },
+      rules: { emails: [] },
+    });
+  });
+
+  it('treats everything a new customer sets as a change', () => {
+    expect(
+      customerChanges(null, { name: 'Contoso', key_customer: false, domains: [], emails: [] }),
+    ).toEqual({ details: { name: 'Contoso' }, rules: {} });
+    expect(
+      customerChanges(null, {
+        name: 'Contoso',
+        key_customer: true,
+        domains: ['contoso.com'],
+        emails: [],
+      }).rules,
+    ).toEqual({ domains: ['contoso.com'] });
+  });
+
+  it('starts a new customer from a suggested name', () => {
+    expect(customerValuesOf(null, 'Globex')).toEqual({
+      name: 'Globex',
+      key_customer: false,
+      domains: [],
+      emails: [],
+    });
+    expect(addCustomerSearch('Globex & Co')).toBe('?section=customers&add=Globex+%26+Co');
+  });
+
+  it('counts what a preview moves, for a saved customer or one not saved yet', () => {
+    const conflict = {
+      customer: null,
+      source: null,
+      conflict: true,
+      candidates: [{ id: 1, name: 'Northwind Traders' }],
+    };
+    const affected = [
+      { id: 1, subject: 'A', before: unassigned, after: assigned(1, 'Northwind Traders') },
+      { id: 2, subject: 'B', before: assigned(1, 'Northwind Traders'), after: conflict },
+      { id: 3, subject: 'C', before: assigned(2, 'Fabrikam'), after: assigned(1, 'Northwind') },
+    ];
+    expect(previewCounts(affected, 1)).toEqual({ gained: 2, lost: 1, conflicts: 1 });
+    expect(
+      previewCounts(
+        [{ id: 4, subject: null, before: unassigned, after: assigned(0, 'Contoso') }],
+        null,
+      ),
+    ).toEqual({ gained: 1, lost: 0, conflicts: 0 });
   });
 });

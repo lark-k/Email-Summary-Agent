@@ -13,6 +13,7 @@ import { useFormat } from '@/i18n/format';
 
 import type { AnnotationTarget } from './annotationFields';
 import { AnnotateButton } from './AnnotateTrigger';
+import { CustomerPanel } from './CustomerPanel';
 import styles from './ThreadDetailPage.module.css';
 
 const HASH_PREVIEW = 12;
@@ -264,9 +265,10 @@ export function DetailSidebar({
   return (
     <aside className={styles.sidebar}>
       <ModelOutput thread={thread} index={2} onAnnotate={onAnnotate} />
-      <Configuration row={thread.classification} index={3} />
-      <Examples row={thread.classification} index={4} />
-      <Facts thread={thread} index={5} />
+      <CustomerPanel thread={thread} index={3} />
+      <Configuration row={thread.classification} index={4} />
+      <Examples row={thread.classification} index={5} />
+      <Facts thread={thread} index={6} />
     </aside>
   );
 }

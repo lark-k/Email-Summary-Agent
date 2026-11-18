@@ -32,6 +32,9 @@ MAX_RULES = 50
 Domains = Annotated[list[Domain], Field(max_length=MAX_RULES), AfterValidator(unique)]
 Emails = Annotated[list[Email], Field(max_length=MAX_RULES), AfterValidator(unique)]
 
+# Stands for the customer of a creation preview. Stored ids start at 1.
+_UNSAVED = 0
+
 _TAKEN = {
     "uq_customer_name_key": "name_taken",
     "uq_customer_domain_domain": "domain_taken",
@@ -217,17 +220,20 @@ def _check_rules(
     _available(session, domains, emails, customer_id)
 
 
-def _affected(session: Session, changes: list[Any]) -> list[AffectedThread]:
+def _affected(
+    session: Session, changes: list[Any], unsaved: dict[int, str] | None = None
+) -> list[AffectedThread]:
+    """`unsaved` names customers that are only proposed, by their placeholder id."""
     ids: set[int] = set()
     for change in changes:
         for decision in (change.before, change.after):
             if decision.customer_id is not None:
                 ids.add(decision.customer_id)
             ids.update(decision.candidates)
-    names = {}
+    names = dict(unsaved or {})
     if ids:
         rows = session.execute(select(Customer.id, Customer.name).where(Customer.id.in_(ids)))
-        names = dict(rows.all())
+        names.update(rows.all())
 
     def state(decision: Any) -> AssignmentState:
         customer = None
@@ -308,6 +314,18 @@ def create_customer(
         key_customer=customer.key_customer,
     )
     return _item(customer)
+
+
+@router.post("/reassignment-preview", response_model=list[AffectedThread])
+def preview_new_customer(
+    body: CustomerCreate, user: AdminUser, session: DbSession, settings: AppSettings
+) -> list[AffectedThread]:
+    """Threads a customer not created yet would change. It shows with id 0; nothing is saved."""
+    _reject(body.domains, body.emails, _company_domains(session, settings))
+    _name_taken(session, body.name, None)
+    _available(session, body.domains, body.emails, None)
+    rules = with_customer(load_rules(session), _UNSAVED, body.domains, body.emails)
+    return _affected(session, preview(session, _UNSAVED, rules), {_UNSAVED: body.name})
 
 
 @router.get("/{customer_id}", response_model=CustomerItem)

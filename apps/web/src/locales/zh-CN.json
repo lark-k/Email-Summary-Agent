@@ -130,6 +130,12 @@
     "medium": "中",
     "low": "低"
   },
+  "customers": {
+    "unassigned": "未归属",
+    "toConfirm": "待确认",
+    "conflictHint": "规则同时指向多个客户（{{names}}），会话保持未归属，等管理员确认。",
+    "keyCustomer": "重点客户"
+  },
   "statuses": {
     "new": "新",
     "in_progress": "跟进中",
@@ -365,6 +371,7 @@
     },
     "columns": {
       "thread": "会话",
+      "customer": "客户",
       "category": "类别",
       "priority": "优先级",
       "status": "状态",
@@ -490,6 +497,31 @@
       "lastCustomer": "最后客户来信",
       "last": "最后活动",
       "claimed": "认领时间"
+    },
+    "customer": {
+      "title": "客户",
+      "how": {
+        "manual": "管理员人工指定",
+        "manualNone": "管理员指定为未归属",
+        "email": "按发件人邮箱匹配",
+        "domain": "按发件人域名匹配",
+        "conflict": "规则冲突",
+        "none": "没有规则匹配发件人"
+      },
+      "conflictTitle": "待确认",
+      "conflictHint": "多个客户的规则都匹配这个会话，请选择正确的客户；系统不会替你猜。",
+      "assignTo": "归给 {{name}}",
+      "suggestion": "模型建议",
+      "suggestionMatch": "已有同名客户，管理员指定后才会归属。",
+      "suggestionSame": "与当前归属的客户一致。",
+      "suggestionUnknown": "还没有这个名称的客户，建议不会让会话自动归属。",
+      "addSuggested": "将 {{name}} 添加为客户",
+      "choose": "人工指定",
+      "leaveUnassigned": "保持未归属",
+      "save": "指定",
+      "chooseHint": "人工指定的结果不会被之后的规则修改覆盖，也不影响类别和优先级。",
+      "assignedDone": "会话已归给 {{name}}。",
+      "unassignedDone": "会话保持未归属。"
     }
   },
   "annotations": {
@@ -1391,6 +1423,10 @@
         "title": "Group",
         "hint": "客户邮件经由的邮件组"
       },
+      "customers": {
+        "title": "客户",
+        "hint": "识别每个客户的名称、域名和邮箱"
+      },
       "categories": {
         "title": "类别",
         "hint": "业务类别及各自的含义"
@@ -1534,6 +1570,73 @@
         "listIdHint": "转发来的邮件也能识别。可以粘贴完整的头，例如 Sales <sales.example.com>，只保留尖括号里的部分。",
         "enabled": "启用",
         "enabledHint": "停用后在控制台中标为已停用，邮件仍会归入该 Group。"
+      }
+    },
+    "customers": {
+      "title_one": "{{count}} 个客户",
+      "title_other": "{{count}} 个客户",
+      "hint": "每个会话最多归属一个客户：先看人工指定，再看精确的发件人邮箱，然后是发件人域名，都不匹配就是未归属。模型给出的客户名只作建议。规则同时指向两个客户时，会话进入待确认。修改立即生效，不影响业务类别。",
+      "add": "添加客户",
+      "addTitle": "添加客户",
+      "editTitle": "编辑客户",
+      "nowNote": "名称和重点客户标记立即生效。修改域名或邮箱时，会先列出受影响的历史会话，确认后才批量修改归属。",
+      "empty": "还没有客户",
+      "emptyHint": "添加客户及其域名或邮箱，会话就可以按客户统计和筛选。",
+      "noDomains": "无域名",
+      "noEmails": "无邮箱",
+      "more_one": "另外 {{count}} 个",
+      "more_other": "另外 {{count}} 个",
+      "keyYes": "重点",
+      "keyNo": "普通",
+      "toggleKey": "设置 {{name}} 是否为重点客户",
+      "keyOnDone": "{{name}} 已设为重点客户。",
+      "keyOffDone": "{{name}} 已取消重点客户。",
+      "edit": "编辑 {{name}}",
+      "delete": "删除 {{name}}",
+      "deleteTitle": "删除 {{name}}？",
+      "deleteHint": "已有会话归属的客户不能删除，请先把这些会话改归其他客户。",
+      "addedDone": "已添加 {{name}}。",
+      "savedDone": "已保存 {{name}}。",
+      "deletedDone": "已删除 {{name}}。",
+      "reassignedDone_one": "已保存 {{name}}，{{count}} 个会话已重新归属。",
+      "reassignedDone_other": "已保存 {{name}}，{{count}} 个会话已重新归属。",
+      "noHistoryDone": "已保存 {{name}}，历史会话的归属没有变化。",
+      "columns": {
+        "customer": "客户",
+        "domains": "域名",
+        "emails": "特殊邮箱",
+        "key": "重点客户"
+      },
+      "fields": {
+        "name": "显示名称",
+        "namePlaceholder": "例如：Contoso 有限公司",
+        "nameRequired": "请输入名称。",
+        "domains": "域名",
+        "domainsPlaceholder": "输入域名后按回车，例如 contoso.com",
+        "domainsHint": "来自这些域名及其子域名的邮件归属该客户。一个客户可以有多个域名，统计时合并。gmail.com、outlook.com、qq.com 等免费邮箱和公司自己的域名不能使用。",
+        "domainInvalid": "不是有效的域名：{{values}}",
+        "emails": "特殊邮箱",
+        "emailsPlaceholder": "输入邮箱后按回车",
+        "emailsHint": "精确的发件人邮箱优先于任何域名。适用于使用免费邮箱的客户，或在其他客户域名下的个别联系人。",
+        "emailInvalid": "不是有效的邮箱：{{values}}",
+        "tooMany": "最多 {{max}} 项。",
+        "key": "重点客户",
+        "keyHint": "在列表中标记该客户，不改变类别和优先级。"
+      },
+      "preview": {
+        "title": "确认重新归属",
+        "note_one": "为 {{name}} 保存这些规则后，会有 {{count}} 个历史会话的客户发生变化。确认前不会保存任何内容；人工指定的会话保持不变。",
+        "note_other": "为 {{name}} 保存这些规则后，会有 {{count}} 个历史会话的客户发生变化。确认前不会保存任何内容；人工指定的会话保持不变。",
+        "summary": "变化概览",
+        "gained": "个归入 {{name}}",
+        "lost": "个移出 {{name}}",
+        "conflicts": "个进入待确认",
+        "thread": "会话",
+        "before": "当前",
+        "after": "确认后",
+        "back": "返回修改",
+        "confirm_one": "确认并重新归属 {{count}} 个会话",
+        "confirm_other": "确认并重新归属 {{count}} 个会话"
       }
     },
     "categories": {
@@ -1737,6 +1840,15 @@
       "category_order": "类别列表已发生变化，请刷新后重试。",
       "category_inactive": "该类别不在当前激活的配置中，不能在这里使用。",
       "category_unknown": "该类别不存在。",
+      "name_taken": "已有客户使用这个名称。",
+      "domain_taken": "其中有域名已属于其他客户。",
+      "email_taken": "其中有邮箱已属于其他客户。",
+      "customer_conflict": "与其他客户冲突，请刷新后重试。",
+      "customer_has_threads": "已有会话归属这个客户，不能删除。",
+      "free_mail_domain": "gmail.com 等免费邮箱域名不能用来识别客户，请把发件人添加为特殊邮箱。",
+      "company_domain": "公司域名是内部邮件，不能作为客户域名。",
+      "company_email": "公司域名下的邮箱不能用来识别客户。",
+      "customer_and_unassigned": "只能选择一个客户或未归属，不能同时选择。",
       "string_pattern_mismatch": "格式不正确。",
       "not_marketing": "只有作为广告排除的邮件才能加入白名单。",
       "no_sender": "该邮件没有发件人地址。",

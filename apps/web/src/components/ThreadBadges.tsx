@@ -1,8 +1,9 @@
 import { Tooltip } from 'antd';
 import type { LucideIcon } from 'lucide-react';
-import { ChevronsDown, ChevronsUp, Equal, Flag } from 'lucide-react';
+import { ChevronsDown, ChevronsUp, Equal, Flag, Star, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import type { ThreadAssignment } from '@/api/customers';
 import type { GroupInfo, Priority } from '@/api/overview';
 import { UNCLASSIFIED } from '@/api/overview';
 import type { ThreadStatus } from '@/api/threads';
@@ -58,6 +59,45 @@ export function CategoryTag({ code, name, pending }: CategoryTagProps) {
     <span className={styles.category} data-unclassified={code === UNCLASSIFIED || undefined}>
       {name}
     </span>
+  );
+}
+
+interface CustomerTagProps {
+  assignment: ThreadAssignment;
+  keyCustomer?: boolean;
+}
+
+/** The assigned customer, or Unassigned; disagreeing rules also say it waits for confirmation. */
+export function CustomerTag({ assignment, keyCustomer }: CustomerTagProps) {
+  const { t } = useTranslation();
+  if (assignment.customer) {
+    return (
+      <span className={styles.customer} data-key={keyCustomer || undefined}>
+        {keyCustomer && (
+          <Star size={12} className={styles.keyStar} aria-label={t('customers.keyCustomer')} />
+        )}
+        <span className={styles.customerName}>{assignment.customer.name}</span>
+      </span>
+    );
+  }
+  if (!assignment.conflict) {
+    return (
+      <span className={styles.customer} data-unassigned>
+        {t('customers.unassigned')}
+      </span>
+    );
+  }
+  const names = assignment.candidates.map((candidate) => candidate.name).join(', ');
+  return (
+    <Tooltip title={t('customers.conflictHint', { names })}>
+      <span className={styles.customer} data-unassigned data-conflict tabIndex={0}>
+        {t('customers.unassigned')}
+        <span className={styles.toConfirm}>
+          <TriangleAlert size={11} aria-hidden="true" />
+          {t('customers.toConfirm')}
+        </span>
+      </span>
+    </Tooltip>
   );
 }
 

@@ -21,7 +21,13 @@ import { useThread } from '@/api/threads';
 import { describeError } from '@/app/errorMessage';
 import { Panel, PanelHeader } from '@/components/Panel';
 import { StatusScreen } from '@/components/StatusScreen';
-import { CategoryTag, GroupTags, PriorityBadge, StatusBadge } from '@/components/ThreadBadges';
+import {
+  CategoryTag,
+  CustomerTag,
+  GroupTags,
+  PriorityBadge,
+  StatusBadge,
+} from '@/components/ThreadBadges';
 
 import { AnnotateDialog } from './AnnotateDialog';
 import type { AnnotationTarget } from './annotationFields';
@@ -198,6 +204,8 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
           )}
         </div>
         <p className={styles.meta}>
+          <CustomerTag assignment={thread.assignment} />
+          <span className={styles.metaDot} aria-hidden="true" />
           <span>{thread.customer ?? t('threads.unknownCustomer')}</span>
           <span className={styles.metaDot} aria-hidden="true" />
           <span>{t('threads.messageCount', { count: thread.message_count })}</span>

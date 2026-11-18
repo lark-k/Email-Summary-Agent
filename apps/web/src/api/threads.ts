@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import type { Page } from './client';
 import { api } from './client';
+import type { ThreadAssignment } from './customers';
 import type { GroupInfo, Priority } from './overview';
 
 export type ThreadStatus = 'new' | 'in_progress' | 'replied' | 'reopened';
@@ -25,6 +26,10 @@ export interface ThreadSummary {
   subject: string | null;
   /** Named by the model, else the sender of the latest kept customer mail. */
   customer: string | null;
+  /** The customer from manual choice or the rules; independent of `customer`. */
+  assignment: ThreadAssignment;
+  /** The name the model gave; only a suggestion, it never decides `assignment`. */
+  suggestion: string | null;
   groups: GroupInfo[];
   category: string;
   category_name: string;

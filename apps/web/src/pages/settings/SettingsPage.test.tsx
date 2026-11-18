@@ -2,12 +2,14 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
+import type { AffectedThread, CustomerItem } from '@/api/customers';
 import type { CategoryItem, CategoryPriority, GeneralField, GeneralSettings } from '@/api/settings';
 import i18n from '@/i18n';
 import { RECIPIENT_RULES } from '@/test/digests';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
+import { CUSTOMERS, customerItem } from '@/test/threads';
 import {
   CATEGORIES,
   CATEGORY_PRIORITIES,
@@ -18,6 +20,26 @@ import {
 } from '@/test/settings';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'admin', language: 'en' };
+
+const UNASSIGNED = { customer: null, source: null, conflict: false, candidates: [] };
+const CONTOSO = { id: 0, name: 'Contoso' };
+const NORTHWIND = { id: 1, name: 'Northwind Traders' };
+
+/** What adding Contoso changes: an unassigned thread joins it, and one overlap now disagrees. */
+const AFFECTED: AffectedThread[] = [
+  {
+    id: 31,
+    subject: 'Contoso renewal',
+    before: UNASSIGNED,
+    after: { customer: CONTOSO, source: 'domain', conflict: false, candidates: [] },
+  },
+  {
+    id: 32,
+    subject: 'Shared mailbox question',
+    before: { customer: NORTHWIND, source: 'domain', conflict: false, candidates: [] },
+    after: { customer: null, source: null, conflict: true, candidates: [CONTOSO, NORTHWIND] },
+  },
+];
 
 type Route = Parameters<typeof mockFetch>[0][string];
 
@@ -55,7 +77,33 @@ function api({
     categories = categories.map((row) => (row.id === id ? { ...row, ...changes } : row));
     return jsonResponse(categories.find((row) => row.id === id));
   };
+  let customers: CustomerItem[] = CUSTOMERS.map((row) => ({ ...row }));
+  const editCustomer = (id: number, changes: Partial<CustomerItem>) => {
+    customers = customers.map((row) => (row.id === id ? { ...row, ...changes } : row));
+    return customers.find((row) => row.id === id);
+  };
   return mockFetch({
+    '/api/customers': (_url, init) => {
+      if (init.method !== 'POST') return jsonResponse(customers);
+      const created = customerItem({ ...body(init), id: 3 });
+      customers = [...customers, created];
+      return jsonResponse(created, 201);
+    },
+    '/api/customers/reassignment-preview': () => jsonResponse(AFFECTED),
+    '/api/customers/1': (_url, init) =>
+      init.method === 'DELETE'
+        ? refused(409, 'conflict', [{ code: 'customer_has_threads' }])
+        : jsonResponse(editCustomer(1, body(init))),
+    '/api/customers/2': (_url, init) => jsonResponse(editCustomer(2, body(init))),
+    '/api/customers/1/reassignment-preview': () => jsonResponse([]),
+    '/api/customers/1/reassignment': (_url, init) => {
+      editCustomer(1, body(init));
+      return jsonResponse([]);
+    },
+    '/api/customers/3/reassignment': (_url, init) => {
+      editCustomer(3, body(init));
+      return jsonResponse(AFFECTED);
+    },
     '/api/categories': (_url, init) => {
       if (init.method !== 'POST') return jsonResponse(categories);
       const created = categoryItem({ ...body(init), id: 9, sort_order: 9, active: false });
@@ -381,6 +429,228 @@ describe('groups', () => {
       { address: 'support@example.com', name: 'Sales', list_id: null, enabled: true },
     ]);
     expect(screen.getAllByText('Another group already uses this address.')).toHaveLength(1);
+  });
+});
+
+describe('customers', () => {
+  const open = async (button: string) => {
+    await userEvent.click(await screen.findByRole('button', { name: button }));
+    return screen.findByRole('dialog');
+  };
+
+  it('lists customers with their domains, special addresses and key flag', async () => {
+    api();
+    renderApp('/settings?section=customers');
+
+    expect(await screen.findByRole('heading', { name: /2 customers/ })).toBeInTheDocument();
+    const northwind = row('Northwind Traders');
+    expect(within(northwind).getByLabelText('Key customer')).toBeInTheDocument();
+    expect(within(northwind).getByText('northwind.example')).toBeInTheDocument();
+    expect(within(northwind).getByText('No addresses')).toBeInTheDocument();
+    expect(within(northwind).getByRole('switch')).toBeChecked();
+    const fabrikam = row('Fabrikam');
+    expect(within(fabrikam).getByText('li@qq.com')).toBeInTheDocument();
+    expect(within(fabrikam).getByText('No domains')).toBeInTheDocument();
+    expect(within(fabrikam).getByText('Regular')).toBeInTheDocument();
+  });
+
+  it('says what to do when there are no customers', async () => {
+    api({ routes: { '/api/customers': () => jsonResponse([]) } });
+    renderApp('/settings?section=customers');
+
+    expect(await screen.findByText('No customers yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add customer' })).toBeEnabled();
+  });
+
+  it('adds a customer without rules at once', async () => {
+    const fetchMock = api();
+    renderApp('/settings?section=customers');
+    const dialog = await open('Add customer');
+
+    await userEvent.type(within(dialog).getByLabelText('Display name'), ' Globex ');
+    await userEvent.click(within(dialog).getByRole('switch', { name: 'Key customer' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add customer' }));
+
+    expect(await screen.findByText('Globex was added.')).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/customers', 'POST')).toEqual([
+      { name: 'Globex', key_customer: true, domains: [], emails: [] },
+    ]);
+    expect(calls(fetchMock, '/api/customers/reassignment-preview')).toEqual([]);
+  });
+
+  it('lists the threads new rules move and saves them only after confirming', async () => {
+    const fetchMock = api();
+    renderApp('/settings?section=customers');
+    const dialog = await open('Add customer');
+    await userEvent.type(within(dialog).getByLabelText('Display name'), 'Contoso');
+    await userEvent.type(
+      within(dialog).getByRole('combobox', { name: 'Domains' }),
+      'Contoso.example,',
+    );
+    await userEvent.type(
+      within(dialog).getByRole('combobox', { name: 'Special addresses' }),
+      'Ada@Gmail.com,',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add customer' }));
+
+    expect(await within(dialog).findByText('Confirm reassignment')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('changes the customer of 2 earlier threads');
+    expect(within(dialog).getByRole('list', { name: 'What changes' })).toHaveTextContent(
+      '1move to Contoso0leave Contoso1wait for confirmation',
+    );
+    const joined = within(dialog).getByText('Contoso renewal').closest('tr')!;
+    expect(within(joined).getByText('Unassigned')).toBeInTheDocument();
+    expect(within(joined).getByText('Contoso')).toBeInTheDocument();
+    const overlap = within(dialog).getByText('Shared mailbox question').closest('tr')!;
+    expect(within(overlap).getByText('Northwind Traders')).toBeInTheDocument();
+    expect(within(overlap).getByText('To confirm')).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/customers', 'POST')).toEqual([]);
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Back to edit' }));
+    expect(within(dialog).getByLabelText('Display name')).toHaveValue('Contoso');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add customer' }));
+    await userEvent.click(
+      await within(dialog).findByRole('button', { name: 'Confirm and reassign 2 threads' }),
+    );
+
+    expect(
+      await screen.findByText('Contoso was saved and 2 threads were reassigned.'),
+    ).toBeInTheDocument();
+    const proposal = {
+      name: 'Contoso',
+      key_customer: false,
+      domains: ['contoso.example'],
+      emails: ['ada@gmail.com'],
+    };
+    expect(calls(fetchMock, '/api/customers/reassignment-preview')).toEqual([proposal, proposal]);
+    expect(calls(fetchMock, '/api/customers', 'POST')).toEqual([
+      { name: 'Contoso', key_customer: false, domains: [], emails: [] },
+    ]);
+    expect(calls(fetchMock, '/api/customers/3/reassignment')).toEqual([
+      { domains: ['contoso.example'], emails: ['ada@gmail.com'] },
+    ]);
+    const customers = await screen.findByRole('region', { name: /^3 customers/ });
+    const added = within(customers).getByText('Contoso').closest('tr')!;
+    expect(await within(added).findByText('contoso.example')).toBeInTheDocument();
+  });
+
+  it('saves a rule change that moves no thread without asking', async () => {
+    const fetchMock = api();
+    renderApp('/settings?section=customers');
+    const dialog = await open('Edit Northwind Traders');
+
+    await userEvent.type(
+      within(dialog).getByRole('combobox', { name: 'Domains' }),
+      'northwind.cn,',
+    );
+    await userEvent.click(within(dialog).getByRole('switch', { name: 'Key customer' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(
+      await screen.findByText('Northwind Traders was saved. No earlier thread changes customer.'),
+    ).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/customers/1/reassignment-preview')).toEqual([
+      { domains: ['northwind.example', 'northwind.cn'] },
+    ]);
+    expect(calls(fetchMock, '/api/customers/1', 'PATCH')).toEqual([{ key_customer: false }]);
+    expect(calls(fetchMock, '/api/customers/1/reassignment')).toEqual([
+      { domains: ['northwind.example', 'northwind.cn'] },
+    ]);
+  });
+
+  it('saves a new name without a preview', async () => {
+    const fetchMock = api();
+    renderApp('/settings?section=customers');
+    const dialog = await open('Edit Northwind Traders');
+
+    const name = within(dialog).getByLabelText('Display name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Northwind');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Northwind was saved.')).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/customers/1', 'PATCH')).toEqual([{ name: 'Northwind' }]);
+    expect(calls(fetchMock, '/api/customers/1/reassignment-preview')).toEqual([]);
+  });
+
+  it('shows a refused domain under its field before anything is saved', async () => {
+    const fetchMock = api({
+      routes: {
+        '/api/customers/reassignment-preview': () =>
+          refused(422, 'validation_failed', [
+            { field: 'body.domains.0', code: 'free_mail_domain' },
+          ]),
+      },
+    });
+    renderApp('/settings?section=customers');
+    const dialog = await open('Add customer');
+    await userEvent.type(within(dialog).getByLabelText('Display name'), 'Shared');
+    await userEvent.type(within(dialog).getByRole('combobox', { name: 'Domains' }), 'qq.com,');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add customer' }));
+
+    expect(
+      await within(dialog).findByText(/Free-mail domains such as gmail.com cannot identify/),
+    ).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/customers', 'POST')).toEqual([]);
+  });
+
+  it('marks a key customer from the list', async () => {
+    const fetchMock = api();
+    renderApp('/settings?section=customers');
+    await screen.findByText('Fabrikam');
+
+    await userEvent.click(
+      screen.getByRole('switch', { name: 'Mark Fabrikam as a key customer or not' }),
+    );
+
+    expect(await screen.findByText('Fabrikam is a key customer.')).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/customers/2', 'PATCH')).toEqual([{ key_customer: true }]);
+  });
+
+  it('explains why a customer with threads cannot be deleted', async () => {
+    api();
+    renderApp('/settings?section=customers');
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Northwind Traders' }));
+
+    const confirm = await screen.findByRole('tooltip');
+    expect(confirm).toHaveTextContent('Delete Northwind Traders?');
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+    expect(
+      await screen.findByText('Threads are assigned to this customer, so it cannot be deleted.'),
+    ).toBeInTheDocument();
+  });
+
+  it('opens the form with a name suggested elsewhere', async () => {
+    api();
+    const { router } = renderApp('/settings?section=customers&add=Globex');
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Display name')).toHaveValue('Globex');
+    await waitFor(() => expect(router.state.location.search).toBe('?section=customers'));
+  });
+
+  it('is translated in Chinese', async () => {
+    await act(() => i18n.changeLanguage('zh-CN'));
+    api({ language: 'zh-CN' });
+    renderApp('/settings?section=customers');
+
+    expect(await screen.findByRole('heading', { name: /2 个客户/ })).toBeInTheDocument();
+    expect(within(row('Fabrikam')).getByText('普通')).toBeInTheDocument();
+    expect(within(row('Northwind Traders')).getByText('无邮箱')).toBeInTheDocument();
+  });
+
+  it('lets viewers look but not change anything', async () => {
+    api({ role: 'viewer', routes: { '/api/customers': () => jsonResponse(CUSTOMERS) } });
+    renderApp('/settings?section=customers&add=Globex');
+
+    expect(await screen.findByRole('button', { name: 'Add customer' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit Northwind Traders' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Delete Northwind Traders' })).toBeDisabled();
+    expect(
+      screen.getByRole('switch', { name: 'Mark Fabrikam as a key customer or not' }),
+    ).toBeDisabled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 

@@ -127,6 +127,55 @@ def test_preview_waits_and_confirm_moves_history(admin: TestClient, db_session: 
     ]
 
 
+def test_a_new_customer_previews_history_before_it_is_saved(
+    admin: TestClient, db_session: Session
+) -> None:
+    contoso = ok(
+        admin.post("/api/customers", json={"name": "Contoso", "domains": ["contoso.example"]}), 201
+    )
+    moved, overlap = prepare(
+        db_session,
+        msg("<n@x>", at(2, 9), from_address="a@fabrikam.example", subject="New"),
+        msg("<o@x>", at(2, 10), from_address="b@mail.contoso.example", subject="Overlap"),
+    )
+    assign_customers(db_session, [moved, overlap])
+    db_session.expire_all()
+    assert db_session.get(Thread, overlap).customer_id == contoso["id"]
+
+    proposal = {"name": "Fabrikam", "domains": ["fabrikam.example", "mail.contoso.example"]}
+    preview = ok(admin.post("/api/customers/reassignment-preview", json=proposal))
+
+    assert [row["id"] for row in preview] == [moved, overlap]
+    assert preview[0]["before"]["customer"] is None
+    assert preview[0]["after"]["customer"] == {"id": 0, "name": "Fabrikam"}
+    assert preview[1]["before"]["customer"]["name"] == "Contoso"
+    assert preview[1]["after"]["customer"] is None
+    assert preview[1]["after"]["conflict"] is True
+    assert [c["name"] for c in preview[1]["after"]["candidates"]] == ["Fabrikam", "Contoso"]
+    db_session.expire_all()
+    assert db_session.scalar(select(Customer.id).where(Customer.name == "Fabrikam")) is None
+    assert db_session.get(Thread, overlap).customer_id == contoso["id"]
+
+
+def test_a_creation_preview_checks_the_proposal(admin: TestClient) -> None:
+    ok(admin.post("/api/customers", json={"name": "Contoso", "domains": ["contoso.example"]}), 201)
+
+    taken = admin.post("/api/customers/reassignment-preview", json={"name": "contoso"})
+    domain = admin.post(
+        "/api/customers/reassignment-preview",
+        json={"name": "Other", "domains": ["contoso.example"]},
+    )
+    free = admin.post(
+        "/api/customers/reassignment-preview", json={"name": "Other", "domains": ["qq.com"]}
+    )
+
+    assert taken.status_code == 409 and taken.json()["error"]["details"][0]["code"] == "name_taken"
+    assert domain.json()["error"]["details"][0]["code"] == "domain_taken"
+    assert free.json()["error"]["details"] == [
+        {"field": "body.domains.0", "code": "free_mail_domain"}
+    ]
+
+
 def test_confirm_leaves_a_manual_thread_and_blocks_delete(
     admin: TestClient, db_session: Session
 ) -> None:
@@ -171,6 +220,8 @@ def test_a_viewer_cannot_assign_or_reassign(api: TestClient, db_session: Session
         api.put("/api/threads/1/customer", json={"customer_id": customer["id"]}).status_code == 403
     )
     assert api.post(f"/api/customers/{customer['id']}/reassignment", json={}).status_code == 403
+    preview = api.post("/api/customers/reassignment-preview", json={"name": "Other"})
+    assert preview.status_code == 403
 
 
 def _customer(session: Session, name: str, domains: list[str], emails: list[str]) -> Customer:

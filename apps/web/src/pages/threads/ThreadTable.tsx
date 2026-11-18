@@ -7,11 +7,13 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
 
 import type { Page } from '@/api/client';
+import { useCustomers } from '@/api/customers';
 import type { SortOrder, ThreadSort, ThreadSummary } from '@/api/threads';
 import { PAGE_SIZES } from '@/app/urlParams';
 import {
   CategoryTag,
   ConfidenceMeter,
+  CustomerTag,
   GroupTags,
   PriorityBadge,
   StatusBadge,
@@ -49,6 +51,8 @@ export function ThreadTable({
   const navigate = useNavigate();
   const location = useLocation();
   const from = { from: `${location.pathname}${location.search}` };
+  const customers = useCustomers();
+  const keyCustomers = new Set(customers.data?.filter((c) => c.key_customer).map((c) => c.id));
 
   const sortOrder = (key: ThreadSort) => (state.sort === key ? toAnt(state.order) : null);
 
@@ -83,6 +87,20 @@ export function ThreadTable({
               {summary && <span className={styles.summary}>{summary}</span>}
             </span>
           </div>
+        );
+      },
+    },
+    {
+      key: 'assignment',
+      title: t('threads.columns.customer'),
+      width: 170,
+      render: (_, thread) => {
+        const id = thread.assignment.customer?.id;
+        return (
+          <CustomerTag
+            assignment={thread.assignment}
+            keyCustomer={id !== undefined && keyCustomers.has(id)}
+          />
         );
       },
     },
@@ -180,7 +198,7 @@ export function ThreadTable({
         onClick: (event) => open(event, thread),
         className: thread.needs_review ? `${styles.row} ${styles.reviewRow}` : styles.row,
       })}
-      scroll={{ x: 1100 }}
+      scroll={{ x: 1270 }}
       showSorterTooltip={false}
       pagination={{
         current: state.page,
