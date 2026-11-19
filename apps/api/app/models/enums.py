@@ -139,6 +139,26 @@ class ReviewReason(StrEnum):
     RESTRICTED = "restricted"
 
 
+class ForwardTarget(StrEnum):
+    """Forward one stored message, or every message of the thread the requester can see."""
+
+    MESSAGE = "message"
+    THREAD = "thread"
+
+
+class ForwardStatus(StrEnum):
+    PENDING_REVIEW = "pending_review"
+    REJECTED = "rejected"
+    SENT = "sent"
+    FAILED = "failed"
+
+
+class ForwardDeliveryStatus(StrEnum):
+    PENDING = "pending"
+    SENT = "sent"
+    FAILED = "failed"
+
+
 class ResultSource(StrEnum):
     """What produced a stored result."""
 

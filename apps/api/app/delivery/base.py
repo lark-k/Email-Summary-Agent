@@ -18,8 +18,18 @@ DISPLAY_NAME = "Email Summary Agent"
 _ADDRESS = re.compile(r"[^@\s<>,;:\"'()\[\]\\]+@[^@\s<>,;:\"'()\[\]\\]+")
 
 
+class OutgoingAttachment(BaseModel):
+    """A file hung on an outgoing message. Digests leave this empty."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    filename: str = Field(min_length=1)
+    content_type: str = "application/octet-stream"
+    content: bytes
+
+
 class OutgoingEmail(BaseModel):
-    """One digest for one recipient, the unit a delivery row tracks."""
+    """One message for one recipient, the unit a delivery row tracks."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -31,6 +41,7 @@ class OutgoingEmail(BaseModel):
     subject: str
     html: str
     text: str
+    attachments: tuple[OutgoingAttachment, ...] = ()
 
     @field_validator("sender", "recipient")
     @classmethod
@@ -94,4 +105,17 @@ def build_mime(email: OutgoingEmail, *, sent_at: datetime) -> EmailMessage:
     message["Auto-Submitted"] = "auto-generated"
     message.set_content(email.text)
     message.add_alternative(email.html, subtype="html")
+    for item in email.attachments:
+        maintype, _, subtype = _media_type(item.content_type)
+        message.add_attachment(
+            item.content, maintype=maintype, subtype=subtype, filename=item.filename
+        )
     return message
+
+
+def _media_type(value: str) -> tuple[str, str, str]:
+    raw = value.split(";", 1)[0].strip().lower() or "application/octet-stream"
+    if "/" not in raw:
+        raw = "application/octet-stream"
+    maintype, subtype = raw.split("/", 1)
+    return maintype, "/", subtype or "octet-stream"

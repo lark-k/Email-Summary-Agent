@@ -16,6 +16,7 @@ from app.models.evaluation import EvalCase, EvalResult, EvalRun
 from app.models.example import Example, ExampleSetMember, ExampleSetVersion
 from app.models.exclusion import Exclusion
 from app.models.filter_entry import FilterEntry
+from app.models.forward import ForwardDelivery, ForwardRequest
 from app.models.job_run import JobRun
 from app.models.llm_usage import LLMUsage
 from app.models.mail_group import MailGroup, MessageGroup, in_unknown_group
@@ -59,6 +60,8 @@ __all__ = [
     "EffectiveConfig",
     "PipelineVersion",
     "FilterEntry",
+    "ForwardDelivery",
+    "ForwardRequest",
     "JobRun",
     "LLMUsage",
     "MailGroup",
