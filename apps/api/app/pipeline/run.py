@@ -210,7 +210,11 @@ def _prepare(
     directory = GroupDirectory(MailGroup(**g) for g in config.effective.snapshot["groups"])
     started = perf_counter()
     report.ingest = i = ingest_messages(
-        session, items, digest_sender=config.digest_sender, directory=directory
+        session,
+        items,
+        digest_sender=config.digest_sender,
+        directory=directory,
+        max_bytes=config.settings.forward_max_bytes,
     )
     _record(
         report,

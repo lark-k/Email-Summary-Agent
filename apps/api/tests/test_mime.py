@@ -226,9 +226,17 @@ class TestParseMessage:
             b"Content-Transfer-Encoding: base64\r\n\r\niVBORw==\r\n"
             b"--m--\r\n"
         )
-        msg = parse(eml(DATE, b'Content-Type: multipart/mixed; boundary="m"', body=body))
+        data = eml(DATE, b'Content-Type: multipart/mixed; boundary="m"', body=body)
+        msg = parse(data)
         assert msg.body_text == "See attached."
+        assert msg.raw_source == data
         assert msg.attachment_names == ("报价.pdf", "截图.png", "logo.png")
+        assert [item.content for item in msg.attachments] == [
+            base64.b64decode(b"JVBERg=="),
+            base64.b64decode(b"iVBORw=="),
+            base64.b64decode(b"iVBORw=="),
+        ]
+        assert msg.attachments[0].content_type == "application/pdf"
 
     def test_forwarded_message_is_not_the_body(self) -> None:
         body = (

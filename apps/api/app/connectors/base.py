@@ -44,6 +44,17 @@ def _normalize_addresses(values: Iterable[str]) -> tuple[str, ...]:
     return tuple(addresses)
 
 
+class MailAttachment(BaseModel):
+    """One named part kept so a later forward can send the bytes, not only the name."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    filename: str = Field(min_length=1)
+    content_type: str | None = None
+    # None when the part was named but its bytes could not be read.
+    content: bytes | None = None
+
+
 class GmailMetadata(BaseModel):
     """Gmail fields kept as explicit metadata, never inferred from the message."""
 
@@ -85,6 +96,10 @@ class NormalizedMessage(BaseModel):
     body_text: str | None = None
     body_html: str | None = None
     attachment_names: tuple[str, ...] = ()
+    # The RFC 5322 bytes, when the source still has them. Absent for a Gmail id alone.
+    raw_source: bytes | None = None
+    # Named parts in display order. Classification keeps using `attachment_names` only.
+    attachments: tuple[MailAttachment, ...] = ()
 
     gmail: GmailMetadata | None = None
 

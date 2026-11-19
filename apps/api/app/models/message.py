@@ -1,11 +1,23 @@
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import BigInteger, ForeignKey, Index, String, Text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import EMPTY_ARRAY, EMPTY_JSON_OBJECT, Base, TimestampMixin
 from app.models.enums import MessageSource, ResultSource, SenderKind, enum_type
+
+# Set when the raw message was too large to keep. A forward then fails.
+ORIGINAL_TOO_LARGE = "too_large"
 
 if TYPE_CHECKING:
     from app.models.exclusion import Exclusion
@@ -18,7 +30,13 @@ class Message(TimestampMixin, Base):
 
     __tablename__ = "message"
     # Threading looks up replies by any Message-ID they reference.
-    __table_args__ = (Index("ix_message_reference_ids", "reference_ids", postgresql_using="gin"),)
+    __table_args__ = (
+        Index("ix_message_reference_ids", "reference_ids", postgresql_using="gin"),
+        CheckConstraint(
+            "original_block IS NULL OR original_block = 'too_large'",
+            name="original_block_known",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     # Normalized Message-ID, or a content fingerprint when the header is missing.
@@ -62,6 +80,10 @@ class Message(TimestampMixin, Base):
         server_default=ResultSource.LIVE.value,
     )
     attachment_names: Mapped[list[str]] = mapped_column(default=list, server_default=EMPTY_ARRAY)
+    # RFC 5322 bytes kept for forwarding. Classification still uses the text fields above.
+    raw_source: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # Why `raw_source` was left empty on purpose. Null means it was never supplied.
+    original_block: Mapped[str | None] = mapped_column(String(32))
     # SHA-256 of the Message-ID, kept after the body is removed.
     message_id_hash: Mapped[str | None] = mapped_column(String(64))
     bodies_expired_at: Mapped[datetime | None]
@@ -79,3 +101,29 @@ class Message(TimestampMixin, Base):
     exclusion: Mapped["Exclusion | None"] = relationship(
         back_populates="message", cascade="all, delete-orphan", passive_deletes=True
     )
+    original_attachments: Mapped[list["MessageAttachment"]] = relationship(
+        back_populates="message",
+        cascade="all, delete-orphan",
+        order_by="MessageAttachment.position",
+    )
+
+
+class MessageAttachment(Base):
+    """Bytes of one named part. A null `content` means the name was seen but not obtained."""
+
+    __tablename__ = "message_attachment"
+    __table_args__ = (
+        CheckConstraint("position >= 0", name="position_non_negative"),
+        UniqueConstraint("message_id", "position"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    message_id: Mapped[int] = mapped_column(
+        ForeignKey("message.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int]
+    filename: Mapped[str] = mapped_column(Text)
+    content_type: Mapped[str | None] = mapped_column(String(255))
+    content: Mapped[bytes | None] = mapped_column(LargeBinary)
+
+    message: Mapped[Message] = relationship(back_populates="original_attachments")

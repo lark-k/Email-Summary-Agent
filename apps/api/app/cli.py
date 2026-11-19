@@ -56,7 +56,10 @@ def import_command(
     with session_scope(factory) as session:
         current = ensure_active(session, settings)
         report = ingest_messages(
-            session, FileSource(args.paths).fetch(), digest_sender=current.snapshot["digest_sender"]
+            session,
+            FileSource(args.paths).fetch(),
+            digest_sender=current.snapshot["digest_sender"],
+            max_bytes=settings.forward_max_bytes,
         )
     print(
         f"stored {report.stored}, duplicates {report.duplicates}, "

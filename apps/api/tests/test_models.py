@@ -98,6 +98,9 @@ class TestDefaults:
         assert message.to_addresses == []
         assert message.cc_addresses == []
         assert message.attachment_names == []
+        assert message.raw_source is None
+        assert message.original_block is None
+        assert message.original_attachments == []
         assert message.gmail_label_ids == []
         assert message.headers == {}
         assert message.sender_kind is None

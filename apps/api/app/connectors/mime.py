@@ -14,7 +14,7 @@ from email.message import EmailMessage
 from email.parser import BytesParser
 from email.utils import getaddresses, parsedate_to_datetime
 
-from app.connectors.base import NormalizedMessage
+from app.connectors.base import MailAttachment, NormalizedMessage
 from app.core.mail import DIGEST_HEADER
 from app.models.enums import MessageSource
 
@@ -130,8 +130,9 @@ def _text(part: EmailMessage | None) -> str | None:
     return decode_bytes(payload, part.get_content_charset()).replace("\r\n", "\n")
 
 
-def _attachment_names(msg: EmailMessage, body_parts: set[int]) -> list[str]:
-    names: list[str] = []
+def _attachments(msg: EmailMessage, body_parts: set[int]) -> tuple[MailAttachment, ...]:
+    """Named parts, including inline images. A name without readable bytes stays empty."""
+    found: list[MailAttachment] = []
     for part in msg.walk():
         if id(part) in body_parts or part.is_multipart():
             continue
@@ -139,9 +140,17 @@ def _attachment_names(msg: EmailMessage, body_parts: set[int]) -> list[str]:
             filename = part.get_filename()
         except (HeaderParseError, ValueError, LookupError):
             continue
-        if filename:
-            names.append(decode_header_value(filename))
-    return names
+        if not filename:
+            continue
+        payload = part.get_payload(decode=True)
+        found.append(
+            MailAttachment(
+                filename=decode_header_value(filename),
+                content_type=part.get_content_type(),
+                content=payload if isinstance(payload, bytes) else None,
+            )
+        )
+    return tuple(found)
 
 
 def parse_message(data: bytes, *, source_ref: str) -> NormalizedMessage:
@@ -169,6 +178,7 @@ def parse_message(data: bytes, *, source_ref: str) -> NormalizedMessage:
     subject = first("subject")
     text_part = msg.get_body(preferencelist=("plain",))
     html_part = msg.get_body(preferencelist=("html",))
+    attachments = _attachments(msg, {id(p) for p in (text_part, html_part) if p is not None})
 
     return NormalizedMessage(
         source=MessageSource.FILE,
@@ -190,7 +200,7 @@ def parse_message(data: bytes, *, source_ref: str) -> NormalizedMessage:
         internal_date=internal_date,
         body_text=_text(text_part),
         body_html=_text(html_part),
-        attachment_names=_attachment_names(
-            msg, {id(p) for p in (text_part, html_part) if p is not None}
-        ),
+        attachment_names=tuple(item.filename for item in attachments),
+        raw_source=data,
+        attachments=attachments,
     )

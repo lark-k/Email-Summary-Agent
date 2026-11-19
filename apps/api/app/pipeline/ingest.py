@@ -15,9 +15,17 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.connectors.base import FetchFailure, NormalizedMessage
+from app.connectors.base import FetchFailure, MailAttachment, NormalizedMessage
+from app.core.config import DEFAULT_FORWARD_MAX_BYTES
 from app.core.mail import DIGEST_HEADER
-from app.models import MailGroup, Message, MessageGroup, in_unknown_group
+from app.models import (
+    ORIGINAL_TOO_LARGE,
+    MailGroup,
+    Message,
+    MessageAttachment,
+    MessageGroup,
+    in_unknown_group,
+)
 from app.models.enums import GroupMatch
 
 FINGERPRINT_PREFIX = "fp:"
@@ -114,6 +122,7 @@ def ingest_messages(
     *,
     digest_sender: str,
     directory: GroupDirectory | None = None,
+    max_bytes: int = DEFAULT_FORWARD_MAX_BYTES,
 ) -> IngestReport:
     """Store items from a `MailSource`. The caller owns the transaction."""
     directory = directory if directory is not None else GroupDirectory.load(session)
@@ -129,7 +138,7 @@ def ingest_messages(
             continue
         try:
             with session.begin_nested():
-                message_id, created = _store(session, item)
+                message_id, created = _store(session, item, max_bytes)
                 _link_groups(session, message_id, *directory.resolve(item))
         except SQLAlchemyError as exc:
             report.failures.append(
@@ -155,19 +164,31 @@ def ingest_messages(
     return report
 
 
-def _store(session: Session, msg: NormalizedMessage) -> tuple[int, bool]:
-    values = message_values(msg)
+def _store(session: Session, msg: NormalizedMessage, max_bytes: int) -> tuple[int, bool]:
+    values, attachments = message_values(msg, max_bytes)
     new_id = session.scalar(
         insert(Message)
         .values(**values)
         .on_conflict_do_nothing(index_elements=[Message.dedup_key])
         .returning(Message.id)
     )
-    if new_id is not None:
-        return new_id, True
-    existing = session.scalar(select(Message.id).where(Message.dedup_key == values["dedup_key"]))
-    assert existing is not None
-    return existing, False
+    if new_id is None:
+        existing = session.scalar(
+            select(Message.id).where(Message.dedup_key == values["dedup_key"])
+        )
+        assert existing is not None
+        return existing, False
+    for position, item in enumerate(attachments):
+        session.add(
+            MessageAttachment(
+                message_id=new_id,
+                position=position,
+                filename=_clean(item.filename) or item.filename,
+                content_type=item.content_type,
+                content=item.content,
+            )
+        )
+    return new_id, True
 
 
 def _link_groups(
@@ -192,9 +213,22 @@ def _clean(value: str | None) -> str | None:
     return value.replace("\x00", "") if value is not None else None
 
 
-def message_values(msg: NormalizedMessage) -> dict[str, Any]:
-    """Column values for a new `message` row."""
+def message_values(
+    msg: NormalizedMessage, max_bytes: int = DEFAULT_FORWARD_MAX_BYTES
+) -> tuple[dict[str, Any], tuple[MailAttachment, ...]]:
+    """Column values for a new `message` row, and the attachment bytes worth keeping.
+
+    A raw message over `max_bytes` is not stored. The parsed text and attachment
+    names still are, and `original_block` records why a forward has to fail.
+    """
     gmail = msg.gmail
+    raw = msg.raw_source
+    attachments = msg.attachments
+    block = None
+    if raw is not None and len(raw) > max_bytes:
+        raw = None
+        attachments = ()
+        block = ORIGINAL_TOO_LARGE
     return {
         "dedup_key": dedup_key(msg),
         "rfc_message_id": msg.rfc_message_id,
@@ -213,11 +247,13 @@ def message_values(msg: NormalizedMessage) -> dict[str, Any]:
         "body_text": _clean(msg.body_text),
         "body_html": _clean(msg.body_html),
         "attachment_names": [_clean(n) for n in msg.attachment_names],
+        "raw_source": raw,
+        "original_block": block,
         "gmail_message_id": gmail.message_id if gmail else None,
         "gmail_thread_id": gmail.thread_id if gmail else None,
         "gmail_history_id": gmail.history_id if gmail else None,
         "gmail_label_ids": list(gmail.label_ids) if gmail else [],
-    }
+    }, attachments
 
 
 def _describe(exc: SQLAlchemyError) -> str:

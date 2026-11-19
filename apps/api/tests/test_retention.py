@@ -21,6 +21,7 @@ from app.models import (
     JobRun,
     LegalHold,
     Message,
+    MessageAttachment,
 )
 from app.models.enums import ReviewReason, UserRole
 from app.pipeline.classify import classify_threads
@@ -67,6 +68,12 @@ def test_retention_clears_expired_text_and_keeps_a_held_thread(
         message.internal_date = OLD
         message.body_text = "secret body"
         message.cleaned_body = "secret cleaned"
+        message.raw_source = b"raw original"
+    expired.original_attachments.append(
+        MessageAttachment(
+            position=0, filename="note.txt", content_type="text/plain", content=b"secret"
+        )
+    )
     recent = db_session.get_one(Message, _message(db_session, "case"))
     recent.internal_date = datetime(2027, 12, 1, tzinfo=UTC)
     example = db_session.scalar(select(Example).where(Example.thread_id == dropped["thread_id"]))
@@ -89,8 +96,12 @@ def test_retention_clears_expired_text_and_keeps_a_held_thread(
     assert counts["eval_cases"] == 1
     assert counts["logs"] == 1
     assert held.body_text == "secret body"
+    assert held.raw_source == b"raw original"
     assert expired.body_text is None
     assert expired.cleaned_body is None
+    assert expired.raw_source is None
+    assert expired.original_block is None
+    assert expired.original_attachments == []
     assert expired.message_id_hash
     assert example.text == ""
     assert example.embedding is None

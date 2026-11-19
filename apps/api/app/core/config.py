@@ -21,6 +21,9 @@ LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 LogFormat = Literal["json", "console"]
 
 MAX_RETENTION_DAYS = 3650
+# Gmail refuses a message larger than this. Oversized mail is still classified,
+# but its raw bytes are not kept and a forward fails instead of sending a summary.
+DEFAULT_FORWARD_MAX_BYTES = 25 * 1024 * 1024
 
 
 class Settings(BaseSettings):
@@ -59,6 +62,9 @@ class Settings(BaseSettings):
     priority_boost_signals: Annotated[list[Signal], NoDecode] = Field(default_factory=list)
     # Fixed From address of sent digests; incoming mail from it is dropped as a loop.
     digest_sender: str = "digest-agent@example.com"
+    # Largest raw message that can be kept and forwarded. Larger mail is classified
+    # from its text, and a forward of it fails as too large.
+    forward_max_bytes: int = Field(default=DEFAULT_FORWARD_MAX_BYTES, ge=1)
     # Admin console address used for the links in digests.
     console_base_url: str = "http://localhost:5180"
     # Where `EMAIL_SENDER=file` writes digests, relative to the working directory.

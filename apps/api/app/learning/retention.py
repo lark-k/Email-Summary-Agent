@@ -1,4 +1,4 @@
-"""Delete expired bodies and log details. Classifications, labels and sent digests stay.
+"""Delete expired bodies, stored originals and log details. Classifications stay.
 
 A legal hold keeps a thread's mail, examples and evaluation text until its expiry date.
 Sent digest mail cannot be recalled; a deletion only clears what this system still stores.
@@ -204,6 +204,8 @@ def _expire_bodies(session: Session, cutoff: datetime, held: set[int]) -> int:
                 Message.body_html.is_not(None),
                 Message.cleaned_body.is_not(None),
                 Message.signature.is_not(None),
+                Message.raw_source.is_not(None),
+                Message.original_block.is_not(None),
             ),
         )
     ).all()
@@ -222,6 +224,9 @@ def _clear_body(message: Message) -> bool:
         and message.body_html is None
         and message.cleaned_body is None
         and message.signature is None
+        and message.raw_source is None
+        and message.original_block is None
+        and not message.original_attachments
         and message.bodies_expired_at is not None
     ):
         return False
@@ -232,6 +237,9 @@ def _clear_body(message: Message) -> bool:
     message.cleaned_body = None
     message.signature = None
     message.from_name = None
+    message.raw_source = None
+    message.original_block = None
+    message.original_attachments.clear()
     message.bodies_expired_at = datetime.now(UTC)
     return True
 

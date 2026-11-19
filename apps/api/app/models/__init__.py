@@ -19,7 +19,7 @@ from app.models.filter_entry import FilterEntry
 from app.models.job_run import JobRun
 from app.models.llm_usage import LLMUsage
 from app.models.mail_group import MailGroup, MessageGroup, in_unknown_group
-from app.models.message import Message
+from app.models.message import ORIGINAL_TOO_LARGE, Message, MessageAttachment
 from app.models.recipient_rule import RecipientRule
 from app.models.reprocess import ReprocessProposal
 from app.models.retention import ContentRestriction, LegalHold
@@ -63,7 +63,9 @@ __all__ = [
     "LLMUsage",
     "MailGroup",
     "Message",
+    "MessageAttachment",
     "MessageGroup",
+    "ORIGINAL_TOO_LARGE",
     "PriorityRule",
     "RecipientRule",
     "ReprocessProposal",
