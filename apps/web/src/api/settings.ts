@@ -3,12 +3,14 @@ import type { QueryKey } from '@tanstack/react-query';
 
 import { api } from './client';
 import { configKeys } from './configs';
+import type { CustomerRef } from './customers';
 import type { DigestLanguage, DigestPeriod } from './digests';
 import type { GroupInfo, Priority } from './overview';
 
 export const MAX_RETENTION_DAYS = 3650;
 export const MAX_COMPANY_DOMAINS = 50;
 export const MAX_RECIPIENTS = 100;
+export const MAX_RECIPIENT_RULE_SCOPE = 200;
 
 export const RETENTION_FIELDS = [
   'body_retention_days',
@@ -104,9 +106,10 @@ export interface RecipientRuleItem {
   id: number;
   name: string;
   period: DigestPeriod;
-  /** Null means every group, or every category. */
-  group: GroupInfo | null;
-  category: string | null;
+  groups: GroupInfo[];
+  categories: { code: string; archived: boolean }[];
+  customers: CustomerRef[];
+  include_unassigned: boolean;
   recipients: string[];
   language: DigestLanguage;
   skip_if_empty: boolean;
@@ -118,9 +121,11 @@ export interface RecipientRuleItem {
 export interface RecipientRuleInput {
   name: string;
   period: DigestPeriod;
-  /** Null means every group, or every category; both set narrow to their intersection. */
-  group_id: number | null;
-  category: string | null;
+  /** A dimension with no selections is unrestricted. Selections across dimensions intersect. */
+  group_ids: number[];
+  categories: string[];
+  customer_ids: number[];
+  include_unassigned: boolean;
   recipients: string[];
   language: DigestLanguage;
   skip_if_empty: boolean;
@@ -308,7 +313,7 @@ export function useUpdateCategory({ silent }: MutationOptions = {}) {
 
 /** Archived in the working copy only; activation takes it out of use. */
 export function useArchiveCategory() {
-  const refresh = useRefresh(...CATEGORY_KEYS);
+  const refresh = useRefresh(...CATEGORY_KEYS, settingsKeys.recipientRules);
   return useMutation({
     mutationFn: (id: number) => api.post<CategoryItem>(`/api/categories/${id}/archive`),
     onSuccess: refresh,

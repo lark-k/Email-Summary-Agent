@@ -1,4 +1,5 @@
 import {
+  Alert,
   App,
   Button,
   Drawer,
@@ -18,13 +19,17 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useCustomers } from '@/api/customers';
 import type { DigestLanguage, DigestPeriod } from '@/api/digests';
 import { DIGEST_PERIODS } from '@/api/digests';
+import { UNASSIGNED } from '@/api/overview';
+import type { CustomerFilter } from '@/api/overview';
 import { useIsAdmin } from '@/api/session';
 import type { RecipientRuleInput, RecipientRuleItem } from '@/api/settings';
 import {
   MAX_RECIPIENTS,
-  useCategoryPriorities,
+  MAX_RECIPIENT_RULE_SCOPE,
+  useCategories,
   useCreateRecipientRule,
   useDeleteRecipientRule,
   useGroups,
@@ -42,7 +47,6 @@ import { cleanEmail, isEmail, uniqueValues } from './settingsState';
 import { useSaveErrors } from './useSaveErrors';
 
 const LANGUAGES: readonly DigestLanguage[] = ['en', 'zh-CN'];
-const ALL = 'all';
 const SHOWN_RECIPIENTS = 2;
 
 type Editing = { rule: RecipientRuleItem | null } | null;
@@ -110,11 +114,11 @@ function RuleTable({ rules, onEdit, empty }: RuleTableProps) {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const admin = useIsAdmin();
-  const categories = useCategoryPriorities();
+  const categories = useCategories();
   const toggle = useUpdateRecipientRule();
   const remove = useDeleteRecipientRule();
   const categoryName = (code: string) =>
-    categories.data?.find((c) => c.category === code)?.category_name ?? code;
+    categories.data?.find((category) => category.code === code)?.name ?? code;
 
   const setEnabled = (rule: RecipientRuleItem, enabled: boolean) =>
     toggle.mutateAsync({ id: rule.id, enabled }).then(
@@ -156,12 +160,33 @@ function RuleTable({ rules, onEdit, empty }: RuleTableProps) {
       title: t('settings.rules.columns.scope'),
       width: 230,
       render: (_, rule) =>
-        !rule.group && !rule.category ? (
+        !rule.groups.length &&
+        !rule.categories.length &&
+        !rule.customers.length &&
+        !rule.include_unassigned ? (
           <span className={styles.muted}>{t('settings.rules.everything')}</span>
         ) : (
           <span className={styles.scope}>
-            {rule.group && <Tag className={styles.scopeTag}>{rule.group.name}</Tag>}
-            {rule.category && <Tag className={styles.scopeTag}>{categoryName(rule.category)}</Tag>}
+            {rule.groups.map((group) => (
+              <Tag key={`group-${group.id}`} className={styles.scopeTag}>
+                {group.name}
+              </Tag>
+            ))}
+            {rule.categories.map(({ code, archived }) => (
+              <Tag key={code} className={styles.scopeTag} color={archived ? 'warning' : undefined}>
+                {archived
+                  ? t('settings.rules.archivedCategory', { name: categoryName(code) })
+                  : categoryName(code)}
+              </Tag>
+            ))}
+            {rule.customers.map((customer) => (
+              <Tag key={`customer-${customer.id}`} className={styles.scopeTag}>
+                {customer.name}
+              </Tag>
+            ))}
+            {rule.include_unassigned && (
+              <Tag className={styles.scopeTag}>{t('customers.unassigned')}</Tag>
+            )}
           </span>
         ),
     },
@@ -270,25 +295,30 @@ function RuleTable({ rules, onEdit, empty }: RuleTableProps) {
   );
 }
 
-const RULE_FIELDS = ['name', 'period', 'group_id', 'category', 'recipients', 'language'] as const;
+const RULE_FIELDS = [
+  'name',
+  'period',
+  'group_ids',
+  'categories',
+  'customer_ids',
+  'recipients',
+  'language',
+] as const;
 
-interface RuleFormValues {
-  name: string;
-  period: DigestPeriod;
-  group_id: number | typeof ALL;
-  category: string;
-  recipients: string[];
-  language: DigestLanguage;
-  skip_if_empty: boolean;
-  enabled: boolean;
+interface RuleFormValues extends Omit<RecipientRuleInput, 'customer_ids' | 'include_unassigned'> {
+  customer_ids: CustomerFilter[];
 }
 
 function formValuesOf(rule: RecipientRuleItem | null): RuleFormValues {
   return {
     name: rule?.name ?? '',
     period: rule?.period ?? 'daily',
-    group_id: rule?.group?.id ?? ALL,
-    category: rule?.category ?? ALL,
+    group_ids: rule?.groups.map((group) => group.id) ?? [],
+    categories: rule?.categories.map((category) => category.code) ?? [],
+    customer_ids: [
+      ...(rule?.include_unassigned ? ([UNASSIGNED] as const) : []),
+      ...(rule?.customers.map((customer) => customer.id) ?? []),
+    ],
     recipients: rule?.recipients ?? [],
     language: rule?.language ?? 'en',
     skip_if_empty: rule?.skip_if_empty ?? false,
@@ -301,19 +331,31 @@ function RuleDrawer({ editing, onClose }: { editing: Editing; onClose: () => voi
   const { message } = App.useApp();
   const [form] = Form.useForm<RuleFormValues>();
   const groups = useGroups();
-  const categories = useCategoryPriorities();
+  const categories = useCategories();
+  const customers = useCustomers();
   const create = useCreateRecipientRule({ silent: true });
   const update = useUpdateRecipientRule({ silent: true });
   const onSaveError = useSaveErrors(form, RULE_FIELDS);
   const rule = editing?.rule ?? null;
   const pending = create.isPending || update.isPending;
+  const queries = [groups, categories, customers];
+  const failed = queries.find((query) => !query.data && query.error);
+  const selectedCategories = Form.useWatch('categories', form);
+  const archivedCategories = (rule?.categories ?? []).filter(
+    ({ code, archived }) => archived && selectedCategories?.includes(code),
+  );
+  const scopeLimit = {
+    type: 'array' as const,
+    max: MAX_RECIPIENT_RULE_SCOPE,
+    message: t('errors.details.too_long'),
+  };
 
   const submit = (values: RuleFormValues) => {
     const input: RecipientRuleInput = {
       ...values,
       name: values.name.trim(),
-      group_id: values.group_id === ALL ? null : values.group_id,
-      category: values.category === ALL ? null : values.category,
+      customer_ids: values.customer_ids.filter((customer) => customer !== UNASSIGNED),
+      include_unassigned: values.customer_ids.includes(UNASSIGNED),
     };
     const saving = rule ? update.mutateAsync({ id: rule.id, ...input }) : create.mutateAsync(input);
     return saving.then((saved) => {
@@ -334,18 +376,30 @@ function RuleDrawer({ editing, onClose }: { editing: Editing; onClose: () => voi
       footer={
         <div className={styles.drawerFooter}>
           <Button onClick={onClose}>{t('list.cancel')}</Button>
-          <Button type="primary" loading={pending} onClick={() => form.submit()}>
+          <Button
+            type="primary"
+            loading={pending}
+            disabled={queries.some((query) => !query.data)}
+            onClick={() => form.submit()}
+          >
             {t(rule ? 'settings.save' : 'settings.rules.add')}
           </Button>
         </div>
       }
     >
       <p className={styles.modalNote}>{t('settings.rules.nowNote')}</p>
+      {failed && (
+        <SectionError
+          error={failed.error}
+          onRetry={() => void Promise.all(queries.map((query) => query.refetch()))}
+          retrying={queries.some((query) => query.isFetching)}
+        />
+      )}
       <Form<RuleFormValues>
         form={form}
         layout="vertical"
         requiredMark={false}
-        disabled={pending}
+        disabled={pending || !!failed}
         initialValues={formValuesOf(rule)}
         onFinish={(values) => void submit(values)}
       >
@@ -386,36 +440,76 @@ function RuleDrawer({ editing, onClose }: { editing: Editing; onClose: () => voi
             {t('settings.rules.fields.scope')}
           </strong>
           <p className={styles.fieldGroupHint}>{t('settings.rules.fields.scopeHint')}</p>
-          <div className={styles.formRow}>
-            <Form.Item name="group_id" label={t('settings.rules.fields.group')}>
-              <Select
-                loading={groups.isPending}
-                showSearch={{ optionFilterProp: 'label' }}
-                options={[
-                  { value: ALL, label: t('overview.filters.allGroups') },
-                  ...(groups.data ?? []).map((group) => ({
-                    value: group.id,
-                    label: group.enabled
-                      ? group.name
-                      : t('overview.filters.disabledGroup', { name: group.name }),
-                  })),
-                ]}
-              />
-            </Form.Item>
-            <Form.Item name="category" label={t('settings.rules.fields.category')}>
-              <Select
-                loading={categories.isPending}
-                showSearch={{ optionFilterProp: 'label' }}
-                options={[
-                  { value: ALL, label: t('settings.rules.allCategories') },
-                  ...(categories.data ?? []).map((category) => ({
-                    value: category.category,
-                    label: category.category_name,
-                  })),
-                ]}
-              />
-            </Form.Item>
-          </div>
+          <Form.Item name="group_ids" label={t('settings.rules.fields.group')} rules={[scopeLimit]}>
+            <Select
+              mode="multiple"
+              allowClear
+              loading={groups.isPending}
+              placeholder={t('overview.filters.allGroups')}
+              showSearch={{ optionFilterProp: 'label' }}
+              options={groups.data?.map((group) => ({
+                value: group.id,
+                label: group.enabled
+                  ? group.name
+                  : t('overview.filters.disabledGroup', { name: group.name }),
+              }))}
+            />
+          </Form.Item>
+          <Form.Item
+            name="categories"
+            label={t('settings.rules.fields.category')}
+            rules={[scopeLimit]}
+            extra={
+              archivedCategories.length > 0 && (
+                <Alert type="warning" showIcon title={t('settings.rules.archivedHint')} />
+              )
+            }
+          >
+            <Select
+              mode="multiple"
+              allowClear
+              loading={categories.isPending}
+              placeholder={t('settings.rules.allCategories')}
+              showSearch={{ optionFilterProp: 'label' }}
+              options={categories.data
+                ?.filter((category) => category.active && !category.archived)
+                .map((category) => ({ value: category.code, label: category.name }))}
+              labelRender={({ value, label }) => {
+                const category = categories.data?.find((row) => row.code === value);
+                const name = category?.name ?? String(value);
+                return archivedCategories.some(({ code }) => code === value)
+                  ? t('settings.rules.archivedCategory', { name })
+                  : (label ?? name);
+              }}
+            />
+          </Form.Item>
+          <Form.Item
+            name="customer_ids"
+            label={t('settings.rules.fields.customer')}
+            rules={[
+              {
+                validator: (_, values: CustomerFilter[]) =>
+                  values.filter((value) => value !== UNASSIGNED).length > MAX_RECIPIENT_RULE_SCOPE
+                    ? Promise.reject(new Error(scopeLimit.message))
+                    : Promise.resolve(),
+              },
+            ]}
+          >
+            <Select
+              mode="multiple"
+              allowClear
+              loading={customers.isPending}
+              placeholder={t('settings.rules.allCustomers')}
+              showSearch={{ optionFilterProp: 'label' }}
+              options={[
+                { value: UNASSIGNED, label: t('customers.unassigned') },
+                ...(customers.data ?? []).map((customer) => ({
+                  value: customer.id,
+                  label: customer.name,
+                })),
+              ]}
+            />
+          </Form.Item>
         </div>
 
         <Form.Item

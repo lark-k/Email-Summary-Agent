@@ -912,8 +912,13 @@ describe('recipient rules', () => {
           jsonResponse([
             {
               ...RECIPIENT_RULES[0],
-              group: { id: 2, address: 'sales@example.com', name: 'Sales' },
-              category: 'inquiry',
+              groups: GROUPS,
+              categories: [
+                { code: 'inquiry', archived: false },
+                { code: 'demo', archived: true },
+              ],
+              customers: CUSTOMERS,
+              include_unassigned: true,
               recipients: ['a@example.com', 'b@example.com', 'c@example.com'],
             },
             RECIPIENT_RULES[1],
@@ -926,7 +931,12 @@ describe('recipient rules', () => {
     const daily = row('Sales daily');
     expect(daily).toHaveTextContent('Daily · English');
     expect(within(daily).getByText('Sales')).toBeInTheDocument();
+    expect(within(daily).getByText('Support')).toBeInTheDocument();
     expect(await within(daily).findByText('Inquiry')).toBeInTheDocument();
+    expect(within(daily).getByText('Demo (archived)')).toBeInTheDocument();
+    expect(within(daily).getByText('Fabrikam')).toBeInTheDocument();
+    expect(within(daily).getByText('Northwind Traders')).toBeInTheDocument();
+    expect(within(daily).getByText('Unassigned')).toBeInTheDocument();
     expect(within(daily).getByText('+1 more')).toBeInTheDocument();
     expect(within(daily).queryByText('c@example.com')).not.toBeInTheDocument();
     expect(within(daily).getByText('Always sends')).toBeInTheDocument();
@@ -961,8 +971,10 @@ describe('recipient rules', () => {
       {
         name: 'Billing daily',
         period: 'daily',
-        group_id: null,
-        category: null,
+        group_ids: [],
+        categories: [],
+        customer_ids: [],
+        include_unassigned: false,
         recipients: ['ops@example.com'],
         language: 'en',
         skip_if_empty: false,
@@ -971,14 +983,83 @@ describe('recipient rules', () => {
     ]);
   });
 
-  it('edits a rule', async () => {
+  it('adds a rule with multiple choices in all three dimensions and an external recipient', async () => {
     const fetchMock = api();
+    renderApp('/settings?section=recipients');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add rule' }));
+
+    const drawer = within(await screen.findByRole('dialog'));
+    const name = drawer.getByLabelText('Name');
+    await userEvent.type(name, 'Customer digest');
+    const choose = async (field: string, label: string) => {
+      const select = drawer.getByRole('combobox', { name: field });
+      await userEvent.click(select);
+      await userEvent.type(select, label);
+      await userEvent.click(
+        await screen.findByText(
+          (text, element) =>
+            !!element?.classList.contains('ant-select-item-option-content') && text === label,
+        ),
+      );
+      await userEvent.click(name);
+    };
+    await choose('Mail groups', 'Sales');
+    await choose('Mail groups', 'Support');
+    await choose('Categories', 'Inquiry');
+    await choose('Categories', 'Quote( Extend)');
+    await choose('Customers', 'Fabrikam');
+    await choose('Customers', 'Northwind Traders');
+    await choose('Customers', 'Unassigned');
+    await userEvent.type(
+      drawer.getByRole('combobox', { name: 'Recipients' }),
+      'guest@outside.example,',
+    );
+    await userEvent.click(drawer.getByRole('button', { name: 'Add rule' }));
+
+    expect(await screen.findByText('Customer digest was added.')).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/settings/recipient-rules', 'POST')).toEqual([
+      {
+        name: 'Customer digest',
+        period: 'daily',
+        group_ids: [2, 1],
+        categories: ['inquiry', 'quote_extend'],
+        customer_ids: [2, 1],
+        include_unassigned: true,
+        recipients: ['guest@outside.example'],
+        language: 'en',
+        skip_if_empty: false,
+        enabled: true,
+      },
+    ]);
+  });
+
+  it('keeps selected groups, customers and an archived category when editing a rule', async () => {
+    const weekly = {
+      ...RECIPIENT_RULES[1],
+      groups: GROUPS,
+      categories: [{ code: 'legacy', archived: true }],
+      customers: CUSTOMERS,
+      include_unassigned: true,
+    };
+    const fetchMock = api({
+      routes: {
+        '/api/settings/recipient-rules': () => jsonResponse([weekly]),
+        '/api/settings/recipient-rules/2': (_url, init) =>
+          jsonResponse({ ...weekly, ...body(init) }),
+      },
+    });
     renderApp('/settings?section=recipients');
     await screen.findByText('Support weekly');
     await userEvent.click(within(row('Support weekly')).getByRole('button', { name: /Edit/ }));
 
     const drawer = await screen.findByRole('dialog');
     expect(drawer).toHaveTextContent('Edit recipient rule');
+    expect(await within(drawer).findByText('Legacy (archived)')).toBeInTheDocument();
+    expect(
+      within(drawer).getByText(
+        'This rule references archived categories. You can keep or remove them.',
+      ),
+    ).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole('switch', { name: 'Skip when empty' }));
     await userEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
 
@@ -987,8 +1068,10 @@ describe('recipient rules', () => {
       {
         name: 'Support weekly',
         period: 'weekly',
-        group_id: null,
-        category: null,
+        group_ids: [1, 2],
+        categories: ['legacy'],
+        customer_ids: [2, 1],
+        include_unassigned: true,
         recipients: ['ops@example.com'],
         language: 'zh-CN',
         skip_if_empty: false,

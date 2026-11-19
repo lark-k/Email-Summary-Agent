@@ -3,14 +3,16 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.digest.content import DigestScope
 from app.digest.daily import DailyDigestContent, build_daily_digest
-from app.digest.rules import daily_rule_digests
+from app.digest.rules import daily_rule_digests, weekly_rule_digests
 from app.models import Category, Customer, MailGroup, RecipientRule, Thread
 from app.models.enums import CategoryCode, DigestLanguage, DigestPeriod
+from tests.api_utils import sign_in
 from tests.test_classify import VALID, prepare
 from tests.test_digest_daily import finish
 from tests.test_threads import at, msg, reply
@@ -245,6 +247,49 @@ def named(session: Session) -> dict[str, Thread]:
 
 @pytest.mark.usefixtures("mail")
 class TestManyChoices:
+    def test_rules_saved_from_settings_scope_daily_and_weekly_digests(
+        self, api: TestClient, db_session: Session, groups: dict[str, MailGroup]
+    ) -> None:
+        sign_in(api, db_session)
+        contoso = Customer(name="Contoso", name_key="contoso")
+        northwind = Customer(name="Northwind", name_key="northwind")
+        db_session.add_all([contoso, northwind])
+        db_session.flush()
+        named(db_session)["Demo"].customer_id = contoso.id
+        db_session.flush()
+
+        recipient = "guest@outside.example"
+        for period in ("daily", "weekly"):
+            response = api.post(
+                "/api/settings/recipient-rules",
+                json={
+                    "name": f"Customer {period}",
+                    "period": period,
+                    "group_ids": [groups[SALES].id, groups[SUPPORT].id],
+                    "categories": ["demo", "inquiry"],
+                    "customer_ids": [contoso.id, northwind.id],
+                    "include_unassigned": True,
+                    "recipients": [recipient],
+                    "language": "zh-CN",
+                    "skip_if_empty": True,
+                    "enabled": True,
+                },
+            )
+            assert response.status_code == 201, response.text
+
+        (daily,) = daily_rule_digests(db_session, DAY, tz=TZ)
+        (weekly,) = weekly_rule_digests(db_session, DAY, tz=TZ)
+
+        assert isinstance(daily.content, DailyDigestContent)
+        assert subjects(daily.content) == ["Demo", "Inquiry"]
+        assert {row.category: row.count for row in weekly.content.category_counts if row.count} == {
+            "demo": 1,
+            "inquiry": 1,
+        }
+        assert daily.content.total == weekly.content.total == 2
+        assert daily.recipients == weekly.recipients == (recipient,)
+        assert daily.language == weekly.language == DigestLanguage.ZH_CN
+
     def test_any_chosen_group_and_category_includes_the_thread_once(
         self, db_session: Session, groups: dict[str, MailGroup]
     ) -> None:
