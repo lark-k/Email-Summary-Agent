@@ -46,7 +46,7 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title={t('pages.settings.title')} description={t('pages.settings.description')} />
-      {section !== 'scopes' && <ConfigBanner />}
+      <ConfigBanner />
       <div className={styles.layout}>
         <nav className={styles.nav} aria-label={t('settings.nav')}>
           {SETTINGS_SECTIONS.map((key) => {

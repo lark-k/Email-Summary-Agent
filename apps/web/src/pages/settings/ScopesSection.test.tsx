@@ -6,7 +6,7 @@ import type { ScopeItem } from '@/api/scopes';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
-import { CATEGORIES } from '@/test/settings';
+import { CATEGORIES, configStatus } from '@/test/settings';
 import { CUSTOMERS } from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'admin', language: 'en' };
@@ -26,6 +26,7 @@ function api(initial: ScopeItem[] = []) {
     '/api/me': () => jsonResponse(PROFILE),
     '/api/auth/config': () => jsonResponse({ mode: 'dev' }),
     '/health': () => jsonResponse({ status: 'ok', database: 'ok', version: '0.1.0' }),
+    '/api/configs': () => jsonResponse(configStatus()),
     '/api/settings/groups': () => jsonResponse(GROUPS),
     '/api/categories': () => jsonResponse(CATEGORIES),
     '/api/customers': () => jsonResponse(CUSTOMERS),
@@ -51,6 +52,21 @@ function api(initial: ScopeItem[] = []) {
 }
 
 describe('department scope settings', () => {
+  it('keeps the same configuration banner when switching between customers and scopes', async () => {
+    api();
+    renderApp('/settings?section=customers');
+    const status = await screen.findByText('Processing uses the latest settings');
+
+    await userEvent.click(screen.getByRole('link', { name: /^Department scopes/ }));
+    expect(await screen.findByRole('button', { name: 'Create scope' })).toBeInTheDocument();
+    expect(screen.getByText('Processing uses the latest settings')).toBe(status);
+
+    const customers = screen.getByRole('link', { name: /^Customers/ });
+    await userEvent.click(customers);
+    expect(customers).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('Processing uses the latest settings')).toBe(status);
+  });
+
   it('creates a scope with three dimensions and members using numeric IDs', async () => {
     const fetchMock = api();
     renderApp('/settings?section=scopes');
