@@ -5,11 +5,16 @@ from typing import Annotated
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 
+from app.access import can_see_thread, load_access
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
+from app.admin.common import GroupInfo
+from app.core.errors import AppError, ErrorCode
 from app.forwarding.compose import ComposedForward
 from app.forwarding.request import (
     ForwardChoice,
+    PreviewMatch,
     approve_forward,
     create_forward,
     list_forwards,
@@ -17,8 +22,8 @@ from app.forwarding.request import (
     reject_forward,
     retry_forward,
 )
-from app.models import ForwardRequest, Message
-from app.models.enums import ForwardDeliveryStatus, ForwardStatus, ForwardTarget
+from app.models import AppUser, DepartmentScope, ForwardRequest, MailGroup, Message
+from app.models.enums import ForwardDeliveryStatus, ForwardStatus, ForwardTarget, SenderKind
 
 router = APIRouter(prefix="/api")
 
@@ -37,6 +42,36 @@ class ForwardWrite(BaseModel):
     review: bool = False
 
 
+class ForwardSelection(BaseModel):
+    message_ids: list[int]
+    recipients: list[str]
+
+
+class ForwardCreate(ForwardWrite):
+    expected: ForwardSelection | None = None
+
+
+class ForwardUser(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str | None
+    email: str
+
+
+class ForwardScope(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+
+
+class ForwardRecipients(BaseModel):
+    users: list[ForwardUser]
+    scopes: list[ForwardScope]
+    groups: list[GroupInfo]
+
+
 class PreviewAttachment(BaseModel):
     filename: str
     content_type: str | None
@@ -47,6 +82,7 @@ class PreviewMessage(BaseModel):
     id: int
     from_address: str | None
     from_name: str | None
+    sender_kind: SenderKind | None
     sent_at: datetime
     subject: str | None
     body_text: str | None
@@ -77,6 +113,8 @@ class ForwardItem(BaseModel):
     message_id: int | None
     requester_id: int
     reviewer_id: int | None
+    requester: ForwardUser
+    reviewer: ForwardUser | None
     target: ForwardTarget
     review_required: bool
     status: ForwardStatus
@@ -103,6 +141,7 @@ def _preview_message(message: Message) -> PreviewMessage:
         id=message.id,
         from_address=message.from_address,
         from_name=message.from_name,
+        sender_kind=message.sender_kind,
         sent_at=when,
         subject=message.subject,
         body_text=message.body_text if message.body_text else message.body_html,
@@ -124,6 +163,8 @@ def _item(forward: ForwardRequest) -> ForwardItem:
         message_id=forward.message_id,
         requester_id=forward.requester_id,
         reviewer_id=forward.reviewer_id,
+        requester=ForwardUser.model_validate(forward.requester),
+        reviewer=ForwardUser.model_validate(forward.reviewer) if forward.reviewer else None,
         target=forward.target,
         review_required=forward.review_required,
         status=forward.status,
@@ -170,11 +211,36 @@ def preview(
     return _preview_body(messages, recipients, composed, refusal)
 
 
+@router.get("/threads/{thread_id}/forwards/recipients", response_model=ForwardRecipients)
+def recipients(thread_id: int, user: CurrentUser, session: DbSession) -> ForwardRecipients:
+    if not can_see_thread(session, thread_id, load_access(session, user)):
+        raise AppError(ErrorCode.NOT_FOUND, 404)
+    users = session.scalars(
+        select(AppUser).where(AppUser.enabled.is_(True)).order_by(AppUser.email, AppUser.id)
+    )
+    scopes = session.scalars(
+        select(DepartmentScope).order_by(DepartmentScope.name, DepartmentScope.id)
+    )
+    groups = session.scalars(select(MailGroup).order_by(MailGroup.name, MailGroup.id))
+    return ForwardRecipients(
+        users=[ForwardUser.model_validate(row) for row in users],
+        scopes=[ForwardScope.model_validate(row) for row in scopes],
+        groups=[GroupInfo.model_validate(row) for row in groups],
+    )
+
+
 @router.post("/threads/{thread_id}/forwards", response_model=ForwardItem, status_code=201)
 def create(
-    thread_id: int, body: ForwardWrite, user: CurrentUser, session: DbSession, settings: AppSettings
+    thread_id: int,
+    body: ForwardCreate,
+    user: CurrentUser,
+    session: DbSession,
+    settings: AppSettings,
 ) -> ForwardItem:
-    forward = create_forward(session, user, thread_id, _choice(body), settings)
+    expected = (
+        PreviewMatch(body.expected.message_ids, body.expected.recipients) if body.expected else None
+    )
+    forward = create_forward(session, user, thread_id, _choice(body), settings, expected=expected)
     session.commit()
     session.refresh(forward)
     return _item(forward)

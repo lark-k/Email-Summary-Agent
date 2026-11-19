@@ -4,6 +4,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   CloudOff,
+  Forward,
   MessagesSquare,
   SearchX,
 } from 'lucide-react';
@@ -36,6 +37,8 @@ import { AnnotationsPanel } from './AnnotationsPanel';
 import type { BodyMode } from './bodyMode';
 import { BODY_MODES, storeBodyMode, storedBodyMode } from './bodyMode';
 import { DetailSidebar } from './DetailSidebar';
+import { ForwardDialog } from './ForwardDialog';
+import { ForwardsPanel } from './ForwardsPanel';
 import { MessageCard } from './MessageCard';
 import { SummaryCard } from './SummaryCard';
 import styles from './ThreadDetailPage.module.css';
@@ -169,6 +172,7 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
   const annotations = useAnnotations(thread.id);
   const requested = useRequestedTarget(thread);
   const [editing, setEditing] = useState(requested);
+  const [forwarding, setForwarding] = useState<{ messageId: number | null }>();
   const [mode, setMode] = useState<BodyMode>(storedBodyMode);
   const [open, setOpen] = useState(() => initiallyOpen(thread.messages));
   const allOpen = thread.messages.every((m) => open.has(m.id));
@@ -254,6 +258,13 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
                       ? t('threadDetail.messages.collapse')
                       : t('threadDetail.messages.expand')}
                   </Button>
+                  <Button
+                    size="small"
+                    icon={<Forward size={14} />}
+                    onClick={() => setForwarding({ messageId: null })}
+                  >
+                    {t('forwarding.forwardThread')}
+                  </Button>
                 </div>
               }
             />
@@ -266,11 +277,13 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
                     expanded={open.has(message.id)}
                     onToggle={() => toggle(message.id)}
                     onAnnotate={onAnnotate}
+                    onForward={() => setForwarding({ messageId: message.id })}
                   />
                 </li>
               ))}
             </ol>
           </Panel>
+          <ForwardsPanel threadId={thread.id} index={3} />
         </div>
 
         <DetailSidebar thread={thread} onAnnotate={onAnnotate} />
@@ -285,6 +298,13 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
         confirmed={active.filter((item) => item.confirmation_status === 'confirmed').length}
         onClose={() => setEditing(null)}
       />
+      {forwarding && (
+        <ForwardDialog
+          threadId={thread.id}
+          messageId={forwarding.messageId}
+          onClose={() => setForwarding(undefined)}
+        />
+      )}
     </>
   );
 }

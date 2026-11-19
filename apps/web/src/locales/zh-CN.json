@@ -425,6 +425,58 @@
       "clear": "清除筛选"
     }
   },
+  "forwarding": {
+    "forwardThread": "转发整个会话",
+    "forwardMessage": "转发此邮件",
+    "visibleOnly": "转发只包含你有权查看的邮件。",
+    "colleagues": "同事",
+    "department": "部门范围",
+    "group": "邮件组",
+    "requireReview": "需要审核",
+    "preview": "预览转发",
+    "editOptions": "修改转发选项",
+    "actualRecipients": "实际收件人",
+    "subject": "主题",
+    "send": "发送转发邮件",
+    "submitReview": "提交审核",
+    "history": "转发记录",
+    "empty": "这个会话还没有转发记录。",
+    "target": "转发内容",
+    "targets": {
+      "message": "单封邮件",
+      "thread": "整个会话"
+    },
+    "requester": "申请人",
+    "reviewer": "审核人",
+    "awaitingReviewer": "待审核",
+    "notReviewed": "未审核",
+    "noReview": "无需审核",
+    "reviewUnavailable": "审核人不可用",
+    "approved": "已同意",
+    "reviewRejected": "已拒绝",
+    "status": {
+      "pending": "待发送",
+      "pending_review": "待审核",
+      "sent": "已发送",
+      "rejected": "已拒绝",
+      "failed": "发送失败",
+      "notSent": "未发送"
+    },
+    "actions": {
+      "approve": {
+        "label": "同意并发送",
+        "confirm": "同意这次申请并发送转发邮件？"
+      },
+      "reject": {
+        "label": "拒绝",
+        "confirm": "拒绝这次转发申请？"
+      },
+      "retry": {
+        "label": "重试发送",
+        "confirm": "重新向投递失败的收件人发送？"
+      }
+    }
+  },
   "threadDetail": {
     "back": "全部会话",
     "backToReview": "复核队列",
@@ -1905,6 +1957,8 @@
       "scope_field_conflict": "单选和多选只能提交其中一种。",
       "recipients_required": "请至少选择一个收件人。",
       "forward_closed": "这次转发已经不在待审核状态。",
+      "forward_preview_changed": "邮件或收件人已发生变化，请重新预览后提交。",
+      "forward_access_lost": "申请人已无权查看原邮件，转发未发送。",
       "original_missing": "原件不在，所以没有转发。",
       "too_large": "邮件超过大小限制，所以没有转发。",
       "attachment_unavailable": "有附件无法取得，所以没有转发。",

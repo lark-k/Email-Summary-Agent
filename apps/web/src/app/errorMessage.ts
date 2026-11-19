@@ -9,6 +9,11 @@ type DetailCode = keyof typeof en.errors.details;
 const isErrorCode = (code: string): code is ErrorCode => Object.hasOwn(en.errors.codes, code);
 const isDetailCode = (code: string): code is DetailCode => Object.hasOwn(en.errors.details, code);
 
+/** Stored delivery errors are detail codes without an HTTP response. */
+export function describeDetailCode(code: string, t: TFunction): string {
+  return isDetailCode(code) ? t(`errors.details.${code}`) : t('errors.unknown', { code });
+}
+
 /**
  * A one-line message for a failed request. A known detail code is the most specific, then
  * the error code; unknown client errors show their code so they can be reported.

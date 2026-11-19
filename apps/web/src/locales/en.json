@@ -425,6 +425,58 @@
       "clear": "Clear filters"
     }
   },
+  "forwarding": {
+    "forwardThread": "Forward thread",
+    "forwardMessage": "Forward message",
+    "visibleOnly": "The forward includes only the messages you can view.",
+    "colleagues": "Colleagues",
+    "department": "Department scope",
+    "group": "Mail group",
+    "requireReview": "Require approval",
+    "preview": "Preview forward",
+    "editOptions": "Edit forward options",
+    "actualRecipients": "Actual recipients",
+    "subject": "Subject",
+    "send": "Send forward",
+    "submitReview": "Submit for approval",
+    "history": "Forwarding history",
+    "empty": "No forwards for this thread yet.",
+    "target": "Forwarded content",
+    "targets": {
+      "message": "Single message",
+      "thread": "Whole thread"
+    },
+    "requester": "Requested by",
+    "reviewer": "Reviewed by",
+    "awaitingReviewer": "Review pending",
+    "notReviewed": "Not reviewed",
+    "noReview": "No review required",
+    "reviewUnavailable": "Reviewer unavailable",
+    "approved": "Approved",
+    "reviewRejected": "Rejected",
+    "status": {
+      "pending": "Pending",
+      "pending_review": "Awaiting approval",
+      "sent": "Sent",
+      "rejected": "Rejected",
+      "failed": "Failed",
+      "notSent": "Not sent"
+    },
+    "actions": {
+      "approve": {
+        "label": "Approve and send",
+        "confirm": "Approve this request and send the forward?"
+      },
+      "reject": {
+        "label": "Reject",
+        "confirm": "Reject this forwarding request?"
+      },
+      "retry": {
+        "label": "Retry sending",
+        "confirm": "Retry sending to recipients whose delivery failed?"
+      }
+    }
+  },
   "threadDetail": {
     "back": "All threads",
     "backToReview": "Review queue",
@@ -1905,6 +1957,8 @@
       "scope_field_conflict": "Send either the single value or the list, not both.",
       "recipients_required": "Choose at least one recipient.",
       "forward_closed": "This forward is no longer waiting for review.",
+      "forward_preview_changed": "The messages or recipients changed. Preview the forward again before submitting.",
+      "forward_access_lost": "The requester no longer has access to the original messages. The forward was not sent.",
       "original_missing": "The original message is not available, so it was not forwarded.",
       "too_large": "The message is over the size limit, so it was not forwarded.",
       "attachment_unavailable": "An attachment could not be read, so the message was not forwarded.",

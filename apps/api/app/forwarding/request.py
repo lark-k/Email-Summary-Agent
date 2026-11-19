@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.access import can_see_thread, load_access, visible_messages
-from app.admin.common import invalid
+from app.admin.common import conflict, invalid
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
 from app.delivery import EmailSender, OutgoingEmail, SendError, create_email_sender
@@ -28,6 +28,8 @@ from app.models.user import AppUser as User
 _LOADED = (
     selectinload(ForwardRequest.deliveries),
     selectinload(ForwardRequest.thread),
+    selectinload(ForwardRequest.requester),
+    selectinload(ForwardRequest.reviewer),
 )
 
 
@@ -38,6 +40,12 @@ class ForwardChoice:
     scope_id: int | None
     group_id: int | None
     review: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewMatch:
+    message_ids: list[int]
+    recipients: list[str]
 
 
 def preview_forward(
@@ -56,11 +64,22 @@ def preview_forward(
 
 
 def create_forward(
-    session: Session, user: User, thread_id: int, choice: ForwardChoice, settings: Settings
+    session: Session,
+    user: User,
+    thread_id: int,
+    choice: ForwardChoice,
+    settings: Settings,
+    *,
+    expected: PreviewMatch | None = None,
 ) -> ForwardRequest:
     messages, recipients, composed, refusal = preview_forward(
         session, user, thread_id, choice, settings
     )
+    if expected is not None and (
+        expected.message_ids != [message.id for message in messages]
+        or set(expected.recipients) != set(recipients)
+    ):
+        raise conflict("forward_preview_changed")
     thread = session.get(Thread, thread_id)
     assert thread is not None
     forward = ForwardRequest(
@@ -81,8 +100,7 @@ def create_forward(
     if choice.review and refusal is None:
         return forward
     if refusal is not None:
-        _fail_all(forward, refusal)
-        forward.status = ForwardStatus.FAILED
+        _refuse(forward, refusal)
         return forward
     _deliver(session, forward, settings)
     return forward
@@ -120,6 +138,8 @@ def retry_forward(
         raise _closed()
     if forward.requester_id != user.id and user.role is not UserRole.ADMIN:
         raise AppError(ErrorCode.FORBIDDEN, 403)
+    if forward.status is ForwardStatus.SENT:
+        return forward
     _deliver(session, forward, settings)
     return forward
 
@@ -127,14 +147,15 @@ def retry_forward(
 def list_forwards(session: Session, user: User, thread_id: int) -> list[ForwardRequest]:
     if not can_see_thread(session, thread_id, load_access(session, user)):
         raise AppError(ErrorCode.NOT_FOUND, 404)
-    return list(
-        session.scalars(
-            select(ForwardRequest)
-            .where(ForwardRequest.thread_id == thread_id)
-            .options(*_LOADED)
-            .order_by(ForwardRequest.id.desc())
-        )
+    query = (
+        select(ForwardRequest)
+        .where(ForwardRequest.thread_id == thread_id)
+        .options(*_LOADED)
+        .order_by(ForwardRequest.id.desc())
     )
+    if user.role is not UserRole.ADMIN:
+        query = query.where(ForwardRequest.requester_id == user.id)
+    return list(session.scalars(query))
 
 
 def _messages(
@@ -208,14 +229,21 @@ def _deliver(session: Session, forward: ForwardRequest, settings: Settings) -> N
         return
     requester = session.get(AppUser, forward.requester_id)
     assert requester is not None
-    messages = _messages(session, requester, forward.thread_id, forward.message_id)
+    if not requester.enabled:
+        _refuse(forward, "forward_access_lost")
+        return
+    try:
+        messages = _messages(session, requester, forward.thread_id, forward.message_id)
+    except AppError as exc:
+        if exc.status_code not in (403, 404):
+            raise
+        _refuse(forward, "forward_access_lost")
+        return
     try:
         composed = compose_forward(messages, forward.thread, max_bytes=settings.forward_max_bytes)
     except ForwardError as exc:
-        forward.error_code = exc.code.value
         forward.subject = forward.subject or _fallback_subject(forward.thread, messages)
-        _fail_all(forward, exc.code.value)
-        forward.status = ForwardStatus.FAILED
+        _refuse(forward, exc.code.value)
         return
     forward.subject = composed.subject
     forward.error_code = None
@@ -269,6 +297,12 @@ def _fail_all(forward: ForwardRequest, code: str) -> None:
         delivery.status = ForwardDeliveryStatus.FAILED
         delivery.error_code = code
         delivery.attempts += 1
+
+
+def _refuse(forward: ForwardRequest, code: str) -> None:
+    forward.error_code = code
+    forward.status = ForwardStatus.FAILED
+    _fail_all(forward, code)
 
 
 def _locked(session: Session, forward_id: int) -> ForwardRequest:

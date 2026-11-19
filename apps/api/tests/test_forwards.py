@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.delivery.base import OutgoingEmail, SendError, SendResult
 from app.models import DepartmentScope, MailGroup, Message, MessageAttachment, MessageGroup, Thread
-from app.models.enums import GroupMatch, MessageSource, UserRole
+from app.models.enums import GroupMatch, MessageSource, SenderKind, UserRole
 from tests.api_utils import ADMIN, add_user, sign_in
 
 SENDER = "digest-agent@example.com"
@@ -179,6 +179,7 @@ class TestSend:
         assert created.status_code == 201, created.text
         forward_id = created.json()["id"]
         assert created.json()["status"] == "pending_review"
+        assert created.json()["requester"]["email"] == ADMIN
         assert _letters(outbox) == []
 
         rejected = api.post(
@@ -193,8 +194,74 @@ class TestSend:
         assert approved.status_code == 200, approved.text
         assert approved.json()["status"] == "sent"
         assert approved.json()["reviewer_id"]
+        assert approved.json()["reviewer"]["email"] == ADMIN
         assert api.post(f"/api/forwards/{forward_id}/approve").status_code == 200
         assert len(_letters(outbox)) == 1
+
+    def test_changed_recipients_require_a_fresh_preview(
+        self, api: TestClient, db_session: Session, outbox: Path
+    ) -> None:
+        sign_in(api, db_session)
+        colleague = add_user(db_session, "colleague@example.com")
+        added = add_user(db_session, "added@example.com")
+        scope = DepartmentScope(name="Desk", name_key="desk", members=[colleague])
+        thread = Thread(subject="Quote")
+        db_session.add_all([scope, thread])
+        db_session.flush()
+        message = _message(db_session, thread, key="<q@x>", subject="Quote", body="Quote")
+        base = f"/api/threads/{thread.id}/forwards"
+        choice = {"scope_id": scope.id}
+        preview = api.post(f"{base}/preview", json=choice)
+        assert preview.status_code == 200
+        assert preview.json()["recipients"] == [colleague.email]
+        scope.members.append(added)
+        db_session.flush()
+
+        response = api.post(
+            base,
+            json={
+                **choice,
+                "expected": {
+                    "message_ids": [message.id],
+                    "recipients": preview.json()["recipients"],
+                },
+            },
+        )
+
+        assert response.status_code == 409
+        assert response.json()["error"]["details"] == [{"code": "forward_preview_changed"}]
+        assert api.get(base).json() == []
+        assert _letters(outbox) == []
+
+    def test_lost_access_is_recorded_when_a_request_is_approved(
+        self, api: TestClient, db_session: Session, outbox: Path
+    ) -> None:
+        reviewer = add_user(db_session, ADMIN, UserRole.ADMIN)
+        requester = sign_in(api, db_session, UserRole.VIEWER)
+        colleague = add_user(db_session, "colleague@example.com")
+        thread = Thread(subject="Quote")
+        db_session.add(thread)
+        db_session.flush()
+        group = _group(db_session, "sales@example.com", "Sales")
+        visible = _message(db_session, thread, key="<q@x>", subject="Quote", body="Quote")
+        _link(db_session, visible, group)
+        created = api.post(
+            f"/api/threads/{thread.id}/forwards",
+            json={"user_ids": [colleague.id], "review": True},
+        )
+        assert created.status_code == 201, created.text
+        requester.enabled = False
+        db_session.flush()
+        assert api.post("/api/auth/login", json={"email": reviewer.email}).status_code == 200
+
+        approved = api.post(f"/api/forwards/{created.json()['id']}/approve")
+        assert approved.status_code == 200, approved.text
+        result = approved.json()
+        assert result["status"] == "failed"
+        assert result["error_code"] == "forward_access_lost"
+        assert result["deliveries"][0]["error_code"] == "forward_access_lost"
+        assert result["reviewer"]["email"] == reviewer.email
+        assert _letters(outbox) == []
 
     def test_a_missing_original_is_recorded_and_not_sent(
         self, api: TestClient, db_session: Session, outbox: Path
@@ -255,6 +322,28 @@ class TestScope:
         )
         _link(db_session, visible, sales)
         _link(db_session, hidden, support)
+
+        visible.sender_kind = SenderKind.INTERNAL
+        disabled = add_user(db_session, "disabled@example.com", enabled=False)
+        base = f"/api/threads/{thread.id}/forwards"
+        choices = api.get(f"{base}/recipients")
+        assert choices.status_code == 200, choices.text
+        assert colleague.id in {user["id"] for user in choices.json()["users"]}
+        assert disabled.id not in {user["id"] for user in choices.json()["users"]}
+        assert choices.json()["scopes"] == [{"id": scope.id, "name": scope.name}]
+        assert api.get("/api/scopes/users").status_code == 403
+        assert api.get("/api/threads/999999/forwards/recipients").status_code == 404
+        preview = api.post(f"{base}/preview", json={"user_ids": [colleague.id]})
+        assert preview.status_code == 200, preview.text
+        (shown,) = preview.json()["messages"]
+        assert (shown["id"], shown["sender_kind"]) == (visible.id, "internal")
+        assert "Hidden from sales." not in preview.json()["text"]
+        assert (
+            api.post(
+                f"{base}/preview", json={"message_id": hidden.id, "user_ids": [colleague.id]}
+            ).status_code
+            == 404
+        )
 
         created = api.post(
             f"/api/threads/{thread.id}/forwards",

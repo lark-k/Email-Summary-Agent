@@ -1,6 +1,6 @@
-import { Typography } from 'antd';
+import { Button, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { Ban, ChevronDown, Lock, Paperclip } from 'lucide-react';
+import { Ban, ChevronDown, Forward, Lock, Paperclip } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,9 +23,17 @@ interface MessageCardProps {
   expanded: boolean;
   onToggle: () => void;
   onAnnotate?: (target: AnnotationTarget) => void;
+  onForward: () => void;
 }
 
-export function MessageCard({ message, mode, expanded, onToggle, onAnnotate }: MessageCardProps) {
+export function MessageCard({
+  message,
+  mode,
+  expanded,
+  onToggle,
+  onAnnotate,
+  onForward,
+}: MessageCardProps) {
   const { t } = useTranslation();
   const ruleLabel = (rule: string) => (isFilterRule(rule) ? t(`filterRules.${rule}`) : rule);
   const fieldLabel = (name: string) => (isFieldName(name) ? t(`fields.${name}`) : name);
@@ -80,7 +88,7 @@ export function MessageCard({ message, mode, expanded, onToggle, onAnnotate }: M
 
         {expanded && (
           <div id={bodyId} className={styles.messageContent}>
-            {(onAnnotate || message.locked_fields.length > 0) && (
+            {(onAnnotate || !exclusion || message.locked_fields.length > 0) && (
               <div className={styles.messageActions}>
                 {message.locked_fields.length > 0 && (
                   <p className={styles.messageLocked}>
@@ -100,6 +108,11 @@ export function MessageCard({ message, mode, expanded, onToggle, onAnnotate }: M
                     })}
                     onSelect={(field) => onAnnotate({ field, message })}
                   />
+                )}
+                {!exclusion && (
+                  <Button size="small" type="text" icon={<Forward size={14} />} onClick={onForward}>
+                    {t('forwarding.forwardMessage')}
+                  </Button>
                 )}
               </div>
             )}
