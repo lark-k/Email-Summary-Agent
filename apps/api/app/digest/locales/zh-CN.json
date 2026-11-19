@@ -9,6 +9,8 @@
       "all": "全部 Group 和类别",
       "group": "Group：{{name}}",
       "category": "类别：{{name}}",
+      "customer": "客户：{{name}}",
+      "unassigned": "未归属",
       "separator": "，"
     },
     "daily": {

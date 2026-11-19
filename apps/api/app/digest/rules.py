@@ -1,7 +1,9 @@
 """Recipient rules: every enabled rule gets its own digest, scoped and in its own language.
 
 Rules are never merged, even when their recipients overlap; each delivery stays traceable
-to the rule that produced it. Late additions depend on the rule's earlier digests.
+to the rule that produced it. A rule is not a department scope: it selects mail on its
+own, including for an address that never signs in. Late additions depend on the rule's
+earlier digests.
 """
 
 from collections.abc import Callable, Collection
@@ -36,7 +38,12 @@ class RuleDigest:
 
 
 def rule_scope(rule: RecipientRule) -> DigestScope:
-    return DigestScope(mail_group_id=rule.mail_group_id, category_id=rule.category_id)
+    return DigestScope(
+        mail_group_ids=frozenset(group.id for group in rule.groups),
+        category_ids=frozenset(category.id for category in rule.categories),
+        customer_ids=frozenset(customer.id for customer in rule.customers),
+        include_unassigned=rule.include_unassigned,
+    )
 
 
 def rule_recipients(rule: RecipientRule) -> tuple[str, ...]:
@@ -44,30 +51,42 @@ def rule_recipients(rule: RecipientRule) -> tuple[str, ...]:
 
 
 def rule_snapshot(rule: RecipientRule) -> dict[str, Any]:
-    group = rule.mail_group
-    if group is not None:
-        from sqlalchemy.orm import object_session
-
-        from app.learning.configs import active_config
-
-        session = object_session(rule)
-        current = active_config(session) if session is not None else None
-        if current is not None:
-            group = next(
-                (MailGroup(**g) for g in current.snapshot["groups"] if g["id"] == group.id), group
-            )
+    groups = _snapshot_groups(rule)
+    categories = sorted(rule.categories, key=lambda category: (category.sort_order, category.id))
+    customers = sorted(rule.customers, key=lambda customer: (customer.name_key, customer.id))
     return {
         "id": rule.id,
         "name": rule.name,
         "period": rule.period.value,
-        "mail_group": (
-            {"id": group.id, "address": group.address, "name": group.name} if group else None
-        ),
-        "category": rule.category.code if rule.category else None,
+        "mail_group": _group_dict(groups[0]) if len(groups) == 1 else None,
+        "mail_groups": [_group_dict(group) for group in groups],
+        "category": categories[0].code if len(categories) == 1 else None,
+        "categories": [category.code for category in categories],
+        "customers": [{"id": customer.id, "name": customer.name} for customer in customers],
+        "include_unassigned": rule.include_unassigned,
         "recipients": list(rule_recipients(rule)),
         "language": rule.language.value,
         "skip_if_empty": rule.skip_if_empty,
     }
+
+
+def _group_dict(group: MailGroup) -> dict[str, Any]:
+    return {"id": group.id, "address": group.address, "name": group.name}
+
+
+def _snapshot_groups(rule: RecipientRule) -> list[MailGroup]:
+    """Groups as stored, with names from the active configuration when it has them."""
+    from sqlalchemy.orm import object_session
+
+    from app.learning.configs import active_config
+
+    groups = list(rule.groups)
+    session = object_session(rule)
+    current = active_config(session) if session is not None else None
+    if current is not None:
+        by_id = {group["id"]: group for group in current.snapshot["groups"]}
+        groups = [MailGroup(**by_id[group.id]) if group.id in by_id else group for group in groups]
+    return sorted(groups, key=lambda group: group.address)
 
 
 def daily_rule_digests(
@@ -103,7 +122,11 @@ def _rule_digests(
     query = (
         select(RecipientRule)
         .where(RecipientRule.enabled, RecipientRule.period == period)
-        .options(selectinload(RecipientRule.mail_group), selectinload(RecipientRule.category))
+        .options(
+            selectinload(RecipientRule.groups),
+            selectinload(RecipientRule.categories),
+            selectinload(RecipientRule.customers),
+        )
         .order_by(RecipientRule.id)
     )
     if rule_ids is not None:

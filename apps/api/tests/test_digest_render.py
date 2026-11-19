@@ -8,7 +8,14 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.digest import i18n
-from app.digest.content import CategoryCount, DigestItem, ExcludedCounts, GroupRef, ScopeRef
+from app.digest.content import (
+    CategoryCount,
+    DigestItem,
+    ExcludedCounts,
+    GroupRef,
+    ScopeCustomer,
+    ScopeRef,
+)
 from app.digest.daily import (
     CategorySection,
     DailyDigestContent,
@@ -241,6 +248,25 @@ class TestDaily:
         )
         assert render(daily(item(), scope=scope), ZH).subject == (
             "每日邮件摘要 2026-11-02：1 个会话（Group：Sales，类别：Quote(New)）"
+        )
+
+    def test_scope_lists_every_group_category_and_customer(self) -> None:
+        scope = ScopeRef(
+            groups=(SALES, SUPPORT),
+            categories=(CategoryCode.QUOTE_NEW, CategoryCode.DEMO),
+            customers=(ScopeCustomer(id=1, name="Contoso"),),
+            include_unassigned=True,
+        )
+
+        rendered = render(daily(item(), scope=scope))
+
+        assert rendered.subject == (
+            "Daily email digest 2026-11-02: 1 conversations "
+            "(Group: Sales, Support, Category: Quote(New), Demo, Customer: Contoso, Unassigned)"
+        )
+        assert "group=" not in rendered.text
+        assert render(daily(item(), scope=scope), ZH).subject.endswith(
+            "（Group：Sales，Support，类别：Quote(New)，Demo，客户：Contoso，未归属）"
         )
 
     def test_html_escapes_mail_content(self) -> None:

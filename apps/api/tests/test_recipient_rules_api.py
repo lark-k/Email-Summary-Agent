@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -5,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Category, MailGroup, RecipientRule
+from app.models import Category, Customer, MailGroup, RecipientRule
 from app.models.enums import DigestPeriod, UserRole
 from tests.api_utils import SALES, sign_in
 from tests.test_digest_issue import ALICE, BOB, issue, rule
@@ -87,7 +88,8 @@ class TestCreate:
         assert body["recipients"] == [ALICE, BOB]
         assert (body["language"], body["skip_if_empty"], body["enabled"]) == ("zh-CN", True, True)
         stored = fetch(db_session, body["id"])
-        assert stored is not None and stored.mail_group_id == sales.id
+        assert stored is not None and [group.id for group in stored.groups] == [sales.id]
+        assert [category.code for category in stored.categories] == ["quote_new"]
 
     def test_scope_defaults_to_everything(self, admin: TestClient) -> None:
         body = admin.post(
@@ -215,3 +217,156 @@ def test_viewers_cannot_change(viewer: TestClient, db_session: Session) -> None:
 
 def test_requires_sign_in(api: TestClient) -> None:
     assert api.get("/api/settings/recipient-rules").status_code == 401
+
+
+class TestManyChoices:
+    def test_lists_every_group_category_and_customer(
+        self, admin: TestClient, db_session: Session, sales: MailGroup
+    ) -> None:
+        support = MailGroup(address="support@example.com", name="Support")
+        contoso = Customer(name="Contoso", name_key="contoso")
+        db_session.add_all([support, contoso])
+        db_session.flush()
+
+        response = admin.post(
+            "/api/settings/recipient-rules",
+            json={
+                "name": "Desk",
+                "period": "daily",
+                "group_ids": [sales.id, support.id, sales.id],
+                "categories": ["quote_new", "demo", "quote_new"],
+                "customer_ids": [contoso.id],
+                "include_unassigned": True,
+                "recipients": [ALICE],
+            },
+        )
+
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["group"] is None and body["category"] is None
+        assert [group["address"] for group in body["groups"]] == [SALES, support.address]
+        assert {row["code"] for row in body["categories"]} == {"demo", "quote_new"}
+        assert all(row["archived"] is False for row in body["categories"])
+        assert body["customers"] == [{"id": contoso.id, "name": "Contoso"}]
+        assert body["include_unassigned"] is True
+
+    def test_empty_lists_leave_the_side_open(self, admin: TestClient) -> None:
+        body = admin.post(
+            "/api/settings/recipient-rules",
+            json={
+                "name": "All",
+                "period": "daily",
+                "group_ids": [],
+                "categories": [],
+                "customer_ids": [],
+                "recipients": [ALICE],
+            },
+        ).json()
+
+        assert (body["groups"], body["categories"], body["customers"]) == ([], [], [])
+        assert body["include_unassigned"] is False
+        assert (body["group"], body["category"]) == (None, None)
+
+    def test_clearing_groups_on_update(
+        self, admin: TestClient, db_session: Session, sales: MailGroup
+    ) -> None:
+        found = rule(db_session, mail_group_id=sales.id)
+
+        body = admin.patch(
+            f"/api/settings/recipient-rules/{found.id}", json={"group_ids": []}
+        ).json()
+
+        assert body["groups"] == [] and body["group"] is None
+
+    @pytest.mark.parametrize(
+        ("fields", "field", "code"),
+        [
+            ({"group_ids": [999999]}, "body.group_ids", "not_found"),
+            ({"categories": ["nope"]}, "body.categories", "not_found"),
+            ({"customer_ids": [999999]}, "body.customer_ids", "not_found"),
+            (
+                {"group_id": 1, "group_ids": [1]},
+                "body.group_ids",
+                "scope_field_conflict",
+            ),
+            (
+                {"category": "demo", "categories": ["demo"]},
+                "body.categories",
+                "scope_field_conflict",
+            ),
+        ],
+    )
+    def test_rejects_unknown_choices_and_both_forms(
+        self, admin: TestClient, fields: dict[str, Any], field: str, code: str
+    ) -> None:
+        response = admin.post(
+            "/api/settings/recipient-rules",
+            json={"name": "All", "period": "daily", "recipients": [ALICE]} | fields,
+        )
+
+        assert errors(response) == [{"field": field, "code": code}]
+
+    def test_a_new_rule_cannot_name_an_archived_category(
+        self, admin: TestClient, db_session: Session
+    ) -> None:
+        demo = db_session.scalars(select(Category).where(Category.code == "demo")).one()
+        demo.archived_at = datetime.now(UTC)
+        db_session.flush()
+
+        response = admin.post(
+            "/api/settings/recipient-rules",
+            json={"name": "Demos", "period": "daily", "category": "demo", "recipients": [ALICE]},
+        )
+
+        assert errors(response) == [{"field": "body.category", "code": "category_inactive"}]
+
+    def test_archiving_keeps_the_rule_and_marks_the_category(
+        self, admin: TestClient, db_session: Session
+    ) -> None:
+        demo = db_session.scalars(select(Category).where(Category.code == "demo")).one()
+        quote = db_session.scalars(select(Category).where(Category.code == "quote_new")).one()
+        created = admin.post(
+            "/api/settings/recipient-rules",
+            json={
+                "name": "Demos",
+                "period": "daily",
+                "categories": ["demo"],
+                "recipients": [ALICE],
+            },
+        ).json()
+        demo.archived_at = datetime.now(UTC)
+        quote.archived_at = datetime.now(UTC)
+        db_session.flush()
+
+        listed = admin.get("/api/settings/recipient-rules").json()
+        assert listed[0]["category"] == "demo"
+        assert listed[0]["categories"] == [{"code": "demo", "archived": True}]
+
+        kept = admin.patch(
+            f"/api/settings/recipient-rules/{created['id']}", json={"category": "demo"}
+        )
+        assert kept.status_code == 200, kept.text
+        assert kept.json()["categories"] == [{"code": "demo", "archived": True}]
+
+        added = admin.patch(
+            f"/api/settings/recipient-rules/{created['id']}",
+            json={"categories": ["demo", "quote_new"]},
+        )
+        assert errors(added) == [{"field": "body.categories", "code": "category_inactive"}]
+        db_session.expire_all()
+        stored = fetch(db_session, created["id"])
+        assert stored is not None and [row.code for row in stored.categories] == ["demo"]
+
+    def test_a_customer_named_by_a_rule_cannot_be_deleted(
+        self, admin: TestClient, db_session: Session
+    ) -> None:
+        contoso = Customer(name="Contoso", name_key="contoso")
+        db_session.add(contoso)
+        db_session.flush()
+        rule(db_session, customers=[contoso])
+
+        response = admin.delete(f"/api/customers/{contoso.id}")
+
+        assert response.status_code == 409
+        assert response.json()["error"]["details"] == [{"code": "customer_has_rules"}]
+        assert db_session.get(Customer, contoso.id) is not None

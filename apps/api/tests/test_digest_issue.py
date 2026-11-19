@@ -23,7 +23,7 @@ from app.digest.issue import (
     send_pending,
 )
 from app.digest.weekly import WeeklyDigestContent
-from app.models import Delivery, Digest, MailGroup, Message, RecipientRule
+from app.models import Category, Delivery, Digest, MailGroup, Message, RecipientRule
 from app.models.enums import DeliveryStatus, DigestPeriod, DigestStatus
 from tests.test_classify import prepare
 from tests.test_threads import at, msg
@@ -68,7 +68,23 @@ def rule(session: Session, **fields: Any) -> RecipientRule:
         "period": DigestPeriod.DAILY,
         "recipients": [ALICE, BOB],
     }
-    found = RecipientRule(**(values | fields))
+    values.update(fields)
+    group_id = values.pop("mail_group_id", None)
+    category_id = values.pop("category_id", None)
+    groups = values.pop("groups", None)
+    categories = values.pop("categories", None)
+    customers = values.pop("customers", None)
+    found = RecipientRule(**values)
+    if groups is None and group_id is not None:
+        groups = [session.get(MailGroup, group_id)]
+    if categories is None and category_id is not None:
+        categories = [session.get(Category, category_id)]
+    if groups is not None:
+        found.groups = list(groups)
+    if categories is not None:
+        found.categories = list(categories)
+    if customers is not None:
+        found.customers = list(customers)
     session.add(found)
     session.flush()
     return found

@@ -131,17 +131,32 @@ def render_digest(
 
 
 def scope_label(scope: ScopeRef, t: Translator, names: dict[str, str]) -> str:
+    """The scope phrase. A single group or category reads the same as before."""
     parts = []
-    if scope.group is not None:
-        parts.append(t("digest.scope.group", name=scope.group.name))
-    if scope.category is not None:
-        parts.append(t("digest.scope.category", name=names.get(scope.category, scope.category)))
-    return t("digest.scope.separator").join(parts) if parts else t("digest.scope.all")
+    separator = t("digest.scope.separator")
+    groups = scope.groups or ((scope.group,) if scope.group is not None else ())
+    if groups:
+        parts.append(t("digest.scope.group", name=separator.join(group.name for group in groups)))
+    categories = scope.categories or ((scope.category,) if scope.category is not None else ())
+    if categories:
+        parts.append(
+            t(
+                "digest.scope.category",
+                name=separator.join(names.get(code, code) for code in categories),
+            )
+        )
+    customer_names = [customer.name for customer in scope.customers]
+    if scope.include_unassigned:
+        customer_names.append(t("digest.scope.unassigned"))
+    if customer_names:
+        parts.append(t("digest.scope.customer", name=separator.join(customer_names)))
+    return separator.join(parts) if parts else t("digest.scope.all")
 
 
 def excluded_url(console_url: str, first: date, last: date, scope: ScopeRef) -> str:
     """The console's excluded mail list for the digest's local dates and group."""
     query = {"from": first.isoformat(), "to": last.isoformat()}
-    if scope.group is not None:
-        query["group"] = scope.group.address
+    groups = scope.groups or ((scope.group,) if scope.group is not None else ())
+    if len(groups) == 1:
+        query["group"] = groups[0].address
     return f"{console_url}/excluded?{urlencode(query)}"

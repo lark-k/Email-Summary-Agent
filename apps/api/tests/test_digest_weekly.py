@@ -236,8 +236,8 @@ class TestRuleDigests:
                 ("Weekly demo", DigestPeriod.WEEKLY, {"skip_if_empty": True}),
             ]
         ]
-        demo_id = db_session.scalar(select(Category.id).where(Category.code == "demo"))
-        rules[2].category_id = demo_id
+        demo = db_session.scalars(select(Category).where(Category.code == "demo")).one()
+        rules[2].categories = [demo]
         db_session.add_all(rules)
         db_session.flush()
 

@@ -61,18 +61,20 @@ class TestRecipientRule:
         assert rule.language is DigestLanguage.EN
         assert rule.skip_if_empty is False
         assert rule.enabled is True
-        assert rule.mail_group is None
-        assert rule.category is None
+        assert rule.include_unassigned is False
+        assert rule.groups == []
+        assert rule.categories == []
+        assert rule.customers == []
 
     def test_scope_references_group_and_category(self, db_session: Session) -> None:
         group = MailGroup(address="sales@example.com", name="Sales")
         quote = db_session.scalars(select(Category).where(Category.code == "quote_new")).one()
-        rule = make_rule(mail_group=group, category=quote, language=DigestLanguage.ZH_CN)
+        rule = make_rule(groups=[group], categories=[quote], language=DigestLanguage.ZH_CN)
         flush(db_session, rule)
         db_session.expire(rule)
 
-        assert rule.mail_group is group
-        assert rule.category is quote
+        assert rule.groups == [group]
+        assert rule.categories == [quote]
         assert rule.language is DigestLanguage.ZH_CN
 
     def test_requires_at_least_one_recipient(self, db_session: Session) -> None:
@@ -89,7 +91,7 @@ class TestRecipientRule:
 
     def test_group_in_use_cannot_be_deleted(self, db_session: Session) -> None:
         group = MailGroup(address="support@example.com", name="Support")
-        flush(db_session, make_rule(mail_group=group))
+        flush(db_session, make_rule(groups=[group]))
 
         with pytest.raises(IntegrityError):
             db_session.execute(text("DELETE FROM mail_group WHERE id = :id"), {"id": group.id})

@@ -29,12 +29,12 @@ from app.models import (
     MailGroup,
     MessageGroup,
     PriorityRule,
-    RecipientRule,
     Suggestion,
 )
 from app.models.app_setting import SETTINGS_ROW_ID
 from app.models.category import UNCLASSIFIED_CODE
 from app.models.enums import FilterAction, FilterTarget, Priority
+from app.models.recipient_rule import recipient_rule_group
 from app.pipeline.filters import FilterRules
 
 logger = structlog.get_logger(__name__)
@@ -157,7 +157,7 @@ def _group_used(session: Session, group_id: int) -> bool:
         session.scalar(
             select(
                 exists().where(MessageGroup.mail_group_id == group_id)
-                | exists().where(RecipientRule.mail_group_id == group_id)
+                | exists().where(recipient_rule_group.c.mail_group_id == group_id)
             )
         )
     )

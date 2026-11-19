@@ -1897,6 +1897,8 @@
       "email_taken": "An address here already belongs to another customer.",
       "customer_conflict": "The customer conflicts with another one. Refresh and try again.",
       "customer_has_threads": "Threads are assigned to this customer, so it cannot be deleted.",
+      "customer_has_rules": "A recipient rule still names this customer, so it cannot be deleted.",
+      "scope_field_conflict": "Send either the single value or the list, not both.",
       "free_mail_domain": "Free-mail domains such as gmail.com cannot identify a customer. Add the sender as a special address instead.",
       "company_domain": "A company domain is internal mail and cannot be a customer domain.",
       "company_email": "An address on a company domain cannot identify a customer.",

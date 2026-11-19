@@ -2,8 +2,8 @@
 
 The content is language neutral: it carries both summaries and codes that the templates
 translate. A thread is in a period when it received kept customer mail in it, judged by
-each message's `internal_date`. A thread shows once with every group it reached, even in
-a digest scoped to one of them.
+each message's `internal_date`. A thread shows once with every group it reached, even when
+the digest is limited to some of those groups.
 """
 
 from collections.abc import Collection, Iterable
@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, false, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.learning.catalog import official_categories
@@ -67,29 +67,70 @@ class ScopeCustomer(ContentModel):
 
 
 class ScopeRef(ContentModel):
-    """What the digest covers; a null side means all."""
+    """What the digest covers. An empty side means that side is open.
+
+    `group`, `category`, `customer` and `unassigned` stay for a single choice. The lists
+    carry every choice. `include_unassigned` is set only for a recipient rule that names
+    the unassigned bucket; the console's `unassigned` filter does not set it.
+    """
 
     group: GroupRef | None = None
     category: str | None = None
     # The ruled customer. Null with `unassigned` means threads that have none.
     customer: ScopeCustomer | None = None
     unassigned: bool = False
+    groups: tuple[GroupRef, ...] = ()
+    categories: tuple[str, ...] = ()
+    customers: tuple[ScopeCustomer, ...] = ()
+    include_unassigned: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class DigestScope:
-    """The intersection of one group and one category; None on a side means all.
+    """Intersection of groups, categories and customers. An empty side means all.
 
-    A thread is in a group's scope when any of its mail reached the group. Pending threads
-    count as unclassified. Excluded mail has no category, so only the group narrows its
-    counts.
+    A thread is in a group's scope when any of its mail reached one of the groups.
+    Several ids on one side match if any of them does. Pending threads count as
+    unclassified. Excluded mail has no category, so only groups and customers narrow
+    its counts. `mail_group_id`, `category_id`, `customer_id` and `unassigned` are the
+    single-value form the console filters use. `include_unassigned` selects threads
+    with no customer and can be combined with `customer_ids`.
     """
 
     mail_group_id: int | None = None
     category_id: int | None = None
-    # Set together with `unassigned` is rejected by the API. Neither set means every customer.
+    # Set together with `unassigned` is rejected by the console. Neither set means every
+    # customer, unless the set fields below narrow it.
     customer_id: int | None = None
     unassigned: bool = False
+    mail_group_ids: frozenset[int] = frozenset()
+    category_ids: frozenset[int] = frozenset()
+    customer_ids: frozenset[int] = frozenset()
+    include_unassigned: bool = False
+
+    def selected_group_ids(self) -> frozenset[int] | None:
+        if self.mail_group_ids:
+            return self.mail_group_ids
+        if self.mail_group_id is not None:
+            return frozenset({self.mail_group_id})
+        return None
+
+    def selected_category_ids(self) -> frozenset[int] | None:
+        if self.category_ids:
+            return self.category_ids
+        if self.category_id is not None:
+            return frozenset({self.category_id})
+        return None
+
+    def selected_customers(self) -> tuple[frozenset[int], bool] | None:
+        """None means every customer. Otherwise ids, and whether unassigned threads match."""
+        if self.customer_ids or self.include_unassigned:
+            return self.customer_ids, self.include_unassigned
+        if self.unassigned:
+            return frozenset(), True
+        if self.customer_id is not None:
+            return frozenset({self.customer_id}), False
+        return None
 
 
 EVERYTHING = DigestScope()
@@ -121,51 +162,71 @@ class DigestQuery:
         self.by_id = {c.id: c for c in session.scalars(select(Category))}
         self.official_ids = {c.id for c in self.categories}
         self.unclassified = next(c for c in self.by_id.values() if c.code == UNCLASSIFIED_CODE)
-        self.group = (
-            session.get_one(MailGroup, scope.mail_group_id)
-            if scope.mail_group_id is not None
-            else None
-        )
-
-        if self.group is not None and self.active_groups is not None:
-            values = self.active_groups.get(self.group.id)
-            if values is not None:
-                self.group = MailGroup(**values)
+        self.groups = _groups_in_scope(session, scope, self.active_groups)
         from app.access import Access
 
         self.access = access if access is not None else Access.allow_all(self.unclassified.id)
 
     @property
     def ref(self) -> ScopeRef:
-        category = self.scope.category_id
+        groups = tuple(
+            GroupRef(address=group.address, name=group.name) for group in (self.groups or ())
+        )
+        chosen = self.scope.selected_category_ids()
+        categories: tuple[str, ...] = ()
+        if chosen is not None:
+            ordered = sorted(
+                (self.by_id[category_id] for category_id in chosen if category_id in self.by_id),
+                key=lambda category: (category.sort_order, category.id),
+            )
+            categories = tuple(category.code for category in ordered)
+        customers: tuple[ScopeCustomer, ...] = ()
+        include_unassigned = False
         customer = None
-        if self.scope.customer_id is not None:
+        unassigned = self.scope.unassigned
+        if self.scope.customer_ids or self.scope.include_unassigned:
+            include_unassigned = self.scope.include_unassigned
+            customers = _customers(self.session, self.scope.customer_ids)
+            unassigned = include_unassigned and not customers
+            if len(customers) == 1 and not include_unassigned:
+                customer = customers[0]
+        elif self.scope.customer_id is not None:
             row = self.session.get(Customer, self.scope.customer_id)
             if row is not None:
                 customer = ScopeCustomer(id=row.id, name=row.name)
         return ScopeRef(
-            group=GroupRef(address=self.group.address, name=self.group.name)
-            if self.group
-            else None,
-            category=self.by_id[category].code if category is not None else None,
+            group=groups[0] if len(groups) == 1 else None,
+            groups=groups,
+            category=categories[0] if len(categories) == 1 else None,
+            categories=categories,
             customer=customer,
-            unassigned=self.scope.unassigned,
+            unassigned=unassigned,
+            customers=customers,
+            include_unassigned=include_unassigned,
         )
 
     def in_group(self, query: Select) -> Select:
-        """Narrow a query over `message` to the scope's group and customer, when set."""
-        if self.group is not None:
-            reached = (
-                select(Message.thread_id)
-                .join(MessageGroup, MessageGroup.message_id == Message.id)
-                .where(MessageGroup.mail_group_id == self.group.id)
-            )
-            query = query.where(Message.thread_id.in_(reached))
-        if self.scope.unassigned:
-            owned = select(Thread.id).where(Thread.customer_id.is_(None))
-            query = query.where(Message.thread_id.in_(owned))
-        elif self.scope.customer_id is not None:
-            owned = select(Thread.id).where(Thread.customer_id == self.scope.customer_id)
+        """Narrow a query over `message` to the scope's groups and customers, when set."""
+        if self.groups is not None:
+            ids = [group.id for group in self.groups]
+            if not ids:
+                query = query.where(false())
+            else:
+                reached = (
+                    select(Message.thread_id)
+                    .join(MessageGroup, MessageGroup.message_id == Message.id)
+                    .where(MessageGroup.mail_group_id.in_(ids))
+                )
+                query = query.where(Message.thread_id.in_(reached))
+        customers = self.scope.selected_customers()
+        if customers is not None:
+            ids, include_unassigned = customers
+            limits = []
+            if ids:
+                limits.append(Thread.customer_id.in_(ids))
+            if include_unassigned:
+                limits.append(Thread.customer_id.is_(None))
+            owned = select(Thread.id).where(or_(*limits))
             query = query.where(Message.thread_id.in_(owned))
         from app.access import limit_thread_messages
 
@@ -206,7 +267,8 @@ class DigestQuery:
         if category_id is not None and category_id not in self.official_ids:
             return None
         category = self.unclassified if category_id is None else self.by_id[category_id]
-        if self.scope.category_id is not None and category.id != self.scope.category_id:
+        allowed = self.scope.selected_category_ids()
+        if allowed is not None and category.id not in allowed:
             return None
         priority = (row.priority if row is not None else None) or DEFAULT_PRIORITY
         return Placement(category, priority, pending)
@@ -251,6 +313,31 @@ class DigestQuery:
             marketing=found.get(ExclusionKind.MARKETING, 0),
             system_notifications=found.get(ExclusionKind.SYSTEM_NOTIFICATION, 0),
         )
+
+
+def _groups_in_scope(
+    session: Session, scope: DigestScope, active: dict[int, dict[str, Any]] | None
+) -> tuple[MailGroup, ...] | None:
+    """Selected groups in address order, or None when every group is in scope."""
+    ids = scope.selected_group_ids()
+    if ids is None:
+        return None
+    named: list[MailGroup] = []
+    for group in session.scalars(select(MailGroup).where(MailGroup.id.in_(ids))):
+        if active is not None and group.id in active:
+            group = MailGroup(**active[group.id])
+        named.append(group)
+    return tuple(sorted(named, key=lambda group: group.address))
+
+
+def _customers(session: Session, ids: frozenset[int]) -> tuple[ScopeCustomer, ...]:
+    if not ids:
+        return ()
+    rows = session.scalars(select(Customer).where(Customer.id.in_(ids))).all()
+    return tuple(
+        ScopeCustomer(id=row.id, name=row.name)
+        for row in sorted(rows, key=lambda row: (row.name_key, row.id))
+    )
 
 
 def _sender(messages: Iterable[Message], start: datetime | None, last: datetime) -> str | None:

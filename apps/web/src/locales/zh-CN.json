@@ -1897,6 +1897,8 @@
       "email_taken": "其中有邮箱已属于其他客户。",
       "customer_conflict": "与其他客户冲突，请刷新后重试。",
       "customer_has_threads": "已有会话归属这个客户，不能删除。",
+      "customer_has_rules": "仍有收件人规则使用这个客户，不能删除。",
+      "scope_field_conflict": "单选和多选只能提交其中一种。",
       "free_mail_domain": "gmail.com 等免费邮箱域名不能用来识别客户，请把发件人添加为特殊邮箱。",
       "company_domain": "公司域名是内部邮件，不能作为客户域名。",
       "company_email": "公司域名下的邮箱不能用来识别客户。",

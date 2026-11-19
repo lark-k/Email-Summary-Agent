@@ -26,6 +26,7 @@ from app.customers.rules import domain_problem, email_problem
 from app.learning.audit import record
 from app.models import Customer, CustomerDomain, CustomerEmail, Thread
 from app.models.enums import AssignmentSource
+from app.models.recipient_rule import recipient_rule_customer
 
 logger = structlog.get_logger(__name__)
 
@@ -455,6 +456,13 @@ def delete_customer(customer_id: int, user: AdminUser, session: DbSession) -> Re
     linked = session.scalar(select(Thread.id).where(Thread.customer_id == customer.id).limit(1))
     if linked is not None:
         raise conflict("customer_has_threads")
+    ruled = session.scalar(
+        select(recipient_rule_customer.c.recipient_rule_id)
+        .where(recipient_rule_customer.c.customer_id == customer.id)
+        .limit(1)
+    )
+    if ruled is not None:
+        raise conflict("customer_has_rules")
     before = _state(customer)
     session.delete(customer)
     record(

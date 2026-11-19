@@ -9,6 +9,8 @@
       "all": "All groups and categories",
       "group": "Group: {{name}}",
       "category": "Category: {{name}}",
+      "customer": "Customer: {{name}}",
+      "unassigned": "Unassigned",
       "separator": ", "
     },
     "daily": {
