@@ -17,6 +17,7 @@ const MAIL = message();
 const RECIPIENTS = ['sam@example.com', 'team@example.com'];
 
 const PREVIEW: ForwardPreview = {
+  preview_id: '096f6d4e-4b9b-4c24-b5cf-5fbd7ba9d678',
   messages: [
     {
       id: MAIL.id,
@@ -51,7 +52,13 @@ function api({
   role = 'viewer',
   refusal = null,
   records = [],
-}: { role?: 'admin' | 'viewer'; refusal?: string | null; records?: ForwardItem[] } = {}) {
+  loseFirstResponse = false,
+}: {
+  role?: 'admin' | 'viewer';
+  refusal?: string | null;
+  records?: ForwardItem[];
+  loseFirstResponse?: boolean;
+} = {}) {
   let history = records;
   const decide = (status: 'sent' | 'rejected') => {
     const [item] = history;
@@ -89,6 +96,7 @@ function api({
     },
     [BASE]: (_, init) => {
       if (init.method !== 'POST') return jsonResponse(history);
+      if (loseFirstResponse && history.length > 0) return jsonResponse(history[0], 201);
       const choice = JSON.parse(String(init.body)) as ForwardInput;
       const item: ForwardItem = {
         id: 9,
@@ -111,6 +119,7 @@ function api({
         })),
       };
       history = [item];
+      if (loseFirstResponse) return jsonResponse({ error: { code: 'internal_error' } }, 500);
       return jsonResponse(item, 201);
     },
     '/api/forwards/9/approve': () => decide('sent'),
@@ -132,6 +141,27 @@ async function select(dialog: HTMLElement, field: string, label: string) {
 }
 
 describe('forwarding from a thread', () => {
+  it('reuses the same preview if the first send response could not be confirmed', async () => {
+    const fetch = api({ loseFirstResponse: true });
+    renderApp('/threads/7');
+    await userEvent.click(await screen.findByRole('button', { name: 'Forward thread' }));
+    const dialog = await screen.findByRole('dialog');
+    await select(dialog, 'Colleagues', 'Sam');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Preview forward' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Send forward' }));
+    expect(
+      await within(dialog).findByText(/The submission could not be confirmed/),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Send forward' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const submissions = fetch.mock.calls
+      .filter(([url, init]) => url === BASE && init?.method === 'POST')
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(submissions).toHaveLength(2);
+    expect(submissions[1]).toEqual(submissions[0]);
+    expect(submissions[1]).toMatchObject({ expected: { preview_id: PREVIEW.preview_id } });
+  });
+
   it('previews only the returned messages with their attachments and submits for approval', async () => {
     const fetch = api();
     renderApp('/threads/7');
@@ -169,7 +199,11 @@ describe('forwarding from a thread', () => {
       scope_id: 5,
       group_id: 4,
       review: true,
-      expected: { message_ids: [MAIL.id, 72], recipients: RECIPIENTS },
+      expected: {
+        preview_id: PREVIEW.preview_id,
+        message_ids: [MAIL.id, 72],
+        recipients: RECIPIENTS,
+      },
     });
   });
 

@@ -1,20 +1,24 @@
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from app.delivery import FileOutbox
 from app.digest.content import DigestScope
 from app.digest.daily import DailyDigestContent, build_daily_digest
+from app.digest.issue import send_digest
 from app.digest.rules import daily_rule_digests, weekly_rule_digests
 from app.models import Category, Customer, MailGroup, RecipientRule, Thread
-from app.models.enums import CategoryCode, DigestLanguage, DigestPeriod
+from app.models.enums import CategoryCode, DigestLanguage, DigestPeriod, DigestStatus
 from tests.api_utils import sign_in
 from tests.test_classify import VALID, prepare
 from tests.test_digest_daily import finish
+from tests.test_digest_issue import SENDER, issue
 from tests.test_threads import at, msg, reply
 
 TZ = ZoneInfo("Asia/Shanghai")
@@ -248,7 +252,7 @@ def named(session: Session) -> dict[str, Thread]:
 @pytest.mark.usefixtures("mail")
 class TestManyChoices:
     def test_rules_saved_from_settings_scope_daily_and_weekly_digests(
-        self, api: TestClient, db_session: Session, groups: dict[str, MailGroup]
+        self, api: TestClient, db_session: Session, groups: dict[str, MailGroup], tmp_path: Path
     ) -> None:
         sign_in(api, db_session)
         contoso = Customer(name="Contoso", name_key="contoso")
@@ -289,6 +293,23 @@ class TestManyChoices:
         assert daily.content.total == weekly.content.total == 2
         assert daily.recipients == weekly.recipients == (recipient,)
         assert daily.language == weekly.language == DigestLanguage.ZH_CN
+
+        factory = sessionmaker(
+            bind=db_session.connection(), join_transaction_mode="create_savepoint"
+        )
+        for period in (DigestPeriod.DAILY, DigestPeriod.WEEKLY):
+            outbox = tmp_path / period.value
+            (digest,) = issue(db_session, DAY.day, period=period)
+            assert digest.language == DigestLanguage.ZH_CN
+            assert [row.recipient for row in digest.deliveries] == [recipient]
+            sender = FileOutbox(outbox)
+            assert (
+                send_digest(factory, digest.id, sender, sender_address=SENDER) == DigestStatus.SENT
+            )
+            assert (
+                send_digest(factory, digest.id, sender, sender_address=SENDER) == DigestStatus.SENT
+            )
+            assert len(list(outbox.glob("*.eml"))) == 1
 
     def test_any_chosen_group_and_category_includes_the_thread_once(
         self, db_session: Session, groups: dict[str, MailGroup]

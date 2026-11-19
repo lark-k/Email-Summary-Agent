@@ -955,6 +955,9 @@ describe('recipient rules', () => {
     const drawer = await screen.findByRole('dialog');
     await userEvent.type(within(drawer).getByLabelText('Name'), 'Billing daily');
     const recipients = within(drawer).getByRole('combobox', { name: 'Recipients' });
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Add rule' }));
+    expect(await within(drawer).findByText('Add at least one address.')).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/settings/recipient-rules', 'POST')).toEqual([]);
     await userEvent.type(recipients, 'Ops@Example.com, nope,');
     await userEvent.click(within(drawer).getByRole('button', { name: 'Add rule' }));
 

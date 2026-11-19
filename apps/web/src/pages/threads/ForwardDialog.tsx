@@ -4,6 +4,7 @@ import { Paperclip } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isApiError } from '@/api/client';
 import type { ForwardInput, ForwardPreview } from '@/api/forwards';
 import {
   MAX_FORWARD_USERS,
@@ -65,8 +66,12 @@ export function ForwardDialog({ threadId, messageId, onClose }: ForwardDialogPro
       await create.mutateAsync(draft);
       onClose();
     } catch (failure) {
-      setDraft(undefined);
-      setError(describeError(failure, t));
+      if (isApiError(failure) && failure.isServerSide) {
+        setError(t('forwarding.submitUnconfirmed'));
+      } else {
+        setDraft(undefined);
+        setError(describeError(failure, t));
+      }
     } finally {
       sending.current = false;
     }

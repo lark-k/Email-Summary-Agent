@@ -15,9 +15,9 @@ from app.models import (
 )
 from app.models.enums import UserRole
 from app.models.scope import DepartmentScope
-from tests.api_utils import sign_in
+from tests.api_utils import add_user, sign_in
 from tests.test_classify import prepare
-from tests.test_threads import at, msg
+from tests.test_threads import at, msg, reply
 
 SALES = "sales-scope@example.com"
 SUPPORT = "support-scope@example.com"
@@ -26,7 +26,7 @@ SUPPORT = "support-scope@example.com"
 def test_scopes_combine_with_or_across_and_within_each_dimension(
     api: TestClient, db_session: Session
 ) -> None:
-    sign_in(api, db_session)
+    admin = sign_in(api, db_session)
     sales, support = _groups(db_session)
     quote = _category(db_session, "quote_new")
     demo = _category(db_session, "demo")
@@ -39,6 +39,7 @@ def test_scopes_combine_with_or_across_and_within_each_dimension(
         msg("<d@s>", at(2, 10), subject="Sales demo", to_addresses=[SALES]),
         msg("<q@u>", at(2, 11), subject="Support quote", to_addresses=[SUPPORT]),
         msg("<both@x>", at(2, 12), subject="Both groups", to_addresses=[SALES, SUPPORT]),
+        reply("<support-reply@x>", at(2, 12), "<both@x>", to_addresses=[SUPPORT]),
         msg("<u@x>", at(2, 13), subject="Unknown source", to_addresses=["other@partner.example"]),
     )
     _classify(db_session, quote_sales, quote, contoso.id)
@@ -46,8 +47,23 @@ def test_scopes_combine_with_or_across_and_within_each_dimension(
     _classify(db_session, quote_support, quote, contoso.id)
     _classify(db_session, both, quote, contoso.id)
     before = ok(api.get("/api/configs"))["active"]["content_hash"]
-    viewer = sign_in(api, db_session, UserRole.VIEWER, open_scope=False)
-    scope = _scope(db_session, "Sales quotes", [sales], [quote], [contoso], [viewer])
+    viewer = add_user(db_session, "viewer@example.com")
+    only_sales = ok(
+        api.post(
+            "/api/scopes",
+            json={
+                "name": "Sales quotes",
+                "group_ids": [sales.id],
+                "category_ids": [quote.id],
+                "customer_ids": [contoso.id],
+                "user_ids": [viewer.id],
+            },
+        ),
+        201,
+    )
+    scope = db_session.get_one(DepartmentScope, only_sales["id"])
+    assert ok(api.get(f"/api/threads/{both}"))["message_count"] == 2
+    assert api.post("/api/auth/login", json={"email": viewer.email}).status_code == 200
 
     assert _subjects(api, "/api/threads") == ["Both groups", "Sales quote"]
     assert api.get(f"/api/threads/{quote_support}").status_code == 404
@@ -56,16 +72,26 @@ def test_scopes_combine_with_or_across_and_within_each_dimension(
     assert [group["address"] for group in detail["groups"]] == [SALES]
     assert detail["category"] == "quote_new"
     assert detail["message_count"] == 1
+    assert [row["rfc_message_id"] for row in detail["messages"]] == ["<both@x>"]
     overview = ok(api.get("/api/overview", params={"date": "2026-11-02"}))
     assert overview["total"] == 2
     daily = ok(api.get("/api/digests/daily", params={"date": "2026-11-02"}))
     assert daily["total"] == 2
+    weekly = ok(api.get("/api/digests/weekly", params={"week": "2026-11-02"}))
+    assert weekly["total"] == 2
     assert [group["address"] for group in ok(api.get("/api/settings/groups"))] == [SALES]
     assert [item["code"] for item in ok(api.get("/api/categories"))] == ["quote_new"]
     assert [item["id"] for item in ok(api.get("/api/customers"))] == [contoso.id]
 
     wider = _scope(db_session, "Support", [support], [], [], [viewer])
     assert "Support quote" in _subjects(api, "/api/threads")
+    assert ok(api.get(f"/api/threads/{both}"))["message_count"] == 2
+    assert api.get(f"/api/threads/{demo_sales}").status_code == 404
+    assert api.post("/api/auth/logout").status_code == 204
+    assert api.get(f"/api/threads/{both}").status_code == 401
+    assert api.post("/api/auth/login", json={"email": admin.email}).status_code == 200
+    assert ok(api.get(f"/api/threads/{demo_sales}"))["subject"] == "Sales demo"
+    assert api.post("/api/auth/login", json={"email": viewer.email}).status_code == 200
     assert api.get(f"/api/threads/{demo_sales}").status_code == 404
     db_session.delete(scope)
     db_session.delete(wider)

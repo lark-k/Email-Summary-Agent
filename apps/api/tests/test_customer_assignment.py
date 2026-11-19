@@ -113,6 +113,9 @@ def test_preview_waits_and_confirm_moves_history(admin: TestClient, db_session: 
     assert preview[0]["after"]["customer"]["name"] == "Contoso"
     assert db_session.get(Thread, thread_id).customer_id is None
     assert db_session.get(Customer, customer["id"]).domains[0].domain == "old.example"
+    digest = "/api/digests/daily"
+    filters = {"date": "2026-11-02", "customer_id": customer["id"]}
+    assert ok(admin.get(digest, params=filters))["total"] == 0
 
     confirmed = ok(
         admin.post(
@@ -125,6 +128,8 @@ def test_preview_waits_and_confirm_moves_history(admin: TestClient, db_session: 
     assert [row.domain for row in db_session.get(Customer, customer["id"]).domains] == [
         "new.example"
     ]
+    assert ok(admin.get(digest, params=filters))["total"] == 1
+    assert ok(admin.get("/api/overview", params=filters))["total"] == 1
 
 
 def test_a_new_customer_previews_history_before_it_is_saved(

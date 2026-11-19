@@ -1,6 +1,6 @@
 """Forwarding sends the stored original from the system address, once per recipient."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from email import message_from_bytes
 from email.policy import default as email_policy
 from pathlib import Path
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.delivery.base import OutgoingEmail, SendError, SendResult
 from app.models import DepartmentScope, MailGroup, Message, MessageAttachment, MessageGroup, Thread
 from app.models.enums import GroupMatch, MessageSource, SenderKind, UserRole
+from app.models.forward import ForwardRequest
 from tests.api_utils import ADMIN, add_user, sign_in
 
 SENDER = "digest-agent@example.com"
@@ -110,6 +111,14 @@ def _plain(path: Path) -> str:
     return body.get_content()
 
 
+def _expected(preview: dict) -> dict:
+    return {
+        "preview_id": preview["preview_id"],
+        "message_ids": [message["id"] for message in preview["messages"]],
+        "recipients": preview["recipients"],
+    }
+
+
 class TestSend:
     def test_outbox_matches_the_preview(
         self, api: TestClient, db_session: Session, outbox: Path
@@ -132,12 +141,13 @@ class TestSend:
         assert shown["refusal"] is None
         assert shown["text"].count("Please send a quote.") == 1
         assert "Buyer <buyer@customer.example>" in shown["text"]
+        assert "Date: 2026-11-05 02:00:00 UTC" in shown["text"]
         assert shown["messages"][0]["attachments"][0]["filename"] == "quote.pdf"
 
-        created = api.post(
-            f"/api/threads/{thread.id}/forwards",
-            json={"message_id": message.id, "user_ids": [colleague.id]},
-        )
+        base = f"/api/threads/{thread.id}/forwards"
+        choice = {"message_id": message.id, "user_ids": [colleague.id]}
+        submission = {**choice, "expected": _expected(shown)}
+        created = api.post(base, json=submission)
         assert created.status_code == 201, created.text
         body = created.json()
         assert body["status"] == "sent"
@@ -155,10 +165,23 @@ class TestSend:
         assert attachment.get_filename() == "quote.pdf"
         assert attachment.get_payload(decode=True) == b"%PDF"
 
+        repeated = api.post(base, json=submission)
+        assert repeated.status_code == 201, repeated.text
+        assert repeated.json()["id"] == body["id"]
+        assert len(api.get(base).json()) == 1
         again = api.post(f"/api/forwards/{body['id']}/retry")
         assert again.status_code == 200, again.text
         assert len(_letters(outbox)) == 1
         assert again.json()["deliveries"][0]["attempts"] == 1
+        changed = api.post(base, json={**submission, "review": True})
+        assert changed.status_code == 409
+
+        fresh = api.post(f"{base}/preview", json=choice)
+        assert fresh.status_code == 200
+        separate = api.post(base, json={**choice, "expected": _expected(fresh.json())})
+        assert separate.status_code == 201, separate.text
+        assert separate.json()["id"] != body["id"]
+        assert len(_letters(outbox)) == 2
 
     def test_review_holds_the_message_until_approval(
         self, api: TestClient, db_session: Session, outbox: Path
@@ -188,6 +211,8 @@ class TestSend:
         ).json()
         assert api.post(f"/api/forwards/{rejected['id']}/reject").status_code == 200
         assert api.post(f"/api/forwards/{rejected['id']}/reject").status_code == 409
+        assert api.post(f"/api/forwards/{rejected['id']}/approve").status_code == 409
+        assert api.post(f"/api/forwards/{rejected['id']}/retry").status_code == 409
         assert _letters(outbox) == []
 
         approved = api.post(f"/api/forwards/{forward_id}/approve")
@@ -208,7 +233,7 @@ class TestSend:
         thread = Thread(subject="Quote")
         db_session.add_all([scope, thread])
         db_session.flush()
-        message = _message(db_session, thread, key="<q@x>", subject="Quote", body="Quote")
+        _message(db_session, thread, key="<q@x>", subject="Quote", body="Quote")
         base = f"/api/threads/{thread.id}/forwards"
         choice = {"scope_id": scope.id}
         preview = api.post(f"{base}/preview", json=choice)
@@ -221,10 +246,7 @@ class TestSend:
             base,
             json={
                 **choice,
-                "expected": {
-                    "message_ids": [message.id],
-                    "recipients": preview.json()["recipients"],
-                },
+                "expected": _expected(preview.json()),
             },
         )
 
@@ -263,8 +285,9 @@ class TestSend:
         assert result["reviewer"]["email"] == reviewer.email
         assert _letters(outbox) == []
 
-    def test_a_missing_original_is_recorded_and_not_sent(
-        self, api: TestClient, db_session: Session, outbox: Path
+    @pytest.mark.parametrize("reason", ["original_missing", "too_large", "attachment_unavailable"])
+    def test_an_unavailable_original_is_explained_and_not_sent(
+        self, api: TestClient, db_session: Session, outbox: Path, reason: str
     ) -> None:
         sign_in(api, db_session)
         colleague = add_user(db_session, "colleague@example.com")
@@ -277,19 +300,27 @@ class TestSend:
             key="<q@x>",
             subject="Quote",
             body="Please send a quote.",
-            raw=None,
-            filename=None,
+            raw=None if reason == "original_missing" else b"raw",
+            filename="quote.pdf" if reason == "attachment_unavailable" else None,
         )
+        if reason == "too_large":
+            message.original_block = "too_large"
+        if reason == "attachment_unavailable":
+            message.original_attachments[0].content = None
+        db_session.flush()
 
-        created = api.post(
-            f"/api/threads/{thread.id}/forwards",
-            json={"message_id": message.id, "user_ids": [colleague.id]},
-        )
+        base = f"/api/threads/{thread.id}/forwards"
+        choice = {"message_id": message.id, "user_ids": [colleague.id]}
+        preview = api.post(f"{base}/preview", json=choice)
+        assert preview.status_code == 200
+        assert preview.json()["refusal"] == reason
+        assert preview.json()["text"] is None
+        created = api.post(base, json={**choice, "expected": _expected(preview.json())})
         assert created.status_code == 201, created.text
         body = created.json()
         assert body["status"] == "failed"
-        assert body["error_code"] == "original_missing"
-        assert body["deliveries"][0]["error_code"] == "original_missing"
+        assert body["error_code"] == reason
+        assert body["deliveries"][0]["error_code"] == reason
         assert "summary" not in body
         assert _letters(outbox) == []
 
@@ -354,8 +385,9 @@ class TestScope:
         assert "Visible to sales." in text
         assert "Hidden from sales." not in text
 
-    def test_a_department_scope_is_expanded_when_the_request_is_made(
-        self, api: TestClient, db_session: Session, outbox: Path
+    @pytest.mark.parametrize("legacy_request", [False, True], ids=["snapshot", "legacy"])
+    def test_review_keeps_the_previewed_thread_and_department_recipients(
+        self, api: TestClient, db_session: Session, outbox: Path, legacy_request: bool
     ) -> None:
         sign_in(api, db_session)
         alice = add_user(db_session, "alice@example.com", name="Alice")
@@ -366,26 +398,46 @@ class TestScope:
         thread = Thread(subject="Quote")
         db_session.add(thread)
         db_session.flush()
-        message = _message(
-            db_session, thread, key="<q@x>", subject="Quote", body="Please send a quote."
+        _message(db_session, thread, key="<q@x>", subject="Quote", body="Please send a quote.")
+        reply = _message(
+            db_session, thread, key="<r@x>", subject="Re: Quote", body="Internal reply."
         )
-
-        created = api.post(
-            f"/api/threads/{thread.id}/forwards",
-            json={"message_id": message.id, "scope_id": scope.id, "review": True},
-        )
+        reply.sender_kind = SenderKind.INTERNAL
+        db_session.flush()
+        base = f"/api/threads/{thread.id}/forwards"
+        choice = {"scope_id": scope.id, "review": True}
+        preview = api.post(f"{base}/preview", json=choice)
+        assert preview.status_code == 200
+        shown = preview.json()
+        assert shown["messages"][1]["sender_kind"] == "internal"
+        assert "Internal reply." in shown["text"]
+        submission = {**choice, "expected": _expected(shown)}
+        created = api.post(base, json=submission)
         assert created.status_code == 201, created.text
         forward_id = created.json()["id"]
         assert [row["recipient"] for row in created.json()["deliveries"]] == ["alice@example.com"]
 
         scope.members.append(bob)
+        later = _message(
+            db_session, thread, key="<new@x>", subject="Re: Quote", body="Later reply."
+        )
+        if legacy_request:
+            forward = db_session.get_one(ForwardRequest, forward_id)
+            forward.preview_id = None
+            forward.message_ids = None
+            later.created_at = forward.created_at + timedelta(seconds=1)
         db_session.flush()
+        if not legacy_request:
+            repeated = api.post(base, json=submission)
+            assert repeated.status_code == 201
+            assert repeated.json()["id"] == forward_id
+            assert _letters(outbox) == []
         approved = api.post(f"/api/forwards/{forward_id}/approve")
         assert approved.status_code == 200, approved.text
         assert [row["recipient"] for row in approved.json()["deliveries"]] == ["alice@example.com"]
-        assert [path.name for path in _letters(outbox)] == [
-            f"forward-{forward_id}--alice@example.com.eml"
-        ]
+        (letter,) = _letters(outbox)
+        assert letter.name == f"forward-{forward_id}--alice@example.com.eml"
+        assert shown["text"] == _plain(letter).replace("\r\n", "\n")
 
     def test_a_mail_group_is_one_recipient(
         self, api: TestClient, db_session: Session, outbox: Path

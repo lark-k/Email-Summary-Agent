@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from typing import Annotated
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
@@ -45,6 +46,7 @@ class ForwardWrite(BaseModel):
 class ForwardSelection(BaseModel):
     message_ids: list[int]
     recipients: list[str]
+    preview_id: UUID | None = None
 
 
 class ForwardCreate(ForwardWrite):
@@ -90,6 +92,7 @@ class PreviewMessage(BaseModel):
 
 
 class ForwardPreview(BaseModel):
+    preview_id: UUID
     messages: list[PreviewMessage]
     recipients: list[str]
     subject: str | None
@@ -193,6 +196,7 @@ def _preview_body(
     refusal: str | None,
 ) -> ForwardPreview:
     return ForwardPreview(
+        preview_id=uuid4(),
         messages=[_preview_message(message) for message in messages],
         recipients=recipients,
         subject=composed.subject if composed is not None else None,
@@ -238,7 +242,9 @@ def create(
     settings: AppSettings,
 ) -> ForwardItem:
     expected = (
-        PreviewMatch(body.expected.message_ids, body.expected.recipients) if body.expected else None
+        PreviewMatch(body.expected.message_ids, body.expected.recipients, body.expected.preview_id)
+        if body.expected
+        else None
     )
     forward = create_forward(session, user, thread_id, _choice(body), settings, expected=expected)
     session.commit()

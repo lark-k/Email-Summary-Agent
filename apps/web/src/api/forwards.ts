@@ -27,6 +27,7 @@ interface ForwardRecipients {
 }
 
 export interface ForwardPreview {
+  preview_id: string;
   messages: {
     id: number;
     from_address: string | null;
@@ -105,6 +106,7 @@ export function useCreateForward(threadId: number) {
       api.post<ForwardItem>(forwardsPath(threadId), {
         ...input,
         expected: {
+          preview_id: preview.preview_id,
           message_ids: preview.messages.map((message) => message.id),
           recipients: preview.recipients,
         },

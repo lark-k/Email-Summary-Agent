@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.learning.catalog import offered_categories
+from app.llm.prompt import build_messages, load_prompt_rules
 from app.models import EffectiveConfig, EvalRun
 from app.pipeline.classify import ClassificationPolicy, classify_threads
 from tests.api_utils import sign_in
@@ -41,6 +42,10 @@ def test_a_new_category_is_inactive_until_a_signed_activation(
     assert _codes(configs["active"]) == _codes(original)
     assert "renewal" in _codes(configs["candidate"])
     assert "Requests to renew a contract." in _descriptions(configs["candidate"])
+    assert "renewal" not in _daily_codes(admin)
+    assert _error(admin.get("/api/threads", params={"category": "renewal"}), 422) == (
+        "category_inactive"
+    )
 
     (thread_id,) = prepare(db_session, quote())
     active = db_session.get(EffectiveConfig, configs["active"]["id"])
@@ -61,6 +66,18 @@ def test_a_new_category_is_inactive_until_a_signed_activation(
     listed = {item["code"]: item for item in ok(admin.get("/api/categories"))}
     assert listed["renewal"]["active"] is True
 
+    (renewal_id,) = prepare(db_session, quote(rfc_message_id="<renewal@x>"))
+    model = Recorder(refused)
+    classify_threads(db_session, [renewal_id], client=model, policy=ClassificationPolicy())
+    assert classification(db_session, renewal_id).category_id == created["id"]
+    (request,) = model.requests
+    prompt = build_messages(request, load_prompt_rules())
+    assert RENEWAL["description_en"] in prompt[0]["content"]
+    assert "renewal" in _daily_codes(admin)
+    assert [
+        row["id"] for row in ok(admin.get("/api/threads", params={"category": "renewal"}))["items"]
+    ] == [renewal_id]
+
     restored = ok(admin.post("/api/configs/rollback", json={"effective_config_id": original["id"]}))
     assert restored["active"]["content_hash"] == original["content_hash"]
     db_session.expire_all()
@@ -68,6 +85,13 @@ def test_a_new_category_is_inactive_until_a_signed_activation(
     assert rolled["renewal"]["archived"] is True
     assert rolled["renewal"]["active"] is False
     assert rolled["quote_new"]["id"] == before["quote_new"]
+    assert "renewal" not in _daily_codes(admin)
+    assert ok(admin.get(f"/api/threads/{renewal_id}"))["category"] == "renewal"
+    (new_id,) = prepare(db_session, quote(rfc_message_id="<after-rollback@x>"))
+    classify_threads(
+        db_session, [new_id], client=Recorder(refused, refused), policy=ClassificationPolicy()
+    )
+    assert classification(db_session, new_id).category.code == "unclassified"
 
 
 def test_archive_waits_for_activation_and_keeps_the_old_result(
@@ -187,6 +211,11 @@ def _descriptions(config: dict) -> set[str]:
 
 def _overview_codes(api: TestClient) -> set[str]:
     return {item["category"] for item in ok(api.get("/api/overview"))["categories"]}
+
+
+def _daily_codes(api: TestClient) -> set[str]:
+    body = ok(api.get("/api/digests/daily", params={"date": "2026-11-02"}))
+    return {item["category"] for item in body["category_counts"]}
 
 
 def ok(response, status: int = 200):
