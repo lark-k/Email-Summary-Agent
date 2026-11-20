@@ -148,7 +148,8 @@ With `AUTH_MODE=dev`, signing in takes only a registered email address, without 
 | `GET /api/me` | the signed-in user: id, email, name, role, language |
 | `PATCH /api/me` `{"language": "en" \| "zh-CN"}` | save the user's language |
 | `GET /api/users` | administrator: the allow list, including disabled users |
-| `POST /api/users` | administrator: add, or update and re-enable, by email (`201` new, `200` existing) |
+| `POST /api/users/validate-email` | administrator: check an email against the current company-domain rules before saving (`204` if valid) |
+| `POST /api/users` | administrator: add, or update and re-enable, by email (`201` new, `200` existing). With `?create_only=true`, an existing address returns `409` with `user_email_taken` |
 | `PATCH /api/users/{id}` | administrator: change `name`, `role`, or `enabled` |
 
 Validation failures use `422` and a detail code: `user_free_mail`, `user_outside_company`, `last_admin`, or `cannot_disable_self`. The field is `body.email`, `body.role`, or `body.enabled`.

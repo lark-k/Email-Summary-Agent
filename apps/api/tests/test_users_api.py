@@ -36,10 +36,13 @@ def factory(db_session: Session) -> sessionmaker[Session]:
 
 def test_a_viewer_and_a_stranger_are_refused(api: TestClient, db_session: Session) -> None:
     assert api.get("/api/users").status_code == 401
+    email = {"email": "ada@example.com"}
+    assert api.post("/api/users/validate-email", json=email).status_code == 401
 
     sign_in(api, db_session, UserRole.VIEWER)
     assert api.get("/api/users").status_code == 403
-    assert api.post("/api/users", json={"email": "ada@example.com"}).status_code == 403
+    assert api.post("/api/users", json=email).status_code == 403
+    assert api.post("/api/users/validate-email", json=email).status_code == 403
     assert api.patch("/api/users/1", json={"enabled": False}).status_code == 403
     assert api.get("/api/users").json()["error"]["code"] == "forbidden"
 
@@ -99,6 +102,41 @@ def test_company_domain_rules(api: TestClient, db_session: Session) -> None:
     assert accepted.status_code == 201
 
 
+def test_preflight_uses_the_active_domains_and_does_not_create_a_user(
+    api: TestClient, db_session: Session
+) -> None:
+    sign_in(api, db_session)
+    company(api, ["gmail.com", "example.com"])
+    assert api.get("/api/configs").status_code == 200
+    candidate = api.patch("/api/settings/general", json={"company_domains": ["candidate.test"]})
+    assert candidate.status_code == 200
+
+    def check(email: str) -> Any:
+        return api.post("/api/users/validate-email", json={"email": email})
+
+    assert check(" Ada@Mail.Example.com ").status_code == 204
+    assert detail(check("ada@candidate.test")) == "user_outside_company"
+    assert detail(check("ada@gmail.com")) == "user_free_mail"
+    assert detail(check("ada")) == "invalid_email"
+    assert all(row["email"] != "ada@mail.example.com" for row in api.get("/api/users").json())
+
+
+def test_create_only_does_not_update_or_reenable_an_existing_user(
+    api: TestClient, db_session: Session
+) -> None:
+    sign_in(api, db_session)
+    company(api)
+    url = "/api/users?create_only=true"
+    user = api.post(url, json={"email": "ada@example.com", "name": "Ada"})
+    assert user.status_code == 201
+    disabled = api.patch(f"/api/users/{user.json()['id']}", json={"enabled": False}).json()
+
+    duplicate = api.post(url, json={"email": " ADA@example.com ", "role": "admin"})
+    assert duplicate.status_code == 409
+    assert detail(duplicate) == "user_email_taken"
+    assert disabled in api.get("/api/users").json()
+
+
 def test_a_free_mail_user_can_be_disabled_but_not_turned_back_on(
     api: TestClient, db_session: Session
 ) -> None:
@@ -136,9 +174,10 @@ def test_disabling_ends_the_session_and_keeps_the_row(api: TestClient, db_sessio
     sessions = db_session.scalars(select(UserSession).where(UserSession.user_id == user_id)).all()
     assert sessions == []
 
-    restored = api.post("/api/users", json={"email": "ada@example.com"})
+    restored = api.patch(f"/api/users/{user_id}", json={"enabled": True})
     assert restored.status_code == 200
-    assert restored.json()["enabled"] is True
+    assert restored.json() == {**created.json(), "enabled": True}
+    assert other.get("/api/me").status_code == 401
     assert other.post("/api/auth/login", json={"email": "ada@example.com"}).status_code == 200
 
 

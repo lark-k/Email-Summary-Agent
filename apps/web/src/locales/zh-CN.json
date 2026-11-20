@@ -1518,6 +1518,10 @@
         "title": "黑白名单",
         "hint": "发件人、域名和关键词"
       },
+      "users": {
+        "title": "用户",
+        "hint": "控制台访问权限与角色"
+      },
       "scopes": {
         "title": "部门范围",
         "hint": "可见邮件与成员"
@@ -1885,6 +1889,30 @@
         "keyword": "例如 unsubscribe"
       }
     },
+    "users": {
+      "scopeHint": "只读用户需要加入部门范围才能查看邮件。",
+      "manageScopes": "管理部门范围",
+      "empty": "暂无用户",
+      "add": "新增用户",
+      "edit": "编辑用户",
+      "email": "邮箱",
+      "emailHint": "请使用已配置公司域名下的工作邮箱。",
+      "name": "姓名",
+      "role": "角色",
+      "status": "状态",
+      "enabled": "已启用",
+      "disabled": "已停用",
+      "enable": "启用",
+      "enableUser": "启用 {{email}}",
+      "enableHint": "启用后，该用户可以用当前角色重新登录。",
+      "disable": "停用",
+      "disableUser": "停用 {{email}}",
+      "disableHint": "停用后，该用户的现有会话会立即结束，也无法再次登录。",
+      "addedDone": "已新增 {{email}}。",
+      "savedDone": "已保存对 {{email}} 的修改。",
+      "enabledDone": "已启用 {{email}}。",
+      "disabledDone": "已停用 {{email}}。"
+    },
     "scopes": {
       "title": "部门范围",
       "hint": "同一维满足任意一项，不同维同时满足；留空表示该维不限制。用户加入多个范围时可见内容取并集，未知组仅管理员可见。",
@@ -1979,6 +2007,11 @@
       "time_has_offset": "请输入不带时区的时刻，系统按配置的时区处理。",
       "invalid_domain": "请输入有效的域名，例如 example.com。",
       "invalid_email": "请输入有效的邮箱地址。",
+      "user_free_mail": "不能使用个人免费邮箱。",
+      "user_outside_company": "此邮箱必须属于已生效的公司域名。",
+      "user_email_taken": "该邮箱已登记，请在列表中编辑对应用户。",
+      "last_admin": "系统必须保留至少一名已启用的管理员。",
+      "cannot_disable_self": "不能停用自己的账号。",
       "null_not_allowed": "此项不能为空。",
       "keyword_cannot_be_allowed": "关键词只能加入黑名单。",
       "annotation_not_active": "这条标注已被替代或撤销，请刷新查看最新状态。",

@@ -50,12 +50,15 @@ class UserItem(BaseModel):
     language: DigestLanguage
 
 
-class UserWrite(BaseModel):
-    """Create a user, or update and re-enable the user with this email."""
-
+class UserEmail(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: str = Field(min_length=3, max_length=320)
+
+
+class UserWrite(UserEmail):
+    """Create a user, or update and re-enable the user with this email."""
+
     name: Name | None = None
     role: UserRole | None = None
 
@@ -90,6 +93,7 @@ def upsert_user(
     role: UserRole | None,
     actor_id: int | None,
     set_name: bool,
+    create_only: bool = False,
 ) -> tuple[AppUser, bool]:
     """Add `email`, or update and re-enable that user. Returns the row and whether it is new."""
     email = normalize_email(email)
@@ -107,10 +111,12 @@ def upsert_user(
         try:
             session.flush()
         except IntegrityError:
-            raise conflict("email_taken") from None
+            raise conflict("user_email_taken" if create_only else "email_taken") from None
         _audit(session, actor_id=actor_id, action="user_added", user=user, before=None)
         logger.info("user_added", actor_id=actor_id, user_id=user.id, role=user.role.value)
         return user, True
+    if create_only:
+        raise conflict("user_email_taken")
     _apply(
         session,
         user,
@@ -301,6 +307,18 @@ def list_users(actor: AdminUser, session: DbSession) -> list[UserItem]:
     return [_item(row) for row in rows]
 
 
+@router.post("/validate-email", status_code=204)
+def validate_user_email(
+    body: UserEmail, actor: AdminUser, session: DbSession, settings: AppSettings
+) -> None:
+    """Check the current allow-list rules without saving a user."""
+    try:
+        email = normalize_email(body.email)
+    except ValueError:
+        raise invalid("body.email", "invalid_email") from None
+    _require_company_email(session, settings, email)
+
+
 @router.post("", response_model=UserItem)
 def save_user(
     body: UserWrite,
@@ -308,6 +326,7 @@ def save_user(
     actor: AdminUser,
     session: DbSession,
     settings: AppSettings,
+    create_only: bool = False,
 ) -> UserItem:
     try:
         user, created = upsert_user(
@@ -318,6 +337,7 @@ def save_user(
             role=body.role,
             actor_id=actor.id,
             set_name="name" in body.model_fields_set,
+            create_only=create_only,
         )
     except ValueError:
         raise invalid("body.email", "invalid") from None

@@ -1518,6 +1518,10 @@
         "title": "Allow and block lists",
         "hint": "Senders, domains and keywords"
       },
+      "users": {
+        "title": "Users",
+        "hint": "Console access and roles"
+      },
       "scopes": {
         "title": "Department scopes",
         "hint": "Mail access and members"
@@ -1885,6 +1889,30 @@
         "keyword": "e.g. unsubscribe"
       }
     },
+    "users": {
+      "scopeHint": "Read-only users need a department scope to see mail.",
+      "manageScopes": "Manage department scopes",
+      "empty": "No users yet",
+      "add": "Add user",
+      "edit": "Edit user",
+      "email": "Email",
+      "emailHint": "Use a work email from a configured company domain.",
+      "name": "Name",
+      "role": "Role",
+      "status": "Status",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "enable": "Enable",
+      "enableUser": "Enable {{email}}",
+      "enableHint": "This lets the user sign in again with their current role.",
+      "disable": "Disable",
+      "disableUser": "Disable {{email}}",
+      "disableHint": "This ends the user's current sessions and blocks future sign-ins.",
+      "addedDone": "{{email}} was added.",
+      "savedDone": "Changes to {{email}} were saved.",
+      "enabledDone": "{{email}} was enabled.",
+      "disabledDone": "{{email}} was disabled."
+    },
     "scopes": {
       "title": "Department scopes",
       "hint": "Match any selection within each dimension and all dimensions together. Leave a dimension empty for no restriction. Members receive the union of their scopes; unknown groups are visible only to admins.",
@@ -1979,6 +2007,11 @@
       "time_has_offset": "Enter the time without a time zone; the configured time zone applies.",
       "invalid_domain": "Enter a valid domain, such as example.com.",
       "invalid_email": "Enter a valid email address.",
+      "user_free_mail": "Personal email providers are not allowed.",
+      "user_outside_company": "This email must belong to an active company domain.",
+      "user_email_taken": "This email is already registered. Edit the existing user from the list.",
+      "last_admin": "At least one administrator must stay enabled.",
+      "cannot_disable_self": "You cannot disable your own account.",
       "null_not_allowed": "This field cannot be empty.",
       "keyword_cannot_be_allowed": "Keywords can only be blocked.",
       "annotation_not_active": "This annotation was replaced or revoked. Refresh to see the latest.",

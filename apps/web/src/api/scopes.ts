@@ -22,6 +22,8 @@ export interface ScopeUser {
   enabled: boolean;
 }
 
+export const scopeUsersKey = ['scope-users'] as const;
+
 export function useScopes() {
   return useQuery({
     queryKey: ['scopes'],
@@ -31,7 +33,7 @@ export function useScopes() {
 
 export function useScopeUsers() {
   return useQuery({
-    queryKey: ['scope-users'],
+    queryKey: scopeUsersKey,
     queryFn: ({ signal }) => api.get<ScopeUser[]>('/api/scopes/users', { signal }),
   });
 }

@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Tags,
+  UserRoundCog,
   Users,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -26,10 +27,12 @@ import { ConfigBanner } from './SettingsParts';
 import styles from './SettingsPage.module.css';
 import type { SettingsSection } from './settingsState';
 import { readSection, sectionSearch, SETTINGS_SECTIONS } from './settingsState';
+import { UsersSection } from './UsersSection';
 
 const ICONS: Record<SettingsSection, LucideIcon> = {
   general: SlidersHorizontal,
   scopes: ShieldCheck,
+  users: UserRoundCog,
   groups: Users,
   customers: Building2,
   categories: Tags,
@@ -74,6 +77,7 @@ export function SettingsPage() {
         <div className={styles.content} key={section}>
           {section === 'general' && <GeneralSection />}
           {section === 'scopes' && <ScopesSection />}
+          {section === 'users' && <UsersSection />}
           {section === 'groups' && <GroupsSection />}
           {section === 'customers' && <CustomersSection />}
           {section === 'categories' && <CategoriesSection />}
