@@ -128,7 +128,9 @@ Set `LOG_FORMAT=console` for human-readable logs during local development.
 
 ### Admin console sign-in
 
-Only users registered with the CLI can sign in. An `admin` manages configuration; a `viewer` can read everything but change nothing except their own language. New users are viewers.
+Only users on the allow list can sign in. An `admin` manages configuration and the allow list; a `viewer` can change only their own language. New users are viewers, and a viewer still needs a department scope before any mail is visible. An address can be added only when its domain is a configured company domain: the active configuration's company domains, otherwise the domains saved in the console, otherwise `COMPANY_DOMAINS`. Free-mail domains such as `gmail.com` are refused even if they were listed by mistake. Disabling a user ends their sessions immediately. The row is kept; there is no delete. You cannot disable your own account, and you cannot demote or disable the last enabled administrator.
+
+`POST /api/users` does the same thing as `users add`: it creates the user, or updates the name and role and re-enables them. `PATCH /api/users/{id}` changes only the fields in the body, so editing a disabled user does not turn them back on. Send `{"enabled": false}` to disable. A viewer who calls these routes gets `403`.
 
 ```bash
 email-digest users add ada@example.com --role admin --name Ada   # add, or update and re-enable
@@ -136,7 +138,7 @@ email-digest users list
 email-digest users disable ada@example.com                       # also ends their sessions
 ```
 
-With `AUTH_MODE=dev`, signing in takes only a registered email address, without a password; use it for local development only. Google sign-in (`AUTH_MODE=google`) comes later. A session lasts `SESSION_TTL_HOURS` (12) and is kept in an HttpOnly cookie; set `SESSION_COOKIE_SECURE=true` when the console is served over HTTPS. Only a hash of the session token is stored.
+With `AUTH_MODE=dev`, signing in takes only a registered email address, without a password; use it for local development only. Google sign-in is `AUTH_MODE=google` (see above). A session lasts `SESSION_TTL_HOURS` (12) and is kept in an HttpOnly cookie; set `SESSION_COOKIE_SECURE=true` when the console is served over HTTPS. Only a hash of the session token is stored.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -145,6 +147,11 @@ With `AUTH_MODE=dev`, signing in takes only a registered email address, without 
 | `POST /api/auth/logout` | end the current session |
 | `GET /api/me` | the signed-in user: id, email, name, role, language |
 | `PATCH /api/me` `{"language": "en" \| "zh-CN"}` | save the user's language |
+| `GET /api/users` | administrator: the allow list, including disabled users |
+| `POST /api/users` | administrator: add, or update and re-enable, by email (`201` new, `200` existing) |
+| `PATCH /api/users/{id}` | administrator: change `name`, `role`, or `enabled` |
+
+Validation failures use `422` and a detail code: `user_free_mail`, `user_outside_company`, `last_admin`, or `cannot_disable_self`. The field is `body.email`, `body.role`, or `body.enabled`.
 
 Other `/api` endpoints answer `401 unauthorized` without a session and `403 forbidden` when a viewer tries to change something.
 

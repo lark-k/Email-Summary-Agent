@@ -25,6 +25,7 @@ from app.admin.scopes import router as scopes_router
 from app.admin.settings import router as settings_router
 from app.admin.suggestions import router as suggestions_router
 from app.admin.threads import router as threads_router
+from app.admin.users import router as users_router
 
 router = APIRouter()
 router.include_router(configs_router)
@@ -35,6 +36,7 @@ router.include_router(auth_router)
 router.include_router(google_auth_router)
 router.include_router(overview_router)
 router.include_router(threads_router)
+router.include_router(users_router)
 router.include_router(review_router)
 router.include_router(retention_router)
 router.include_router(digests_router)

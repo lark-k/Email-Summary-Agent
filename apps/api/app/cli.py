@@ -14,15 +14,17 @@ from pathlib import Path
 from typing import TextIO
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.admin.auth import normalize_email
+from app.admin.users import disable_user, upsert_user
 from app.connectors import FileSource, GmailSource, GmailSyncError, create_mail_source
 from app.connectors.gmail_store import DatabaseGmailSyncStore
 from app.core.config import Settings, get_settings
 from app.core.db import create_db_engine, create_session_factory, session_scope
+from app.core.errors import AppError
 from app.core.logging import configure_logging
 from app.delivery import create_email_sender
 from app.digest.daily import build_daily_digest
@@ -33,7 +35,7 @@ from app.digest.rules import Content
 from app.digest.weekly import build_weekly_digest
 from app.learning.configs import active_config, ensure_active, finish_settings_change, lock_configs
 from app.llm import create_llm_client
-from app.models import AppUser, Digest, MailGroup, UserSession
+from app.models import AppUser, Digest, MailGroup
 from app.models.enums import (
     DeliveryStatus,
     DigestLanguage,
@@ -223,6 +225,12 @@ def groups_list_command(
     return EXIT_OK
 
 
+def _user_error(exc: AppError) -> str:
+    if exc.details and "code" in exc.details[0]:
+        return str(exc.details[0]["code"])
+    return exc.code.value
+
+
 def users_add_command(
     args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
 ) -> int:
@@ -231,18 +239,24 @@ def users_add_command(
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    with session_scope(factory) as session:
-        user = session.scalar(select(AppUser).where(AppUser.email == email))
-        action = "updated" if user else "added"
-        if user is None:
-            user = AppUser(email=email, role=UserRole.VIEWER)
-            session.add(user)
-        if args.role:
-            user.role = UserRole(args.role)
-        if args.name:
-            user.name = args.name
-        user.enabled = True
-        print(f"{action} {email} ({user.role.value}, enabled)", file=out)
+    role = UserRole(args.role) if args.role else None
+    try:
+        with session_scope(factory) as session:
+            user, created = upsert_user(
+                session,
+                settings,
+                email=email,
+                name=args.name,
+                role=role,
+                actor_id=None,
+                set_name=bool(args.name),
+            )
+            saved = (created, user.email, user.role.value)
+    except AppError as exc:
+        print(f"error: {_user_error(exc)}", file=sys.stderr)
+        return EXIT_ERROR
+    action = "added" if saved[0] else "updated"
+    print(f"{action} {saved[1]} ({saved[2]}, enabled)", file=out)
     return EXIT_OK
 
 
@@ -263,14 +277,17 @@ def users_disable_command(
     args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
 ) -> int:
     email = args.email.strip().lower()
-    with session_scope(factory) as session:
-        user = session.scalar(select(AppUser).where(AppUser.email == email))
-        if user is None:
+    try:
+        with session_scope(factory) as session:
+            user, ended = disable_user(session, email=email, actor_id=None)
+            saved = (user.email, ended)
+    except AppError as exc:
+        if exc.status_code == 404:
             print(f"error: no user {email}", file=sys.stderr)
-            return EXIT_ERROR
-        user.enabled = False
-        ended = session.execute(delete(UserSession).where(UserSession.user_id == user.id))
-        print(f"disabled {email}, ended {ended.rowcount} sessions", file=out)
+        else:
+            print(f"error: {_user_error(exc)}", file=sys.stderr)
+        return EXIT_ERROR
+    print(f"disabled {saved[0]}, ended {saved[1]} sessions", file=out)
     return EXIT_OK
 
 
@@ -425,7 +442,7 @@ def build_parser() -> argparse.ArgumentParser:
     users = commands.add_parser("users", help="manage who may sign in to the admin console")
     user_commands = users.add_subparsers(dest="user_command", required=True)
     user_add = user_commands.add_parser(
-        "add", help="allow a user, or update and re-enable an existing one"
+        "add", help="allow a company user, or update and re-enable an existing one"
     )
     user_add.add_argument("email")
     user_add.add_argument(
@@ -438,7 +455,8 @@ def build_parser() -> argparse.ArgumentParser:
     user_list = user_commands.add_parser("list", help="list users")
     user_list.set_defaults(handler=users_list_command)
     user_disable = user_commands.add_parser(
-        "disable", help="stop a user from signing in and end their sessions"
+        "disable",
+        help="stop a user from signing in and end their sessions; the last administrator stays",
     )
     user_disable.add_argument("email")
     user_disable.set_defaults(handler=users_disable_command)

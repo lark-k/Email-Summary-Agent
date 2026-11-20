@@ -47,6 +47,14 @@ def run(
     return code, out.getvalue()
 
 
+USER_SETTINGS = Settings(_env_file=None, company_domains=["example.com"])
+
+
+def run_user(factory: sessionmaker[Session], *argv: str) -> tuple[int, str]:
+    """User commands, with example.com configured as a company domain."""
+    return run(factory, *argv, settings=USER_SETTINGS)
+
+
 def count(session: Session, model: type) -> int:
     return session.scalar(select(func.count()).select_from(model)) or 0
 
@@ -83,12 +91,12 @@ class TestGroups:
 
 class TestUsers:
     def test_add_and_list(self, factory: sessionmaker[Session]) -> None:
-        code, out = run(factory, "users", "add", " Ada@Example.com", "--role", "admin")
+        code, out = run_user(factory, "users", "add", " Ada@Example.com", "--role", "admin")
         assert (code, out) == (EXIT_OK, "added ada@example.com (admin, enabled)\n")
-        code, out = run(factory, "users", "add", "bob@example.com", "--name", "Bob")
+        code, out = run_user(factory, "users", "add", "bob@example.com", "--name", "Bob")
         assert out == "added bob@example.com (viewer, enabled)\n"
 
-        code, out = run(factory, "users", "list")
+        code, out = run_user(factory, "users", "list")
 
         assert code == EXIT_OK
         assert out == (
@@ -98,10 +106,10 @@ class TestUsers:
     def test_add_updates_and_re_enables(
         self, factory: sessionmaker[Session], db_session: Session
     ) -> None:
-        run(factory, "users", "add", "ada@example.com", "--name", "Ada")
-        run(factory, "users", "disable", "ada@example.com")
+        run_user(factory, "users", "add", "ada@example.com", "--name", "Ada")
+        run_user(factory, "users", "disable", "ada@example.com")
 
-        code, out = run(factory, "users", "add", "ada@example.com", "--role", "admin")
+        code, out = run_user(factory, "users", "add", "ada@example.com", "--role", "admin")
 
         assert (code, out) == (EXIT_OK, "updated ada@example.com (admin, enabled)\n")
         user = db_session.scalars(select(AppUser)).one()
@@ -110,8 +118,8 @@ class TestUsers:
     def test_add_keeps_role_unless_given(
         self, factory: sessionmaker[Session], db_session: Session
     ) -> None:
-        run(factory, "users", "add", "ada@example.com", "--role", "admin")
-        run(factory, "users", "add", "ada@example.com", "--name", "Ada")
+        run_user(factory, "users", "add", "ada@example.com", "--role", "admin")
+        run_user(factory, "users", "add", "ada@example.com", "--name", "Ada")
 
         assert db_session.scalars(select(AppUser)).one().role is UserRole.ADMIN
 
@@ -121,14 +129,26 @@ class TestUsers:
         db_session: Session,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        assert run(factory, "users", "add", "ada")[0] == EXIT_ERROR
+        assert run_user(factory, "users", "add", "ada")[0] == EXIT_ERROR
         assert "error:" in capsys.readouterr().err
+        assert count(db_session, AppUser) == 0
+
+    def test_add_refuses_free_mail_and_other_domains(
+        self,
+        factory: sessionmaker[Session],
+        db_session: Session,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert run_user(factory, "users", "add", "ada@gmail.com")[0] == EXIT_ERROR
+        assert "user_free_mail" in capsys.readouterr().err
+        assert run_user(factory, "users", "add", "ada@other.test")[0] == EXIT_ERROR
+        assert "user_outside_company" in capsys.readouterr().err
         assert count(db_session, AppUser) == 0
 
     def test_disable_ends_sessions(
         self, factory: sessionmaker[Session], db_session: Session
     ) -> None:
-        run(factory, "users", "add", "ada@example.com")
+        run_user(factory, "users", "add", "ada@example.com")
         user = db_session.scalars(select(AppUser)).one()
         with factory.begin() as session:
             start_session(
@@ -138,23 +158,40 @@ class TestUsers:
                 now=datetime.now(UTC),
             )
 
-        code, out = run(factory, "users", "disable", "Ada@example.com")
+        code, out = run_user(factory, "users", "disable", "Ada@example.com")
 
         assert (code, out) == (EXIT_OK, "disabled ada@example.com, ended 1 sessions\n")
         assert count(db_session, UserSession) == 0
         db_session.refresh(user)
         assert user.enabled is False
-        assert run(factory, "users", "list")[1].split("\t")[3] == "disabled"
+        assert run_user(factory, "users", "list")[1].split("\t")[3] == "disabled"
 
     def test_disable_unknown_user(
         self, factory: sessionmaker[Session], capsys: pytest.CaptureFixture[str]
     ) -> None:
-        assert run(factory, "users", "disable", "nobody@example.com")[0] == EXIT_ERROR
+        assert run_user(factory, "users", "disable", "nobody@example.com")[0] == EXIT_ERROR
         assert "no user nobody@example.com" in capsys.readouterr().err
+
+    def test_last_admin_cannot_be_removed(
+        self,
+        factory: sessionmaker[Session],
+        db_session: Session,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        run_user(factory, "users", "add", "ada@example.com", "--role", "admin")
+
+        assert run_user(factory, "users", "disable", "ada@example.com")[0] == EXIT_ERROR
+        assert "last_admin" in capsys.readouterr().err
+        demoted = run_user(factory, "users", "add", "ada@example.com", "--role", "viewer")
+        assert demoted[0] == EXIT_ERROR
+        assert "last_admin" in capsys.readouterr().err
+        db_session.expire_all()
+        user = db_session.scalars(select(AppUser)).one()
+        assert (user.role, user.enabled) == (UserRole.ADMIN, True)
 
     def test_role_must_be_known(self, factory: sessionmaker[Session]) -> None:
         with pytest.raises(SystemExit):
-            run(factory, "users", "add", "ada@example.com", "--role", "owner")
+            run_user(factory, "users", "add", "ada@example.com", "--role", "owner")
 
 
 class TestImport:
