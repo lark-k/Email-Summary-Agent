@@ -476,7 +476,9 @@ def test_a_failed_recipient_is_sent_once_on_retry(
         db_session, thread, key="<q@x>", subject="Quote", body="Please send a quote."
     )
     sender = Once()
-    monkeypatch.setattr(request_module, "create_email_sender", lambda _settings: sender)
+    monkeypatch.setattr(
+        request_module, "create_email_sender", lambda _settings, _factory=None: sender
+    )
     settings = Settings(_env_file=None, digest_sender=SENDER, email_sender="file")
 
     forward = create_forward(
