@@ -87,7 +87,7 @@
     },
     "google": {
       "subtitle": "Sign in with your company Google account.",
-      "unavailable": "Google sign-in is not available in this version yet. Use AUTH_MODE=dev for local development."
+      "submit": "Continue with Google"
     },
     "showcase": {
       "label": "About the console",

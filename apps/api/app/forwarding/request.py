@@ -6,7 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.access import can_see_thread, load_access, visible_messages
 from app.admin.common import conflict, invalid
@@ -309,7 +309,7 @@ def _deliver(session: Session, forward: ForwardRequest, settings: Settings) -> N
         return
     forward.subject = composed.subject
     forward.error_code = None
-    sender = create_email_sender(settings)
+    sender = create_email_sender(settings, sessionmaker(bind=session.get_bind()))
     try:
         _send_pending(forward, composed, sender, settings.digest_sender)
     finally:

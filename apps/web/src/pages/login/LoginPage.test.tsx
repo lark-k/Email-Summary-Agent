@@ -124,9 +124,10 @@ describe('sign-in page', () => {
     api({ mode: 'google' });
     renderApp('/login');
 
-    expect(
-      await screen.findByText(/Google sign-in is not available in this version yet/),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /Continue with Google/ })).toHaveAttribute(
+      'href',
+      '/api/auth/google/start?next=%2Foverview',
+    );
     expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
     expect(screen.getByText('Google Workspace sign-in')).toBeInTheDocument();
   });

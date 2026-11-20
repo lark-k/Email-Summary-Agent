@@ -17,6 +17,7 @@ from app.models.example import Example, ExampleSetMember, ExampleSetVersion
 from app.models.exclusion import Exclusion
 from app.models.filter_entry import FilterEntry
 from app.models.forward import ForwardDelivery, ForwardRequest
+from app.models.gmail_oauth import GmailOAuthToken
 from app.models.gmail_sync import GmailSyncState
 from app.models.job_run import JobRun
 from app.models.llm_usage import LLMUsage
@@ -63,6 +64,7 @@ __all__ = [
     "FilterEntry",
     "ForwardDelivery",
     "ForwardRequest",
+    "GmailOAuthToken",
     "GmailSyncState",
     "JobRun",
     "LLMUsage",

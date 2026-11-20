@@ -80,6 +80,14 @@ class Settings(BaseSettings):
     gmail_collector_user: str = ""
     # Mailbox the service account impersonates when EMAIL_SENDER=gmail, gmail.send only.
     gmail_sender_user: str = ""
+    # service_account uses domain-wide delegation. oauth uses an encrypted refresh token.
+    gmail_auth: Literal["service_account", "oauth"] = "service_account"
+    google_client_id: str = ""
+    google_client_secret: SecretStr | None = None
+    # Fernet key used only to encrypt stored OAuth refresh tokens.
+    google_token_key: SecretStr | None = None
+    # Where Google sends the console sign-in code. Defaults to the console callback.
+    google_redirect_uri: str = ""
     # First sync lists mail newer than this many days. Later syncs use history.list.
     gmail_initial_lookback_days: int = Field(default=7, ge=1, le=365)
     # An expired historyId is listed again from the last success minus this many minutes.
@@ -275,6 +283,8 @@ class Settings(BaseSettings):
         "llm_api_key",
         "mail_import_dir",
         "google_service_account_file",
+        "google_client_secret",
+        "google_token_key",
         "parsing_cases_dir",
         mode="before",
     )

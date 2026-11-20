@@ -58,7 +58,9 @@ email-digest gmail status
 email-digest gmail backfill --after 2026-11-01 --before 2026-11-07
 ```
 
-With `EMAIL_SENDER=gmail` the same service account impersonates `GMAIL_SENDER_USER` and requests only `https://www.googleapis.com/auth/gmail.send`. The delivery stores the Gmail message id when the API accepts the message. A later bounce that quotes that message, or the `X-Email-Digest-Agent` reference, is marked as a system notification and the matching delivery becomes `bounced`.
+With `EMAIL_SENDER=gmail` the same service account impersonates `GMAIL_SENDER_USER` and requests only `https://www.googleapis.com/auth/gmail.send`. Set `GMAIL_AUTH=oauth` to use an encrypted refresh token instead of domain-wide delegation; a failed refresh is a connection fault and does not switch to a wider scope. The delivery stores the Gmail message id when the API accepts the message. A later bounce that quotes that message, or the `X-Email-Digest-Agent` reference, is marked as a system notification and the matching delivery becomes `bounced`.
+
+`AUTH_MODE=google` sends the console to Google. The returning account must use a domain in `COMPANY_DOMAINS` and already be an enabled user. The sign-in `state` is an HttpOnly cookie, so a callback from another site is refused. Sessions still expire after `SESSION_TTL_HOURS`.
 
 The import prints how many messages were stored, deduplicated, dropped as digest loops and left in the unknown group, then one line per failed item. It exits with 1 when some items failed (the rest is still committed) and 2 when the database is unreachable.
 

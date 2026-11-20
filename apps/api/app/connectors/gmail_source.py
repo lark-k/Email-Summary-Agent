@@ -273,6 +273,21 @@ class GmailSource(MailSource):
 
 def open_gmail_source(settings: Settings, session_factory: sessionmaker[Session]) -> GmailSource:
     """The collector mailbox. Raises ValueError when the Gmail settings are incomplete."""
+    if settings.gmail_auth == "oauth":
+        from app.connectors.oauth_tokens import RefreshTokenAuthorizer
+
+        http = httpx2.Client(timeout=30.0)
+        try:
+            authorizer = RefreshTokenAuthorizer(session_factory, settings, "collector", http)
+        except ValueError:
+            http.close()
+            raise
+        return GmailSource(
+            HttpGmailClient(http, authorizer),
+            DatabaseGmailSyncStore(session_factory),
+            settings,
+            http=http,
+        )
     if settings.google_service_account_file is None:
         raise ValueError("MAIL_SOURCE=gmail needs GOOGLE_SERVICE_ACCOUNT_FILE")
     if not settings.gmail_collector_user:

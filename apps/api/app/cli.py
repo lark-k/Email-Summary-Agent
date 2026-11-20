@@ -137,7 +137,7 @@ def send_command(
     else:
         day = args.date or previous_week_start(now, tz)
     try:
-        sender = create_email_sender(settings)
+        sender = create_email_sender(settings, factory)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR

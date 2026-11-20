@@ -107,12 +107,7 @@ export function LoginPage() {
             ) : mode === 'dev' ? (
               <DevSignIn />
             ) : (
-              <Alert
-                className={styles.alert}
-                type="info"
-                showIcon
-                title={t('login.google.unavailable')}
-              />
+              <GoogleSignIn />
             )}
 
             <ul className={styles.trust} aria-label={t('login.trust.label')}>
@@ -140,6 +135,30 @@ export function LoginPage() {
         </footer>
       </main>
     </div>
+  );
+}
+
+function GoogleSignIn() {
+  const { t } = useTranslation();
+  const [search] = useSearchParams();
+  const failed = search.get('error') === 'login_failed';
+  const href = `/api/auth/google/start?${new URLSearchParams({ next: nextPath(search) })}`;
+
+  return (
+    <>
+      {failed && (
+        <Alert
+          className={styles.alert}
+          type="error"
+          showIcon
+          title={t('errors.codes.login_failed')}
+        />
+      )}
+      <Button type="primary" href={href} size="large" block className={styles.submit}>
+        {t('login.google.submit')}
+        <ArrowRight size={16} className={styles.submitArrow} aria-hidden="true" />
+      </Button>
+    </>
   );
 }
 

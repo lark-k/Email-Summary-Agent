@@ -91,7 +91,7 @@ class WorkerServices:
         with session_scope(factory) as session:
             current = ensure_active(session, settings)
         config = PipelineConfig.from_settings(settings)
-        sender = create_email_sender(settings)
+        sender = create_email_sender(settings, factory)
         try:
             client = create_llm_client(settings, factory, effective_config=current.snapshot)
         except ValueError:

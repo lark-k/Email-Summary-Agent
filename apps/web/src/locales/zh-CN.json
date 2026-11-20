@@ -87,7 +87,7 @@
     },
     "google": {
       "subtitle": "使用公司 Google 账号登录。",
-      "unavailable": "当前版本尚未提供 Google 登录。本地开发请使用 AUTH_MODE=dev。"
+      "submit": "使用 Google 账号继续"
     },
     "showcase": {
       "label": "关于控制台",

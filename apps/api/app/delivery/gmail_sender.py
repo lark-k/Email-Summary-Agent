@@ -11,9 +11,11 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 import httpx2
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.connectors.gmail_api import (
     GMAIL_SEND_SCOPE,
+    GmailSyncError,
     ServiceAccountAuthorizer,
     _reason,
     load_service_account,
@@ -55,9 +57,13 @@ class GmailSender(EmailSender):
         raw = build_mime(email, sent_at=self.clock()).as_bytes()
         encoded = base64.urlsafe_b64encode(raw).decode().rstrip("=")
         try:
+            authorization = self._authorizer.authorization()
+        except GmailSyncError as exc:
+            raise SendError(exc.code, retryable=exc.code != "unauthorized") from None
+        try:
             response = self._http.post(
                 _SEND_URL,
-                headers={"Authorization": self._authorizer.authorization()},
+                headers={"Authorization": authorization},
                 json={"raw": encoded},
                 timeout=_TIMEOUT,
             )
@@ -75,8 +81,22 @@ class GmailSender(EmailSender):
         return SendResult(provider_message_id=message_id)
 
 
-def open_gmail_sender(settings: Settings) -> GmailSender:
+def open_gmail_sender(
+    settings: Settings, session_factory: sessionmaker[Session] | None = None
+) -> GmailSender:
     """The sender mailbox. Raises ValueError when the Gmail settings are incomplete."""
+    if settings.gmail_auth == "oauth":
+        from app.connectors.oauth_tokens import RefreshTokenAuthorizer
+
+        if session_factory is None:
+            raise ValueError("EMAIL_SENDER=gmail with GMAIL_AUTH=oauth needs a database session")
+        http = httpx2.Client(timeout=_TIMEOUT)
+        try:
+            authorizer = RefreshTokenAuthorizer(session_factory, settings, "sender", http)
+        except ValueError:
+            http.close()
+            raise
+        return GmailSender(http, authorizer)
     if settings.google_service_account_file is None:
         raise ValueError("EMAIL_SENDER=gmail needs GOOGLE_SERVICE_ACCOUNT_FILE")
     if not settings.gmail_sender_user:

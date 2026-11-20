@@ -13,6 +13,7 @@ from app.admin.examples import router as examples_router
 from app.admin.exclusions import router as exclusions_router
 from app.admin.filter_entries import router as filter_entries_router
 from app.admin.forwards import router as forwards_router
+from app.admin.google_auth import router as google_auth_router
 from app.admin.jobs import router as jobs_router
 from app.admin.metrics import router as metrics_router
 from app.admin.overview import router as overview_router
@@ -31,6 +32,7 @@ router.include_router(examples_router)
 router.include_router(suggestions_router)
 router.include_router(annotations_router)
 router.include_router(auth_router)
+router.include_router(google_auth_router)
 router.include_router(overview_router)
 router.include_router(threads_router)
 router.include_router(review_router)
