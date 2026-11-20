@@ -28,6 +28,7 @@ ENV_VARS = (
     "MAIL_IMPORT_DIR",
     "GOOGLE_SERVICE_ACCOUNT_FILE",
     "GMAIL_COLLECTOR_USER",
+    "GMAIL_SENDER_USER",
     "GMAIL_INITIAL_LOOKBACK_DAYS",
     "GMAIL_HISTORY_OVERLAP_MINUTES",
     "GMAIL_SYNC_MAX_PAGES",
@@ -117,6 +118,7 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.mail_import_dir is None
     assert settings.google_service_account_file is None
     assert settings.gmail_collector_user == ""
+    assert settings.gmail_sender_user == ""
     assert settings.gmail_initial_lookback_days == 7
     assert settings.gmail_history_overlap_minutes == 15
     assert (settings.gmail_sync_max_pages, settings.gmail_sync_max_seconds) == (50, 120)

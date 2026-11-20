@@ -8,7 +8,6 @@ page or time limit keeps its page token. The cursor advances only after `finish_
 which the caller invokes once the yielded messages are stored.
 """
 
-import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -32,6 +31,7 @@ from app.connectors.gmail_api import (
     HistoryNotFound,
     HttpGmailClient,
     ServiceAccountAuthorizer,
+    load_service_account,
 )
 from app.connectors.gmail_store import DatabaseGmailSyncStore, GmailCursor, GmailSyncStore
 from app.connectors.mime import MessageParseError, parse_message
@@ -277,12 +277,7 @@ def open_gmail_source(settings: Settings, session_factory: sessionmaker[Session]
         raise ValueError("MAIL_SOURCE=gmail needs GOOGLE_SERVICE_ACCOUNT_FILE")
     if not settings.gmail_collector_user:
         raise ValueError("MAIL_SOURCE=gmail needs GMAIL_COLLECTOR_USER")
-    try:
-        info = json.loads(settings.google_service_account_file.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise ValueError("GOOGLE_SERVICE_ACCOUNT_FILE cannot be read") from exc
-    if not isinstance(info, dict) or info.get("type") != "service_account":
-        raise ValueError("GOOGLE_SERVICE_ACCOUNT_FILE is not a service account key")
+    info = load_service_account(settings.google_service_account_file)
     http = httpx2.Client(timeout=30.0)
     try:
         authorizer = ServiceAccountAuthorizer(info, settings.gmail_collector_user, http)

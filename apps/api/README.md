@@ -58,6 +58,8 @@ email-digest gmail status
 email-digest gmail backfill --after 2026-11-01 --before 2026-11-07
 ```
 
+With `EMAIL_SENDER=gmail` the same service account impersonates `GMAIL_SENDER_USER` and requests only `https://www.googleapis.com/auth/gmail.send`. The delivery stores the Gmail message id when the API accepts the message. A later bounce that quotes that message, or the `X-Email-Digest-Agent` reference, is marked as a system notification and the matching delivery becomes `bounced`.
+
 The import prints how many messages were stored, deduplicated, dropped as digest loops and left in the unknown group, then one line per failed item. It exits with 1 when some items failed (the rest is still committed) and 2 when the database is unreachable.
 
 `import` only stores mail. `run` imports the given paths, if any, and then threads, filters, cleans, classifies and prioritizes everything still pending, including mail an earlier `import` stored and threads a previous run could not classify. Set `COMPANY_DOMAINS` and the filter lists first; the model comes from `LLM_PROVIDER`.

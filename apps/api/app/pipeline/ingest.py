@@ -73,6 +73,11 @@ def dedup_key(msg: NormalizedMessage) -> str:
 
 
 def is_digest_loop(msg: NormalizedMessage, digest_sender: str) -> bool:
+    """Our own digest coming back. A bounce from the mailer is kept so it can be linked."""
+    from app.delivery.bounces import is_bounce_sender
+
+    if is_bounce_sender(msg.from_address):
+        return False
     return DIGEST_HEADER.lower() in msg.headers or msg.from_address == digest_sender.lower()
 
 

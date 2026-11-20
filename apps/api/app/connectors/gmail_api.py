@@ -10,6 +10,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Protocol
 
 import httpx2
@@ -17,6 +18,8 @@ from google.auth.transport import Request
 from google.oauth2 import service_account
 
 GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
+_ALLOWED_SCOPES = frozenset({GMAIL_READONLY_SCOPE, GMAIL_SEND_SCOPE})
 _API = "https://gmail.googleapis.com/gmail/v1/users/me"
 _TIMEOUT = 30.0
 
@@ -97,9 +100,18 @@ class _HttpxRequest(Request):
 class ServiceAccountAuthorizer:
     """A bearer token for the collector mailbox, with the readonly scope only."""
 
-    def __init__(self, info: Mapping[str, object], subject: str, http: httpx2.Client) -> None:
+    def __init__(
+        self,
+        info: Mapping[str, object],
+        subject: str,
+        http: httpx2.Client,
+        *,
+        scope: str = GMAIL_READONLY_SCOPE,
+    ) -> None:
+        if scope not in _ALLOWED_SCOPES:
+            raise ValueError("unsupported gmail scope")
         self.subject = subject
-        self.scopes = (GMAIL_READONLY_SCOPE,)
+        self.scopes = (scope,)
         self._http = http
         self._credentials = service_account.Credentials.from_service_account_info(
             dict(info), scopes=list(self.scopes), subject=subject
@@ -225,6 +237,17 @@ def _payload(response: httpx2.Response) -> dict[str, object]:
     if not isinstance(payload, dict):
         raise GmailSyncError("invalid_response")
     return payload
+
+
+def load_service_account(path: Path) -> dict[str, object]:
+    """The key file contents, or ValueError with no key material in the message."""
+    try:
+        info = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("GOOGLE_SERVICE_ACCOUNT_FILE cannot be read") from exc
+    if not isinstance(info, dict) or info.get("type") != "service_account":
+        raise ValueError("GOOGLE_SERVICE_ACCOUNT_FILE is not a service account key")
+    return info
 
 
 def _reason(response: httpx2.Response) -> str:

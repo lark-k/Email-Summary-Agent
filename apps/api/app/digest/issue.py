@@ -198,7 +198,7 @@ def send_digest(
             select(Delivery.id)
             .where(
                 Delivery.digest_id == digest_id,
-                Delivery.status != DeliveryStatus.SENT,
+                Delivery.status.not_in((DeliveryStatus.SENT, DeliveryStatus.BOUNCED)),
                 Delivery.attempts < MAX_ATTEMPTS,
             )
             .order_by(Delivery.id)
@@ -217,7 +217,7 @@ def _attempt(
     digest = delivery.digest
     if (
         digest.status != DigestStatus.FINALIZED
-        or delivery.status == DeliveryStatus.SENT
+        or delivery.status in (DeliveryStatus.SENT, DeliveryStatus.BOUNCED)
         or delivery.attempts >= MAX_ATTEMPTS
     ):
         return

@@ -78,6 +78,8 @@ class Settings(BaseSettings):
     # the collector mailbox and requests gmail.readonly only.
     google_service_account_file: Path | None = None
     gmail_collector_user: str = ""
+    # Mailbox the service account impersonates when EMAIL_SENDER=gmail, gmail.send only.
+    gmail_sender_user: str = ""
     # First sync lists mail newer than this many days. Later syncs use history.list.
     gmail_initial_lookback_days: int = Field(default=7, ge=1, le=365)
     # An expired historyId is listed again from the last success minus this many minutes.
@@ -297,7 +299,7 @@ class Settings(BaseSettings):
             raise ValueError("model name is empty")
         return value.strip()
 
-    @field_validator("gmail_collector_user")
+    @field_validator("gmail_collector_user", "gmail_sender_user")
     @classmethod
     def _normalize_collector(cls, value: str) -> str:
         address = value.strip().lower()

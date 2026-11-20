@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
+from app.delivery.bounces import link_bounce
 from app.learning.isolation import invalidate_confirmations, lock_confirmation_changes
 from app.models import Exclusion, FilterEntry, Message, Thread
 from app.models.enums import ExclusionKind, FilterAction, FilterTarget
@@ -271,6 +272,8 @@ def apply_filters(
             report.marketing += 1
         else:
             report.system_notifications += 1
+            if hit.rule == FilterRule.BOUNCE:
+                link_bounce(session, message)
         report.by_rule[hit.rule] += 1
         if message.thread_id is not None:
             touched[message.thread_id] = None
