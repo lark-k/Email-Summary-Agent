@@ -178,3 +178,15 @@ class MailSource(ABC):
     @abstractmethod
     def fetch(self) -> Iterator[NormalizedMessage | FetchFailure]:
         """Yield messages in source order. A broken item yields a failure instead of raising."""
+
+    def close(self) -> None:
+        """Release connections held by the source. File import holds none."""
+        return None
+
+    def finish_sync(self) -> dict[str, object] | None:
+        """Persist this source's cursor after the caller has stored every yielded message.
+
+        Sources without a cursor return None. Called only when `fetch` finished
+        without raising, so a failed run does not advance the cursor.
+        """
+        return None

@@ -24,7 +24,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.connectors import MailSource, create_mail_source
+from app.connectors import GmailSyncError, MailSource, create_mail_source
 from app.core.config import Settings
 from app.core.console_settings import load_send_time
 from app.core.db import session_scope
@@ -60,6 +60,7 @@ logger = structlog.get_logger(__name__)
 TOKEN_BUDGET_EXHAUSTED = "token_budget_exhausted"
 CLASSIFICATION_FAILED = "classification_failed"
 SYNC_FAILED = "sync_failed"
+GMAIL_BACKFILL_PAUSED = "gmail_backfill_paused"
 DIGEST_WAIT_TIMEOUT = "digest_wait_timeout"
 DELIVERY_INCOMPLETE = "delivery_incomplete"
 
@@ -86,7 +87,7 @@ class WorkerServices:
         cls, settings: Settings, engine: Engine, factory: sessionmaker[Session]
     ) -> "WorkerServices":
         """Raises ValueError for a configuration the worker cannot run with."""
-        source = create_mail_source(settings)
+        source = create_mail_source(settings, factory)
         with session_scope(factory) as session:
             current = ensure_active(session, settings)
         config = PipelineConfig.from_settings(settings)
@@ -94,11 +95,13 @@ class WorkerServices:
         try:
             client = create_llm_client(settings, factory, effective_config=current.snapshot)
         except ValueError:
+            source.close()
             sender.close()
             raise
         return cls(settings, engine, factory, source, client, sender, config)
 
     def close(self) -> None:
+        self.source.close()
         self.client.close()
         self.sender.close()
 
@@ -116,8 +119,24 @@ def sync_job(services: WorkerServices) -> Job:
     """Fetch new mail, then thread, filter and clean; processed counts new messages."""
 
     def run(context: JobContext) -> JobResult:
-        report = prepare_messages(services.factory, services.source.fetch(), config=services.config)
-        return JobResult(processed=report.ingest.stored, details=_steps(report))
+        try:
+            report = prepare_messages(
+                services.factory, services.source.fetch(), config=services.config
+            )
+        except GmailSyncError as exc:
+            raise JobError(SYNC_FAILED, exc.code) from exc
+        progress = services.source.finish_sync()
+        details = _steps(report)
+        if progress:
+            details["gmail"] = progress
+        result = JobResult(processed=report.ingest.stored, details=details)
+        if progress and progress.get("paused") is True:
+            raise JobError(
+                GMAIL_BACKFILL_PAUSED,
+                "listing stopped at the page or time limit; the next sync resumes",
+                result=result,
+            )
+        return result
 
     return run
 

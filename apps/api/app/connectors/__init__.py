@@ -9,6 +9,8 @@ from app.connectors.base import (
 )
 from app.connectors.factory import create_mail_source
 from app.connectors.file_source import FileSource
+from app.connectors.gmail_api import GmailSyncError
+from app.connectors.gmail_source import GmailSource
 from app.connectors.mime import MessageParseError, parse_message
 
 __all__ = [
@@ -16,6 +18,8 @@ __all__ = [
     "FetchFailure",
     "FileSource",
     "GmailMetadata",
+    "GmailSource",
+    "GmailSyncError",
     "MailSource",
     "MessageParseError",
     "NormalizedMessage",

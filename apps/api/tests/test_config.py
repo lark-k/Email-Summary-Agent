@@ -26,6 +26,12 @@ ENV_VARS = (
     "CONSOLE_BASE_URL",
     "OUTBOX_DIR",
     "MAIL_IMPORT_DIR",
+    "GOOGLE_SERVICE_ACCOUNT_FILE",
+    "GMAIL_COLLECTOR_USER",
+    "GMAIL_INITIAL_LOOKBACK_DAYS",
+    "GMAIL_HISTORY_OVERLAP_MINUTES",
+    "GMAIL_SYNC_MAX_PAGES",
+    "GMAIL_SYNC_MAX_SECONDS",
     "SYNC_INTERVAL_MINUTES",
     "CLASSIFY_INTERVAL_MINUTES",
     "SEND_INTERVAL_MINUTES",
@@ -109,6 +115,11 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.console_base_url == "http://localhost:5180"
     assert settings.outbox_dir == Path("outbox")
     assert settings.mail_import_dir is None
+    assert settings.google_service_account_file is None
+    assert settings.gmail_collector_user == ""
+    assert settings.gmail_initial_lookback_days == 7
+    assert settings.gmail_history_overlap_minutes == 15
+    assert (settings.gmail_sync_max_pages, settings.gmail_sync_max_seconds) == (50, 120)
     assert settings.sync_interval_minutes == 5
     assert settings.classify_interval_minutes == 1
     assert settings.send_interval_minutes == 1

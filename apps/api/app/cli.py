@@ -1,6 +1,6 @@
 """Command line tools: `email-digest import PATH...`, `email-digest run [PATH...]`,
 `email-digest preview daily|weekly`, `email-digest send daily|weekly`,
-`email-digest groups ...` and `email-digest users ...`.
+`email-digest groups ...`, `email-digest users ...` and `email-digest gmail ...`.
 
 Exit codes: 0 success, 1 some items failed (the rest is committed), 2 usage or
 database errors.
@@ -9,7 +9,7 @@ database errors.
 import argparse
 import sys
 from collections.abc import Callable, Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import TextIO
 from zoneinfo import ZoneInfo
@@ -19,7 +19,8 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.admin.auth import normalize_email
-from app.connectors import FileSource
+from app.connectors import FileSource, GmailSource, GmailSyncError, create_mail_source
+from app.connectors.gmail_store import DatabaseGmailSyncStore
 from app.core.config import Settings, get_settings
 from app.core.db import create_db_engine, create_session_factory, session_scope
 from app.core.logging import configure_logging
@@ -41,7 +42,7 @@ from app.models.enums import (
     UserRole,
 )
 from app.pipeline.ingest import ingest_messages, parse_list_id
-from app.pipeline.run import PipelineConfig, run_pipeline
+from app.pipeline.run import PipelineConfig, prepare_messages, run_pipeline
 
 EXIT_OK = 0
 EXIT_PARTIAL = 1
@@ -273,6 +274,75 @@ def users_disable_command(
     return EXIT_OK
 
 
+def gmail_status_command(
+    args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
+) -> int:
+    cursor = DatabaseGmailSyncStore(factory).load()
+    print(f"phase {cursor.phase}", file=out)
+    print(f"history_id {cursor.history_id or '-'}", file=out)
+    print(f"last_success_at {_stamp(cursor.last_success_at)}", file=out)
+    print(f"latest_seen_at {_stamp(cursor.latest_seen_at)}", file=out)
+    print(f"backfill_after {_stamp(cursor.backfill_after)}", file=out)
+    print(f"backfill_before {_stamp(cursor.backfill_before)}", file=out)
+    print(f"pages_done {cursor.pages_done}", file=out)
+    print(f"messages_seen {cursor.messages_seen}", file=out)
+    print(f"paused {'yes' if cursor.pause_reason else 'no'}", file=out)
+    print(f"pause_reason {cursor.pause_reason or '-'}", file=out)
+    print(f"manual {'yes' if cursor.manual else 'no'}", file=out)
+    return EXIT_OK
+
+
+def gmail_backfill_command(
+    args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
+) -> int:
+    if args.before is not None and args.before < args.after:
+        print("error: --before is earlier than --after", file=sys.stderr)
+        return EXIT_ERROR
+    if settings.mail_source != "gmail":
+        print("error: MAIL_SOURCE=gmail is required", file=sys.stderr)
+        return EXIT_ERROR
+    start = datetime.combine(args.after, time.min, tzinfo=settings.tz)
+    end = None
+    if args.before is not None:
+        end = datetime.combine(args.before + timedelta(days=1), time.min, tzinfo=settings.tz)
+    try:
+        source = create_mail_source(settings, factory)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    if not isinstance(source, GmailSource):
+        source.close()
+        print("error: MAIL_SOURCE=gmail is required", file=sys.stderr)
+        return EXIT_ERROR
+    try:
+        source.request_backfill(start, end)
+        try:
+            report = prepare_messages(
+                factory, source.fetch(), config=PipelineConfig.from_settings(settings)
+            )
+        except GmailSyncError as exc:
+            print(f"error: {exc.code}", file=sys.stderr)
+            return EXIT_ERROR
+        progress = source.finish_sync() or {}
+    finally:
+        source.close()
+    paused = progress.get("paused") is True
+    paused_note = f", paused {progress.get('pause_reason')}" if paused else ""
+    print(
+        f"stored {report.ingest.stored}, duplicates {report.ingest.duplicates}, "
+        f"failed {len(report.ingest.failures)}, pages {progress.get('pages', 0)}, "
+        f"messages {progress.get('messages', 0)}{paused_note}",
+        file=out,
+    )
+    return EXIT_PARTIAL if paused else EXIT_OK
+
+
+def _stamp(value: datetime | None) -> str:
+    if value is None:
+        return "-"
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="email-digest")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -347,6 +417,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     user_disable.add_argument("email")
     user_disable.set_defaults(handler=users_disable_command)
+
+    gmail = commands.add_parser("gmail", help="show Gmail sync progress or backfill a date range")
+    gmail_commands = gmail.add_subparsers(dest="gmail_command", required=True)
+    status = gmail_commands.add_parser("status", help="show the collector sync cursor")
+    status.set_defaults(handler=gmail_status_command)
+    backfill = gmail_commands.add_parser(
+        "backfill", help="list mail from the collector mailbox for a date range, then store it"
+    )
+    backfill.add_argument("--after", type=date.fromisoformat, required=True, metavar="YYYY-MM-DD")
+    backfill.add_argument("--before", type=date.fromisoformat, metavar="YYYY-MM-DD")
+    backfill.set_defaults(handler=gmail_backfill_command)
     return parser
 
 

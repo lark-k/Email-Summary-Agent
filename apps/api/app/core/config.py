@@ -74,6 +74,17 @@ class Settings(BaseSettings):
     # this directory again, which changes nothing for mail already stored; unset, a sync
     # only processes mail that `import` stored.
     mail_import_dir: Path | None = None
+    # Gmail ingestion, used when `MAIL_SOURCE=gmail`. The service account impersonates
+    # the collector mailbox and requests gmail.readonly only.
+    google_service_account_file: Path | None = None
+    gmail_collector_user: str = ""
+    # First sync lists mail newer than this many days. Later syncs use history.list.
+    gmail_initial_lookback_days: int = Field(default=7, ge=1, le=365)
+    # An expired historyId is listed again from the last success minus this many minutes.
+    gmail_history_overlap_minutes: int = Field(default=15, ge=0, le=1440)
+    # A listing that reaches either limit stops and resumes on the next sync.
+    gmail_sync_max_pages: int = Field(default=50, ge=1, le=10000)
+    gmail_sync_max_seconds: int = Field(default=120, ge=1, le=3600)
     sync_interval_minutes: int = Field(default=5, ge=1, le=60)
     classify_interval_minutes: int = Field(default=1, ge=1, le=60)
     # Delivers finalized digests that are not out yet, such as a revision an admin resent.
@@ -261,6 +272,7 @@ class Settings(BaseSettings):
         "llm_prompt_file",
         "llm_api_key",
         "mail_import_dir",
+        "google_service_account_file",
         "parsing_cases_dir",
         mode="before",
     )
@@ -284,6 +296,17 @@ class Settings(BaseSettings):
         if not value.strip():
             raise ValueError("model name is empty")
         return value.strip()
+
+    @field_validator("gmail_collector_user")
+    @classmethod
+    def _normalize_collector(cls, value: str) -> str:
+        address = value.strip().lower()
+        if not address:
+            return ""
+        local, _, domain = address.partition("@")
+        if not local or not domain or " " in address:
+            raise ValueError(f"not an email address: {value}")
+        return address
 
     @field_validator("digest_sender")
     @classmethod

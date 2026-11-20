@@ -1,0 +1,17 @@
+{
+  "historyId": "180000",
+  "history": [
+    {
+      "id": "180000",
+      "messagesAdded": [
+        {
+          "message": {
+            "id": "18c0f0a1b2c3",
+            "threadId": "18c0f0a1b2c0",
+            "labelIds": ["INBOX"]
+          }
+        }
+      ]
+    }
+  ]
+}

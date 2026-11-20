@@ -51,6 +51,13 @@ email-digest groups list
 email-digest import ../../evals/samples/synthetic       # files, .mbox files or directories
 ```
 
+With `MAIL_SOURCE=gmail` the worker reads the collector mailbox instead. The service account impersonates `GMAIL_COLLECTOR_USER` and requests only `https://www.googleapis.com/auth/gmail.readonly`. The first sync lists the last `GMAIL_INITIAL_LOOKBACK_DAYS` (7); after that, sync uses `history.list`. An expired history id is listed again from the last success minus `GMAIL_HISTORY_OVERLAP_MINUTES` (15). A run that reaches `GMAIL_SYNC_MAX_PAGES` or `GMAIL_SYNC_MAX_SECONDS` stops, the job is `gmail_backfill_paused`, and the next sync continues. Dates below are business days in `TIMEZONE`, and `--before` is included.
+
+```bash
+email-digest gmail status
+email-digest gmail backfill --after 2026-11-01 --before 2026-11-07
+```
+
 The import prints how many messages were stored, deduplicated, dropped as digest loops and left in the unknown group, then one line per failed item. It exits with 1 when some items failed (the rest is still committed) and 2 when the database is unreachable.
 
 `import` only stores mail. `run` imports the given paths, if any, and then threads, filters, cleans, classifies and prioritizes everything still pending, including mail an earlier `import` stored and threads a previous run could not classify. Set `COMPANY_DOMAINS` and the filter lists first; the model comes from `LLM_PROVIDER`.
@@ -103,7 +110,7 @@ Each job takes a Postgres advisory lock named after it, so starting several work
 
 After `JOB_ALERT_AFTER_FAILURES` (3) consecutive failed runs of a job, and at once for a failure a retry cannot fix, the worker emails `ALERT_RECIPIENTS` through `EMAIL_SENDER`; a job that stays broken alerts once until it succeeds again. Without recipients the alert is only logged.
 
-The worker stops on Ctrl+C or SIGTERM after its running jobs finish, and exits with 2 when the database is unreachable or the configuration cannot be used at start (for example `MAIL_SOURCE=gmail`, which is not available yet).
+The worker stops on Ctrl+C or SIGTERM after its running jobs finish, and exits with 2 when the database is unreachable or the configuration cannot be used at start (for example `MAIL_SOURCE=gmail` without `GOOGLE_SERVICE_ACCOUNT_FILE` and `GMAIL_COLLECTOR_USER`).
 
 Start the API and check it:
 
