@@ -337,6 +337,31 @@ def gmail_backfill_command(
     return EXIT_PARTIAL if paused else EXIT_OK
 
 
+def gmail_check_command(
+    args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
+) -> int:
+    from app.connectors.gmail_check import CHECKLIST, run_configured_checks
+
+    print(CHECKLIST, file=out)
+    if settings.mail_source != "gmail" or settings.email_sender != "gmail":
+        print(
+            "error: MAIL_SOURCE=gmail and EMAIL_SENDER=gmail are required",
+            file=sys.stderr,
+        )
+        return EXIT_ERROR
+    try:
+        with session_scope(factory) as session:
+            checks = run_configured_checks(settings, factory, session)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    failed = False
+    for check in checks:
+        print(f"{'ok' if check.ok else 'fail'} {check.name}: {check.detail}", file=out)
+        failed = failed or not check.ok
+    return EXIT_ERROR if failed else EXIT_OK
+
+
 def _stamp(value: datetime | None) -> str:
     if value is None:
         return "-"
@@ -428,6 +453,10 @@ def build_parser() -> argparse.ArgumentParser:
     backfill.add_argument("--after", type=date.fromisoformat, required=True, metavar="YYYY-MM-DD")
     backfill.add_argument("--before", type=date.fromisoformat, metavar="YYYY-MM-DD")
     backfill.set_defaults(handler=gmail_backfill_command)
+    check = gmail_commands.add_parser(
+        "check", help="print the mailbox checklist and probe collector and sender access"
+    )
+    check.set_defaults(handler=gmail_check_command)
     return parser
 
 

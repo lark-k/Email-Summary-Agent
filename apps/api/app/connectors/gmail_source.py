@@ -307,6 +307,11 @@ def open_gmail_source(settings: Settings, session_factory: sessionmaker[Session]
     )
 
 
+def normalized_gmail_message(fetched: GmailFetched) -> NormalizedMessage:
+    """The pipeline message for one Gmail API record. Metadata comes from the API."""
+    return _normalize(fetched)
+
+
 def _search(after: datetime, before: datetime | None) -> str:
     # Gmail `after:` excludes that second, so step back one second to keep the window start.
     parts = [f"after:{int(after.timestamp()) - 1}"]

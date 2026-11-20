@@ -1,0 +1,49 @@
+{
+  "company_domains": ["example.com"],
+  "messages": [
+    {
+      "rfc_message_id": "<quote-1@contoso.example>",
+      "gmail_message_id": "m-quote-1",
+      "gmail_thread_id": "thread-quote",
+      "from": "buyer@contoso.example",
+      "to": ["sales@example.com"],
+      "subject": "Quote request",
+      "internal_date": "2026-11-05T02:00:00Z",
+      "in_reply_to": null,
+      "references": []
+    },
+    {
+      "rfc_message_id": "<quote-2@example.com>",
+      "gmail_message_id": "m-quote-2",
+      "gmail_thread_id": "thread-quote",
+      "from": "ada@example.com",
+      "to": ["buyer@contoso.example"],
+      "subject": "Re: Quote request",
+      "internal_date": "2026-11-05T04:00:00Z",
+      "in_reply_to": "<quote-1@contoso.example>",
+      "references": ["<quote-1@contoso.example>"]
+    },
+    {
+      "rfc_message_id": "<quote-3@contoso.example>",
+      "gmail_message_id": "m-quote-3",
+      "gmail_thread_id": "thread-quote",
+      "from": "buyer@contoso.example",
+      "to": ["sales@example.com"],
+      "subject": "Re: Quote request",
+      "internal_date": "2026-11-05T06:00:00Z",
+      "in_reply_to": "<quote-1@contoso.example>",
+      "references": ["<quote-1@contoso.example>"]
+    },
+    {
+      "rfc_message_id": "<trial-1@northwind.example>",
+      "gmail_message_id": "m-trial-1",
+      "gmail_thread_id": "thread-trial",
+      "from": "sam@northwind.example",
+      "to": ["sales@example.com"],
+      "subject": "Trial license",
+      "internal_date": "2026-11-05T03:00:00Z",
+      "in_reply_to": null,
+      "references": []
+    }
+  ]
+}

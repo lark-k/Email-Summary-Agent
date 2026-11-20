@@ -56,6 +56,7 @@ With `MAIL_SOURCE=gmail` the worker reads the collector mailbox instead. The ser
 ```bash
 email-digest gmail status
 email-digest gmail backfill --after 2026-11-01 --before 2026-11-07
+email-digest gmail check
 ```
 
 With `EMAIL_SENDER=gmail` the same service account impersonates `GMAIL_SENDER_USER` and requests only `https://www.googleapis.com/auth/gmail.send`. Set `GMAIL_AUTH=oauth` to use an encrypted refresh token instead of domain-wide delegation; a failed refresh is a connection fault and does not switch to a wider scope. The delivery stores the Gmail message id when the API accepts the message. A later bounce that quotes that message, or the `X-Email-Digest-Agent` reference, is marked as a system notification and the matching delivery becomes `bounced`.
