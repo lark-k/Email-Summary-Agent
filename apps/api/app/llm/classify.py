@@ -1,6 +1,7 @@
 """One classification: call the model, validate, and ask once more when the answer is invalid."""
 
 from dataclasses import dataclass
+from typing import Any
 
 import structlog
 
@@ -24,6 +25,8 @@ class ClassificationResult:
     # What was wrong with the last invalid answer.
     errors: tuple[str, ...] = ()
     dropped_signals: tuple[str, ...] = ()
+    # Business-category probabilities, highest first. Empty when the language model decided.
+    category_scores: tuple[dict[str, Any], ...] = ()
 
     @property
     def needs_review(self) -> bool:

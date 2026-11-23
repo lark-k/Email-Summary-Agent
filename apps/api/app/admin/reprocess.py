@@ -24,7 +24,7 @@ from app.learning.reprocess import (
     finish_reprocess,
     start_reprocess,
 )
-from app.llm import create_llm_client
+from app.llm import create_classifier, create_llm_client
 from app.models import BatchJob, EffectiveConfig, ReprocessProposal, Thread
 from app.pipeline.classify import ClassificationPolicy
 
@@ -163,6 +163,7 @@ def start(
         def run(work: Session, row: BatchJob) -> None:
             config = work.get_one(EffectiveConfig, active_id)
             client = create_llm_client(settings, factory, effective_config=config.snapshot)
+            classifier = create_classifier(settings, config.snapshot)
             try:
                 finish_reprocess(
                     work,
@@ -173,9 +174,11 @@ def start(
                     limits=limits,
                     budget=budget,
                     checkpoint=work.commit,
+                    classifier=classifier,
                 )
             finally:
                 client.close()
+                classifier.close()
 
         runner.submit(f"reprocess-{job.id}", guarded(job.id, run))
     return result

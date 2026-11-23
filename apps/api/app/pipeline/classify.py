@@ -205,7 +205,7 @@ def classify_threads(
                     report.failed += 1
                     logger.warning("classification_failed", thread_id=thread.id, stage="classifier")
                     continue
-                decided, scores, review_low = _from_distribution(distribution, policy)
+                decided, scores, review_low = category_decision(distribution, policy)
             elif category_locked and thread.classification is not None:
                 locked_code = next(
                     (
@@ -326,7 +326,7 @@ def _message_input(message: Message) -> MessageInput:
     )
 
 
-def _from_distribution(
+def category_decision(
     distribution: Any, policy: ClassificationPolicy
 ) -> tuple[tuple[str, float, bool], list[dict[str, Any]], bool]:
     """The stored category, every probability, and whether the row needs a low-confidence review.

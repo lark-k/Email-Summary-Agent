@@ -9,7 +9,8 @@ sends a digest; a new revision is still required for that.
 
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Any
 
 import structlog
 from sqlalchemy import func, select
@@ -22,6 +23,8 @@ from app.llm import (
     CategoryInput,
     ClassificationRequest,
     ClassificationResult,
+    Classifier,
+    ClassifierError,
     LLMClient,
     LLMError,
     PromptRules,
@@ -160,6 +163,30 @@ def cancel_job(session: Session, job_id: int) -> BatchJob:
     return job
 
 
+def classify_one(
+    client: LLMClient,
+    request: ClassificationRequest,
+    *,
+    classifier: Classifier | None = None,
+    policy: Any = None,
+) -> ClassificationResult:
+    """One summary call. A classifier, when given, chooses the category first."""
+    decided = None
+    scores: tuple[dict[str, Any], ...] = ()
+    if classifier is not None:
+        from app.pipeline.classify import ClassificationPolicy, category_decision
+
+        distribution = classifier.distribute(request)
+        decided, score_list, _review_low = category_decision(
+            distribution, policy or ClassificationPolicy()
+        )
+        scores = tuple(score_list)
+    result = classify(client, request, decided=decided)
+    if scores:
+        result = replace(result, category_scores=scores)
+    return result
+
+
 def execute(
     session: Session,
     job: BatchJob,
@@ -169,6 +196,8 @@ def execute(
     limits: BatchLimits,
     budget: TokenBudget | None,
     checkpoint: Callable[[], None] | None = None,
+    classifier: Classifier | None = None,
+    policy: Any = None,
 ) -> BatchExecution:
     """Call the model under the concurrency cap. The caller applies the results.
 
@@ -187,7 +216,7 @@ def execute(
                 return _stopped(session, job, calls, "budget")
         wave = list(requests[index : index + max(limits.concurrency, 1)])
         hit_budget = False
-        for item in _call_wave(client, wave, limits.concurrency):
+        for item in _call_wave(client, wave, limits.concurrency, classifier, policy):
             if item.error == "budget":
                 hit_budget = True
                 continue
@@ -253,23 +282,34 @@ def _cancel_requested(session: Session, job_id: int) -> bool:
     return bool(session.scalar(select(BatchJob.cancel_requested).where(BatchJob.id == job_id)))
 
 
-def _call_one(client: LLMClient, request: ClassificationRequest) -> CallResult:
+def _call_one(
+    client: LLMClient,
+    request: ClassificationRequest,
+    classifier: Classifier | None,
+    policy: Any,
+) -> CallResult:
     try:
-        return CallResult(classify(client, request))
+        return CallResult(classify_one(client, request, classifier=classifier, policy=policy))
     except TokenLimitExceeded:
         return CallResult(error="budget")
-    except LLMError:
+    except (LLMError, ClassifierError):
         return CallResult(error="failed")
 
 
 def _call_wave(
-    client: LLMClient, requests: Sequence[ClassificationRequest], concurrency: int
+    client: LLMClient,
+    requests: Sequence[ClassificationRequest],
+    concurrency: int,
+    classifier: Classifier | None,
+    policy: Any,
 ) -> list[CallResult]:
     if concurrency <= 1 or len(requests) <= 1:
-        return [_call_one(client, request) for request in requests]
+        return [_call_one(client, request, classifier, policy) for request in requests]
     workers = min(concurrency, len(requests))
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(_call_one, client, request) for request in requests]
+        futures = [
+            pool.submit(_call_one, client, request, classifier, policy) for request in requests
+        ]
         return [future.result() for future in futures]
 
 

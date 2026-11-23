@@ -9,7 +9,7 @@ from app.llm.base import LLMClient
 from app.llm.budget import DbTokenBudget
 from app.llm.classifier import Classifier, FakeClassifier
 from app.llm.fake import FakeLLM
-from app.llm.jev import JEV_MODEL, JevClassifier
+from app.llm.jev import JevClassifier
 from app.llm.openai_compat import OpenAICompatClient
 from app.llm.prompt import PromptRules, load_prompt_rules
 
@@ -46,14 +46,24 @@ def create_llm_client(
     )
 
 
-def create_classifier(settings: Settings) -> Classifier:
-    """The category model. Its key is read from the environment, never from a snapshot."""
-    if settings.classifier_provider == "fake":
+def create_classifier(
+    settings: Settings, effective_config: dict[str, Any] | None = None
+) -> Classifier:
+    """The category model named by the snapshot. Its key stays in the environment."""
+    provider = settings.classifier_provider
+    model = settings.classifier_model
+    recorded = (effective_config or {}).get("model") or {}
+    if isinstance(recorded, dict):
+        if recorded.get("classifier_provider") in ("fake", "jev"):
+            provider = recorded["classifier_provider"]
+        if isinstance(recorded.get("classifier_model"), str) and recorded["classifier_model"]:
+            model = recorded["classifier_model"]
+    if provider == "fake" or model == FakeClassifier.model:
         return FakeClassifier()
     if settings.typesafe_api_key is None:
         raise ValueError("TYPESAFE_API_KEY is required when CLASSIFIER_PROVIDER=jev")
     return JevClassifier(
         base_url=settings.typesafe_base_url,
         api_key=settings.typesafe_api_key.get_secret_value(),
-        model=JEV_MODEL,
+        model=model,
     )

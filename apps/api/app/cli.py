@@ -85,7 +85,7 @@ def run_command(
         with session_scope(factory) as session:
             current = ensure_active(session, settings)
         client = create_llm_client(settings, factory, effective_config=current.snapshot)
-        classifier = create_classifier(settings)
+        classifier = create_classifier(settings, current.snapshot)
     except ValueError as exc:
         if client is not None:
             client.close()

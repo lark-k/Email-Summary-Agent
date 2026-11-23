@@ -88,6 +88,8 @@ def test_bootstrap_is_idempotent_and_omits_credentials(db_session: Session) -> N
     assert "DO-NOT-STORE" not in snapshot
     assert "llm_api_key" not in snapshot
     assert "typesafe_api_key" not in snapshot
+    assert first.snapshot["model"]["classifier_provider"] == "fake"
+    assert first.snapshot["model"]["classifier_model"] == "fake-keywords"
     assert first.example_set_version_id is None
     assert first.snapshot["retrieval"] == {
         "method": "fulltext",

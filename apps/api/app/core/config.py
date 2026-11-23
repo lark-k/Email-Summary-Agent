@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     # Category probabilities. `fake` stays on this machine. `jev` calls TypeSafe.
     # Local runs and tests use `fake`; a deployment sets `jev`.
     classifier_provider: ClassifierProviderKind = "fake"
+    # Recorded in the effective configuration. `fake` runs record `fake-keywords` instead.
+    classifier_model: str = "jev-1.14.0"
     email_sender: EmailSenderKind = "file"
     auth_mode: AuthModeKind = "dev"
 

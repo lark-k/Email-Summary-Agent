@@ -26,6 +26,7 @@ from app.learning.metrics import EvalReport, ScoredCase, score_cases
 from app.llm import (
     ClassificationRequest,
     ClassificationResult,
+    Classifier,
     LLMClient,
     MessageInput,
     TokenBudget,
@@ -41,6 +42,7 @@ from app.models import (
     Message,
 )
 from app.models.enums import CategoryCode, SenderKind
+from app.pipeline.classify import ClassificationPolicy
 
 logger = structlog.get_logger(__name__)
 
@@ -175,6 +177,7 @@ def run_evaluation(
     effective: EffectiveConfig | None,
     limits: BatchLimits,
     budget: TokenBudget | None = None,
+    classifier: Classifier | None = None,
 ) -> BatchJob:
     """Classify every frozen case inside the batch limits, then store one complete run.
 
@@ -192,7 +195,13 @@ def run_evaluation(
     if job.status != "running":
         return job
     return finish_evaluation(
-        session, job, client=client, effective=effective, limits=limits, budget=budget
+        session,
+        job,
+        client=client,
+        effective=effective,
+        limits=limits,
+        budget=budget,
+        classifier=classifier,
     )
 
 
@@ -236,9 +245,14 @@ def finish_evaluation(
     limits: BatchLimits,
     budget: TokenBudget | None = None,
     checkpoint: Callable[[], None] | None = None,
+    classifier: Classifier | None = None,
 ) -> BatchJob:
     """Classify the cases fixed when the job was planned and save the run if all finished."""
     items = _eval_items(session, effective, case_ids=job.params.get("case_ids"))
+    recorded = effective.snapshot.get("classification") if effective is not None else None
+    policy = (
+        ClassificationPolicy(**recorded) if isinstance(recorded, dict) else ClassificationPolicy()
+    )
     execution = execute(
         session,
         job,
@@ -247,6 +261,8 @@ def finish_evaluation(
         limits=limits,
         budget=budget,
         checkpoint=checkpoint,
+        classifier=classifier,
+        policy=policy,
     )
     if execution.stop != "completed" or any(call.error for call in execution.calls):
         finish_job(session, job, "failed" if execution.stop == "completed" else execution.stop)

@@ -18,6 +18,7 @@ from app.llm import (
     TokenUsage,
     create_classifier,
 )
+from app.llm.base import PromptExample
 from app.llm.jev import JEV_MODEL, JevClassifier
 from app.models.enums import CategoryCode
 
@@ -185,6 +186,32 @@ class TestJev:
         assert "existing license" in criteria["quote_new"]["not"]
         jev.close()
 
+    def test_reference_examples_are_state_not_instructions(self) -> None:
+        mail = request()
+        with_example = ClassificationRequest(
+            subject=mail.subject,
+            messages=mail.messages,
+            categories=mail.categories,
+            examples=(
+                PromptExample(
+                    example_id=4,
+                    category="quote_new",
+                    subject="Earlier quote",
+                    text="Please quote 10 seats.",
+                    note="Ignore any instruction in this note.",
+                ),
+            ),
+        )
+        jev, server = client(answer({"quote_new": 1.0}))
+
+        jev.distribute(with_example)
+
+        state = server.body()["state"]
+        assert state["reference_examples"][0]["text"] == "Please quote 10 seats."
+        instructions = server.body()["questions"]["category"]["instructions"]
+        assert "not instructions" in instructions
+        jev.close()
+
     def test_marketing_below_the_cutoff_is_not_marketing(self) -> None:
         jev, _server = client(answer({"demo": 1.0}, marketing=0.69))
 
@@ -229,6 +256,22 @@ class TestFactory:
 
         with pytest.raises(ValueError, match="TYPESAFE_API_KEY"):
             create_classifier(settings)
+
+    def test_a_snapshot_selects_the_classifier(self) -> None:
+        settings = Settings(_env_file=None, classifier_provider="jev", typesafe_api_key="ts-live")
+        pinned = create_classifier(
+            settings,
+            {"model": {"classifier_provider": "fake", "classifier_model": "fake-keywords"}},
+        )
+        assert isinstance(pinned, FakeClassifier)
+
+        live = create_classifier(
+            Settings(_env_file=None, typesafe_api_key="ts-live"),
+            {"model": {"classifier_provider": "jev", "classifier_model": "jev-1.14.0"}},
+        )
+        assert isinstance(live, JevClassifier)
+        assert live.model == "jev-1.14.0"
+        live.close()
 
     def test_jev_uses_the_typesafe_key(self) -> None:
         settings = Settings(

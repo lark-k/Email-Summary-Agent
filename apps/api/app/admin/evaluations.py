@@ -26,7 +26,7 @@ from app.learning.activation import case_counts, preview_gate
 from app.learning.batch import BatchLimits, judge_plan
 from app.learning.configs import begin_settings_change
 from app.learning.eval_cases import estimate_evaluation, finish_evaluation, start_evaluation
-from app.llm import create_llm_client
+from app.llm import create_classifier, create_llm_client
 from app.models import BatchJob, ConfigState, EffectiveConfig, EvalRun
 
 Target = Literal["active", "candidate"]
@@ -169,6 +169,7 @@ def start(
         def run(work: Session, row: BatchJob) -> None:
             config = work.get_one(EffectiveConfig, effective_id)
             client = create_llm_client(settings, factory, effective_config=config.snapshot)
+            classifier = create_classifier(settings, config.snapshot)
             try:
                 finish_evaluation(
                     work,
@@ -178,9 +179,11 @@ def start(
                     limits=limits,
                     budget=budget,
                     checkpoint=work.commit,
+                    classifier=classifier,
                 )
             finally:
                 client.close()
+                classifier.close()
 
         runner.submit(f"eval-{job.id}", guarded(job.id, run))
     return result

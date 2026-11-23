@@ -97,7 +97,7 @@ class WorkerServices:
         classifier = None
         try:
             client = create_llm_client(settings, factory, effective_config=current.snapshot)
-            classifier = create_classifier(settings)
+            classifier = create_classifier(settings, current.snapshot)
         except ValueError:
             source.close()
             sender.close()

@@ -38,7 +38,17 @@ MODEL_FIELDS = (
     "llm_max_output_tokens",
     "llm_timeout_seconds",
     "llm_max_retries",
+    "classifier_provider",
+    "classifier_model",
 )
+
+
+def _model_snapshot(settings: Settings) -> dict[str, Any]:
+    """Model settings that may be pinned. The TypeSafe key stays in the environment."""
+    recorded = {name: getattr(settings, name) for name in MODEL_FIELDS}
+    if settings.classifier_provider == "fake":
+        recorded["classifier_model"] = "fake-keywords"
+    return recorded
 
 
 def json_value(value: Any) -> Any:
@@ -161,7 +171,7 @@ def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
                 "macro_f1_drop": settings.eval_macro_f1_drop,
                 "recall_drop": settings.eval_recall_drop,
             },
-            "model": {name: getattr(settings, name) for name in MODEL_FIELDS},
+            "model": _model_snapshot(settings),
             "embedding": embedding_settings(settings),
             "digest_sender": settings.digest_sender,
         }

@@ -19,6 +19,7 @@ from app.learning.batch import (
     BatchEstimate,
     BatchJob,
     BatchLimits,
+    classify_one,
     completion_reserve,
     estimate_requests,
     execute,
@@ -29,11 +30,12 @@ from app.learning.batch import (
 )
 from app.llm import (
     ClassificationRequest,
+    Classifier,
+    ClassifierError,
     LLMClient,
     LLMError,
     TokenBudget,
     TokenLimitExceeded,
-    classify,
 )
 from app.models import Category, Classification, EffectiveConfig, Message, ReprocessProposal, Thread
 from app.models.enums import CategoryCode, Signal
@@ -44,6 +46,7 @@ logger = structlog.get_logger(__name__)
 COMPARED = (
     "category",
     "confidence",
+    "category_scores",
     "is_marketing",
     "summary_en",
     "summary_zh",
@@ -61,17 +64,18 @@ def reprocess_range(
     client: LLMClient,
     effective: EffectiveConfig | None,
     policy: ClassificationPolicy,
+    classifier: Classifier | None = None,
 ) -> list[ReprocessProposal]:
     """Classify every thread with customer mail in ``[start, end)``, cache included."""
     work, codes = _reprocess_work(session, start=start, end=end, effective=effective, policy=policy)
     proposals: list[ReprocessProposal] = []
     for thread, request in work:
         try:
-            result = classify(client, request)
+            result = classify_one(client, request, classifier=classifier, policy=policy)
         except TokenLimitExceeded:
             logger.warning("reprocess_budget_exhausted", thread_id=thread.id)
             break
-        except LLMError:
+        except (LLMError, ClassifierError):
             logger.warning("reprocess_failed", thread_id=thread.id)
             continue
         proposals.append(_save_proposal(session, thread, result, effective, codes))
@@ -107,6 +111,7 @@ def run_reprocess(
     policy: ClassificationPolicy,
     limits: BatchLimits,
     budget: TokenBudget | None = None,
+    classifier: Classifier | None = None,
 ) -> BatchJob:
     """Estimate the range, then classify it inside the batch, budget and cancel limits.
 
@@ -131,6 +136,7 @@ def run_reprocess(
         policy=policy,
         limits=limits,
         budget=budget,
+        classifier=classifier,
     )
 
 
@@ -178,6 +184,7 @@ def finish_reprocess(
     limits: BatchLimits,
     budget: TokenBudget | None = None,
     checkpoint: Callable[[], None] | None = None,
+    classifier: Classifier | None = None,
 ) -> BatchJob:
     """Classify the threads fixed when the job was planned and store pending proposals."""
     work, codes = _reprocess_work(
@@ -196,6 +203,8 @@ def finish_reprocess(
         limits=limits,
         budget=budget,
         checkpoint=checkpoint,
+        classifier=classifier,
+        policy=policy,
     )
     for (thread, _request), outcome in zip(work, execution.calls, strict=False):
         if outcome.error == "failed" or outcome.result is None:
@@ -348,6 +357,7 @@ def _proposed(result: Any) -> dict[str, Any]:
             "customer": None,
             "ask": None,
             "signals": [],
+            "category_scores": [],
         }
     return {
         "category": output.category,
@@ -358,6 +368,7 @@ def _proposed(result: Any) -> dict[str, Any]:
         "customer": output.customer,
         "ask": output.ask,
         "signals": [item.value for item in output.signals],
+        "category_scores": [dict(item) for item in result.category_scores],
     }
 
 
@@ -371,14 +382,16 @@ def _diff(
         before, after = current[field], proposed[field]
         if before == after:
             continue
-        name = "category" if field == "confidence" else field
+        name = "category" if field in ("confidence", "category_scores") else field
         changes.append({"field": field, "before": before, "after": after, "locked": name in locked})
     return changes
 
 
 def _current(row: Classification | None, codes: dict[int, str]) -> dict[str, Any]:
     if row is None:
-        return {field: None if field != "signals" else [] for field in COMPARED}
+        return {
+            field: [] if field in ("signals", "category_scores") else None for field in COMPARED
+        }
     return {
         "category": codes.get(row.category_id) if row.category_id else None,
         "confidence": row.confidence,
@@ -388,6 +401,7 @@ def _current(row: Classification | None, codes: dict[int, str]) -> dict[str, Any
         "customer": row.customer,
         "ask": row.ask,
         "signals": list(row.signals or []),
+        "category_scores": [dict(item) for item in (row.category_scores or [])],
     }
 
 
