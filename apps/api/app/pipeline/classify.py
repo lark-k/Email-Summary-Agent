@@ -37,6 +37,9 @@ from app.models import Category, Classification, EffectiveConfig, Message, Threa
 from app.models.category import UNCLASSIFIED_CODE
 from app.models.enums import ResultSource, ReviewReason, SenderKind, Signal
 
+# Below this, the yes-or-no "does any business category fit?" answer means unclassified.
+FIT_THRESHOLD = 0.70
+
 logger = structlog.get_logger(__name__)
 
 
@@ -189,19 +192,41 @@ def classify_threads(
             processing_config=effective.snapshot if effective else None,
         )
         try:
-            if classifier is not None:
+            decided = None
+            scores: list[dict[str, Any]] | None = None
+            review_low = False
+            category_locked = thread.classification is not None and "category" in (
+                thread.classification.locked_fields or ()
+            )
+            if classifier is not None and not category_locked:
                 try:
-                    classifier.distribute(request)
+                    distribution = classifier.distribute(request)
                 except ClassifierError:
                     report.failed += 1
                     logger.warning("classification_failed", thread_id=thread.id, stage="classifier")
                     continue
+                decided, scores, review_low = _from_distribution(distribution, policy)
+            elif category_locked and thread.classification is not None:
+                locked_code = next(
+                    (
+                        code
+                        for code, category_id in category_ids.items()
+                        if category_id == thread.classification.category_id
+                    ),
+                    None,
+                )
+                if locked_code is not None:
+                    decided = (
+                        locked_code,
+                        float(thread.classification.confidence or 0.0),
+                        bool(thread.classification.is_marketing),
+                    )
             if (
                 effective is not None
                 and client.provider != effective.snapshot["model"]["llm_provider"]
             ):
                 raise LLMError("client provider does not match active configuration")
-            result = classify(client, request)
+            result = classify(client, request, decided=decided)
         except TokenLimitExceeded:
             report.budget_exhausted = True
             break
@@ -216,7 +241,9 @@ def classify_threads(
             row = Classification(thread_id=thread.id)
             session.add(row)
             thread.classification = row
-        reasons = _store(row, result, customer[-1], category_ids, policy)
+        reasons = _store(
+            row, result, customer[-1], category_ids, policy, scores=scores, review_low=review_low
+        )
         row.examples_used = (
             [used_record(item, version_id) for item in retrieved] if version_id is not None else []
         )
@@ -299,12 +326,36 @@ def _message_input(message: Message) -> MessageInput:
     )
 
 
+def _from_distribution(
+    distribution: Any, policy: ClassificationPolicy
+) -> tuple[tuple[str, float, bool], list[dict[str, Any]], bool]:
+    """The stored category, every probability, and whether the row needs a low-confidence review.
+
+    The stored confidence is the highest category probability. Jev's own confidence number
+    is not used. A thread that fits none of the business categories is unclassified.
+    """
+    ordered = sorted(distribution.probabilities.items(), key=lambda item: (-item[1], item[0]))
+    if not ordered:
+        raise ClassifierError("invalid_response")
+    top_code, top_probability = ordered[0]
+    top_probability = float(top_probability)
+    category = UNCLASSIFIED_CODE if distribution.fits < FIT_THRESHOLD else str(top_code)
+    review_low = distribution.fits < FIT_THRESHOLD or top_probability < policy.threshold(category)
+    scores = [
+        {"code": str(code), "probability": float(probability)} for code, probability in ordered
+    ]
+    return (category, top_probability, bool(distribution.is_marketing)), scores, review_low
+
+
 def _store(
     row: Classification,
     result: ClassificationResult,
     latest: Message,
     category_ids: Mapping[str, int],
     policy: ClassificationPolicy,
+    *,
+    scores: list[dict[str, Any]] | None = None,
+    review_low: bool = False,
 ) -> list[str]:
     """Write the result except locked fields and return the review reason codes."""
     locked = frozenset(row.locked_fields or ())
@@ -320,11 +371,13 @@ def _store(
             "customer": None,
             "ask": None,
             "signals": [],
+            "category_scores": [],
         }
     else:
         values = {
             "category_id": category_ids[output.category],
             "confidence": output.confidence,
+            "category_scores": scores or [],
             "is_marketing": output.is_marketing,
             "summary_en": output.summary_en,
             "summary_zh": output.summary_zh,
@@ -342,7 +395,9 @@ def _store(
 
     reasons = [r.value for r in result.review_reasons]
     if output is not None:
-        if "category" not in locked and output.confidence < policy.threshold(output.category):
+        if "category" not in locked and (
+            review_low or output.confidence < policy.threshold(output.category)
+        ):
             reasons.append(ReviewReason.LOW_CONFIDENCE.value)
         if "is_marketing" not in locked and output.is_marketing:
             reasons.append(ReviewReason.POSSIBLE_MARKETING.value)
@@ -358,4 +413,4 @@ def _store(
 
 def _field_name(column: str) -> str:
     """The annotation field a column belongs to; the category and its confidence go together."""
-    return "category" if column in ("category_id", "confidence") else column
+    return "category" if column in ("category_id", "confidence", "category_scores") else column

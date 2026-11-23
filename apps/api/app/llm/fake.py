@@ -85,7 +85,11 @@ class FakeLLM(LLMClient):
     model = "fake-keywords"
 
     def classify(
-        self, request: ClassificationRequest, *, errors: Sequence[str] = ()
+        self,
+        request: ClassificationRequest,
+        *,
+        errors: Sequence[str] = (),
+        decision: str | None = None,
     ) -> LLMResponse:
         subject = request.subject or ""
         text = "\n".join(m.text for m in request.messages)
@@ -93,7 +97,7 @@ class FakeLLM(LLMClient):
         category, confidence = self._category(subject, text, allowed)
         first = request.messages[0]
         content: dict[str, Any] = {
-            "category": category.value,
+            "category": decision or category.value,
             "confidence": confidence,
             "summary_en": f"{category.value}: {subject or '(no subject)'}",
             "summary_zh": f"{category.value}：{subject or '（无主题）'}",

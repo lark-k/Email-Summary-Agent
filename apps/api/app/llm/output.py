@@ -88,6 +88,7 @@ def parse_output(
     *,
     has_attachments: bool,
     allowed: Collection[str] | None = None,
+    decided: tuple[str, float, bool] | None = None,
 ) -> ParsedOutput:
     """Validate an answer. Signals come in schema order; `has_attachment` is set by code.
 
@@ -103,6 +104,11 @@ def parse_output(
         raise InvalidOutputError(["output: must be a JSON object"])
 
     data = dict(data)
+    if decided is not None:
+        category, confidence, is_marketing = decided
+        data["category"] = category
+        data["confidence"] = confidence
+        data["is_marketing"] = is_marketing
     dropped: list[str] = []
     if isinstance(data.get("signals"), list):
         data["signals"], dropped = _signals(data["signals"], has_attachments)

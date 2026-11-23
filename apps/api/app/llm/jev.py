@@ -15,10 +15,14 @@ import structlog
 from app.llm.base import ClassificationRequest, TokenUsage
 from app.llm.classifier import CategoryProbabilities, Classifier, ClassifierError
 from app.llm.prompt import input_fields
+from app.models.category import UNCLASSIFIED_CODE
 
 logger = structlog.get_logger(__name__)
 
 JEV_MODEL = "jev-1.14.0"
+# A yes-or-no at or above this is treated as yes. The category Choice uses its own
+# probability, not this cutoff and not Jev's derived confidence.
+NOUL_YES = 0.70
 RETRY_STATUS = frozenset({408, 429, 500, 502, 503, 504, 529})
 BACKOFF_SECONDS = 1.0
 MAX_BACKOFF_SECONDS = 30.0
@@ -59,7 +63,7 @@ class JevClassifier(Classifier):
         body = {
             "model": self.model,
             "state": _state(request),
-            "questions": {"category": _choice(request)},
+            "questions": _questions(request),
         }
         log = logger.bind(
             provider=self.provider,
@@ -80,7 +84,13 @@ class JevClassifier(Classifier):
             completion_tokens=usage.completion_tokens,
             duration_ms=round((time.monotonic() - started) * 1000),
         )
-        return CategoryProbabilities(probabilities=_probabilities(data), model=served, usage=usage)
+        return CategoryProbabilities(
+            probabilities=_probabilities(data),
+            fits=_noul(data, "fits"),
+            is_marketing=_noul(data, "is_marketing") >= NOUL_YES,
+            model=served,
+            usage=usage,
+        )
 
     def _post(self, body: dict[str, Any], log: Any) -> tuple[dict[str, Any], int]:
         attempt = 0
@@ -131,14 +141,93 @@ def _state(request: ClassificationRequest) -> dict[str, Any]:
     }
 
 
-def _choice(request: ClassificationRequest) -> dict[str, Any]:
+def _questions(request: ClassificationRequest) -> dict[str, Any]:
+    criteria = _criteria(request)
+    if not criteria:
+        raise ClassifierError("invalid_response")
     return {
-        "type": "choice",
-        "instructions": "Which one category does this customer email thread belong to?",
-        "criteria": {
-            category.code: category.description or category.name for category in request.categories
+        "category": {
+            "type": "choice",
+            "instructions": (
+                "Which one business category does this customer email thread belong to?"
+            ),
+            "criteria": criteria,
+        },
+        "fits": {
+            "type": "noul",
+            "instructions": (
+                "Does this customer email belong to one of the business categories "
+                "in the category question?"
+            ),
+            "criteria": {
+                "true": "It is a customer request covered by one of those categories.",
+                "false": "None of those categories fit, or it is not a customer request.",
+            },
+        },
+        "is_marketing": {
+            "type": "noul",
+            "instructions": _marketing_instructions(request),
         },
     }
+
+
+def _criteria(request: ClassificationRequest) -> dict[str, dict[str, str]]:
+    """Business categories in the offered order, which is `sort_order`. Unclassified is left out."""
+    related = _distinctions(request)
+    criteria: dict[str, dict[str, str]] = {}
+    for category in request.categories:
+        if category.code == UNCLASSIFIED_CODE:
+            continue
+        notes = [
+            " ".join(str(rule.get("rule") or "").split())
+            for rule in related
+            if category.code in {str(code) for code in rule.get("categories") or ()}
+        ]
+        criteria[category.code] = {
+            "name": category.name,
+            "covers": category.description,
+            "covers_zh": category.description_zh,
+            "not": " ".join(note for note in notes if note),
+        }
+    return criteria
+
+
+def _distinctions(request: ClassificationRequest) -> list[dict[str, Any]]:
+    config = request.processing_config or {}
+    pipeline = config.get("pipeline") if isinstance(config, dict) else None
+    rules = pipeline.get("prompt_rules") if isinstance(pipeline, dict) else None
+    found = rules.get("distinctions") if isinstance(rules, dict) else None
+    if not isinstance(found, list):
+        return []
+    return [item for item in found if isinstance(item, dict)]
+
+
+def _marketing_instructions(request: ClassificationRequest) -> str:
+    config = request.processing_config or {}
+    pipeline = config.get("pipeline") if isinstance(config, dict) else None
+    rules = pipeline.get("prompt_rules") if isinstance(pipeline, dict) else None
+    text = rules.get("marketing_instructions") if isinstance(rules, dict) else None
+    if isinstance(text, str) and text.strip():
+        return " ".join(text.split())
+    return (
+        "Is this thread marketing or a bulk promotion rather than a customer request? "
+        "Answer yes only for marketing."
+    )
+
+
+def _noul(data: dict[str, Any], name: str) -> float:
+    answer = data["answers"].get(name)
+    value = answer.get("noul") if isinstance(answer, dict) else None
+    if (
+        not isinstance(answer, dict)
+        or answer.get("type") != "noul"
+        or isinstance(value, bool)
+        or not isinstance(value, int | float)
+        or value < 0
+        or value > 1
+    ):
+        raise ClassifierError("invalid_response")
+    return float(value)
 
 
 def _probabilities(data: dict[str, Any]) -> dict[str, float]:

@@ -63,7 +63,11 @@ class OpenAICompatClient(LLMClient):
         self._http.close()
 
     def classify(
-        self, request: ClassificationRequest, *, errors: Sequence[str] = ()
+        self,
+        request: ClassificationRequest,
+        *,
+        errors: Sequence[str] = (),
+        decision: str | None = None,
     ) -> LLMResponse:
         self.budget.check()
         config = request.processing_config
@@ -79,7 +83,7 @@ class OpenAICompatClient(LLMClient):
         selected_model = model.get("llm_model", self.model)
         body = {
             "model": selected_model,
-            "messages": build_messages(request, rules, errors),
+            "messages": build_messages(request, rules, errors, decision=decision),
             "response_format": {"type": "json_object"},
             "temperature": model.get("llm_temperature", self.temperature),
             "max_tokens": model.get("llm_max_output_tokens", self.max_output_tokens),

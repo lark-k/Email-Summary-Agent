@@ -28,6 +28,10 @@ class Classification(TimestampMixin, Base):
 
     category_id: Mapped[int | None] = mapped_column(ForeignKey("category.id"), index=True)
     confidence: Mapped[float | None]
+    # Every business-category probability from the classifier, highest first.
+    category_scores: Mapped[list[dict[str, Any]]] = mapped_column(
+        default=list, server_default=EMPTY_JSON_ARRAY
+    )
     is_marketing: Mapped[bool | None]
     summary_en: Mapped[str | None] = mapped_column(Text)
     summary_zh: Mapped[str | None] = mapped_column(Text)

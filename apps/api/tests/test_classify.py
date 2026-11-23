@@ -50,11 +50,18 @@ class Recorder(LLMClient):
     def __init__(self, *answers: Answer) -> None:
         self.answers = list(answers)
         self.requests: list[ClassificationRequest] = []
+        self.decisions: list[str] = []
 
     def classify(
-        self, request: ClassificationRequest, *, errors: Sequence[str] = ()
+        self,
+        request: ClassificationRequest,
+        *,
+        errors: Sequence[str] = (),
+        decision: str | None = None,
     ) -> LLMResponse:
         self.requests.append(request)
+        if decision is not None:
+            self.decisions.append(decision)
         if not self.answers:
             return FakeLLM().classify(request)
         answer = self.answers.pop(0)
@@ -103,6 +110,117 @@ class BrokenClassifier(Classifier):
 
     def distribute(self, request: ClassificationRequest) -> Any:
         raise ClassifierError("http_401")
+
+
+class FixedClassifier(Classifier):
+    provider = "fixed"
+
+    def __init__(
+        self, probabilities: dict[str, float], fits: float, marketing: bool = False
+    ) -> None:
+        self.probabilities = probabilities
+        self.fits = fits
+        self.marketing = marketing
+
+    def distribute(self, request: ClassificationRequest) -> Any:
+        from app.llm import CategoryProbabilities
+
+        return CategoryProbabilities(
+            probabilities=self.probabilities,
+            fits=self.fits,
+            is_marketing=self.marketing,
+            model="fixed",
+        )
+
+
+class TestClassifierDecision:
+    def test_close_categories_keep_the_leader_and_need_review(self, db_session: Session) -> None:
+        (thread_id,) = prepare(db_session, quote())
+        client = Recorder(VALID)
+
+        report = classify_threads(
+            db_session,
+            [thread_id],
+            client=client,
+            policy=POLICY,
+            classifier=FixedClassifier(
+                {"quote_new": 0.46, "quote_extend": 0.41, "demo": 0.13}, fits=0.9
+            ),
+        )
+
+        row = classification(db_session, thread_id)
+        assert category_code(db_session, row) == "quote_new"
+        assert row.confidence == 0.46
+        assert row.category_scores[0] == {"code": "quote_new", "probability": 0.46}
+        assert row.category_scores[1]["code"] == "quote_extend"
+        assert (row.needs_review, row.review_reasons) == (True, ["low_confidence"])
+        assert report.needs_review == 1
+        assert client.decisions == ["quote_new"]
+        assert row.summary_en == "Wants a quote."
+
+    def test_a_poor_fit_is_unclassified(self, db_session: Session) -> None:
+        (thread_id,) = prepare(db_session, quote())
+
+        classify_threads(
+            db_session,
+            [thread_id],
+            client=Recorder(VALID),
+            policy=POLICY,
+            classifier=FixedClassifier({"quote_new": 0.8, "demo": 0.2}, fits=0.4),
+        )
+
+        row = classification(db_session, thread_id)
+        assert category_code(db_session, row) == "unclassified"
+        assert row.confidence == 0.8
+        assert row.review_reasons == ["low_confidence"]
+
+    def test_a_clear_winner_is_accepted(self, db_session: Session) -> None:
+        (thread_id,) = prepare(db_session, quote())
+
+        classify_threads(
+            db_session,
+            [thread_id],
+            client=Recorder(VALID),
+            policy=POLICY,
+            classifier=FixedClassifier({"demo": 0.08, "quote_new": 0.92}, fits=0.95),
+        )
+
+        row = classification(db_session, thread_id)
+        assert category_code(db_session, row) == "quote_new"
+        assert row.confidence == 0.92
+        assert row.needs_review is False
+        assert [item["code"] for item in row.category_scores] == ["quote_new", "demo"]
+
+    def test_a_locked_category_keeps_its_scores(self, db_session: Session) -> None:
+        (thread_id,) = prepare(db_session, quote())
+        classify_threads(
+            db_session,
+            [thread_id],
+            client=Recorder(VALID),
+            policy=POLICY,
+            classifier=FixedClassifier({"quote_new": 0.9, "demo": 0.1}, fits=0.9),
+        )
+        row = classification(db_session, thread_id)
+        kept = list(row.category_scores)
+        demo_id = db_session.scalar(select(Category.id).where(Category.code == "demo"))
+        row.category_id, row.confidence = demo_id, None
+        row.locked_fields = ["category"]
+        db_session.flush()
+        prepare(db_session, reply("<f@x>", at(2, 11), "<q@x>", body_text="Any update?"))
+
+        classify_threads(
+            db_session,
+            [thread_id],
+            client=Recorder(VALID | {"summary_zh": "新的摘要。"}),
+            policy=POLICY,
+            classifier=FixedClassifier({"invoice_new": 0.7, "demo": 0.3}, fits=0.2),
+        )
+
+        row = classification(db_session, thread_id)
+        assert row.category_id == demo_id
+        assert row.confidence is None
+        assert row.category_scores == kept
+        assert row.summary_zh == "新的摘要。"
 
 
 class TestClassifierFailure:

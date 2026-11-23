@@ -36,6 +36,7 @@ class CategoryInput(BaseModel):
     code: str
     name: str
     description: str = ""
+    description_zh: str = ""
 
 
 class PromptExample(BaseModel):
@@ -101,9 +102,17 @@ class LLMClient(ABC):
 
     @abstractmethod
     def classify(
-        self, request: ClassificationRequest, *, errors: Sequence[str] = ()
+        self,
+        request: ClassificationRequest,
+        *,
+        errors: Sequence[str] = (),
+        decision: str | None = None,
     ) -> LLMResponse:
-        """Make one call. `errors` says what was wrong with the previous answer, if any."""
+        """Make one call. `errors` says what was wrong with the previous answer, if any.
+
+        `decision` is a category code already chosen by the classifier. The summary
+        must describe that category, and the answer does not choose another one.
+        """
 
     def close(self) -> None:  # noqa: B027
         """Release network connections; clients without any have nothing to do."""

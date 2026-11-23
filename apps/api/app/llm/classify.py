@@ -34,13 +34,25 @@ class ClassificationResult:
         return (ReviewReason.INVALID_OUTPUT,) if self.output is None else ()
 
 
-def classify(client: LLMClient, request: ClassificationRequest) -> ClassificationResult:
-    """Classify a thread. `LLMError` from the client is passed on unchanged."""
+def classify(
+    client: LLMClient,
+    request: ClassificationRequest,
+    *,
+    decided: tuple[str, float, bool] | None = None,
+) -> ClassificationResult:
+    """Classify a thread. `LLMError` from the client is passed on unchanged.
+
+    `decided` is `(category, confidence, is_marketing)` from the category model. The
+    language model then writes the summary for that category.
+    """
     usage = TokenUsage()
     errors: tuple[str, ...] = ()
     model = ""
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        response = client.classify(request, errors=errors)
+        if decided is None:
+            response = client.classify(request, errors=errors)
+        else:
+            response = client.classify(request, errors=errors, decision=decided[0])
         usage += response.usage
         model = response.model
         try:
@@ -48,6 +60,7 @@ def classify(client: LLMClient, request: ClassificationRequest) -> Classificatio
                 response.content,
                 has_attachments=request.has_attachments,
                 allowed={category.code for category in request.categories},
+                decided=decided,
             )
         except InvalidOutputError as exc:
             errors = exc.errors

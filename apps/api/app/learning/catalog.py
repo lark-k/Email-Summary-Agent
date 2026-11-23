@@ -22,6 +22,7 @@ def category_input(row: Mapping[str, Any]) -> CategoryInput:
         code=str(row["code"]),
         name=str(row["name"]),
         description=str(row.get("description") or ""),
+        description_zh=str(row.get("description_zh") or ""),
     )
 
 
@@ -37,7 +38,13 @@ def offered_categories(session: Session, effective: Any | None) -> tuple[Categor
         .order_by(Category.sort_order, Category.id)
     )
     return tuple(
-        CategoryInput(code=row.code, name=row.name, description=row.description_en) for row in rows
+        CategoryInput(
+            code=row.code,
+            name=row.name,
+            description=row.description_en,
+            description_zh=row.description_zh,
+        )
+        for row in rows
     )
 
 

@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from app.llm.base import ClassificationRequest, TokenUsage
 from app.llm.fake import (
     CATEGORY_RULES,
+    MARKETING,
     SUBJECT_CONFIDENCE,
     TEXT_CONFIDENCE,
     UNMATCHED_CONFIDENCE,
@@ -30,11 +31,18 @@ class ClassifierError(Exception):
 
 
 class CategoryProbabilities(BaseModel):
-    """One distribution over the categories that were offered. The values sum to 1."""
+    """One distribution over the business categories, plus the two yes-or-no answers.
+
+    `probabilities` sums to 1 and does not include `unclassified`. `fits` is how likely
+    the thread belongs to one of those categories. `is_marketing` is the marketing
+    yes-or-no, already compared with 0.70.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     probabilities: dict[str, float]
+    fits: float
+    is_marketing: bool
     model: str
     usage: TokenUsage = TokenUsage()
 
@@ -59,25 +67,38 @@ class FakeClassifier(Classifier):
     model = "fake-keywords"
 
     def distribute(self, request: ClassificationRequest) -> CategoryProbabilities:
-        codes = [category.code for category in request.categories]
+        codes = [
+            category.code for category in request.categories if category.code != UNCLASSIFIED_CODE
+        ]
+        if not codes:
+            raise ClassifierError("invalid_response")
         subject = request.subject or ""
         text = "\n".join(message.text for message in request.messages)
+        winner, peak = _keyword(subject, text, codes)
+        if winner is None:
+            probabilities = _peaked(codes, codes[0], 1 / len(codes))
+            fits = UNMATCHED_CONFIDENCE
+        else:
+            probabilities = _peaked(codes, winner, peak)
+            fits = peak
         return CategoryProbabilities(
-            probabilities=keyword_probabilities(subject, text, codes), model=self.model
+            probabilities=probabilities,
+            fits=fits,
+            is_marketing=bool(MARKETING.search(f"{subject}\n{text}")),
+            model=self.model,
         )
 
 
-def keyword_probabilities(subject: str, text: str, codes: Sequence[str]) -> dict[str, float]:
-    """The first matching keyword wins. The remainder is shared by the other categories."""
-    offered = list(dict.fromkeys(codes))
-    allowed = set(offered)
+def _keyword(
+    subject: str, text: str, codes: Sequence[str]
+) -> tuple[str, float] | tuple[None, None]:
+    """The first matching business category and the fixed peak, or neither."""
+    allowed = set(codes)
     for source, peak in ((subject, SUBJECT_CONFIDENCE), (text, TEXT_CONFIDENCE)):
         for code, pattern in CATEGORY_RULES:
             if code.value in allowed and pattern.search(source):
-                return _peaked(offered, code.value, peak)
-    if UNCLASSIFIED_CODE in allowed:
-        return _peaked(offered, UNCLASSIFIED_CODE, UNMATCHED_CONFIDENCE)
-    return _peaked(offered, offered[0], 1 / len(offered))
+                return code.value, peak
+    return None, None
 
 
 def _peaked(codes: list[str], winner: str, peak: float) -> dict[str, float]:

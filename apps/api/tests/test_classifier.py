@@ -41,7 +41,9 @@ def request(**fields: object) -> ClassificationRequest:
     )
 
 
-def answer(probabilities: dict[str, float]) -> httpx2.Response:
+def answer(
+    probabilities: dict[str, float], *, fits: float = 0.91, marketing: float = 0.1
+) -> httpx2.Response:
     return httpx2.Response(
         200,
         json={
@@ -52,7 +54,9 @@ def answer(probabilities: dict[str, float]) -> httpx2.Response:
                     "choice": max(probabilities, key=probabilities.__getitem__),
                     "confidence": 0.8,
                     "probabilities": probabilities,
-                }
+                },
+                "fits": {"type": "noul", "noul": fits},
+                "is_marketing": {"type": "noul", "noul": marketing},
             },
             "usage": {"input_tokens": 120, "output_tokens": 30},
         },
@@ -94,13 +98,16 @@ class TestFake:
 
         assert found.model == "fake-keywords"
         assert found.probabilities["quote_new"] == 0.9
+        assert found.fits == 0.9
+        assert found.is_marketing is False
+        assert "unclassified" not in found.probabilities
         assert sum(found.probabilities.values()) == pytest.approx(1)
-        assert set(found.probabilities) == {code.value for code in CategoryCode}
 
-    def test_no_keyword_peaks_on_unclassified(self) -> None:
+    def test_no_keyword_does_not_fit_a_business_category(self) -> None:
         found = FakeClassifier().distribute(request(subject="Hello", text="See you soon."))
 
-        assert found.probabilities["unclassified"] == 0.5
+        assert found.fits == 0.5
+        assert "unclassified" not in found.probabilities
         assert sum(found.probabilities.values()) == pytest.approx(1)
 
 
@@ -114,6 +121,8 @@ class TestJev:
 
         assert found == CategoryProbabilities(
             probabilities=probabilities,
+            fits=0.91,
+            is_marketing=False,
             model=JEV_MODEL,
             usage=TokenUsage(prompt_tokens=120, completion_tokens=30),
         )
@@ -123,10 +132,63 @@ class TestJev:
         assert body["model"] == JEV_MODEL
         question = body["questions"]["category"]
         assert question["type"] == "choice"
-        assert question["criteria"]["quote_new"] == "quote_new"
+        assert question["criteria"]["quote_new"]["covers"] == ""
+        assert list(question["criteria"])[0] != "unclassified"
+        assert body["questions"]["fits"]["type"] == "noul"
+        assert body["questions"]["is_marketing"]["type"] == "noul"
+        assert "confidence" not in body["questions"]["category"]
         assert SECRET in json.dumps(body["state"])
         assert logs[0]["event"] == "classifier_call"
         assert SECRET not in str(logs) and "ts-test" not in str(logs)
+        jev.close()
+
+    def test_criteria_follow_sort_order_and_include_distinctions(self) -> None:
+        mail = request()
+        ordered = ClassificationRequest(
+            subject=mail.subject,
+            messages=mail.messages,
+            categories=(
+                CategoryInput(
+                    code="quote_extend",
+                    name="Quote( Extend)",
+                    description="Renewal quote.",
+                    description_zh="续期报价。",
+                ),
+                CategoryInput(code="unclassified", name="Unclassified"),
+                CategoryInput(
+                    code="quote_new",
+                    name="Quote( New)",
+                    description="First purchase.",
+                    description_zh="新购报价。",
+                ),
+            ),
+            processing_config={
+                "pipeline": {
+                    "prompt_rules": {
+                        "distinctions": [
+                            {
+                                "categories": ["quote_new", "quote_extend"],
+                                "rule": "Extend renews an existing license.",
+                            }
+                        ]
+                    }
+                }
+            },
+        )
+        jev, server = client(answer({"quote_extend": 0.6, "quote_new": 0.4}))
+
+        jev.distribute(ordered)
+
+        criteria = server.body()["questions"]["category"]["criteria"]
+        assert list(criteria) == ["quote_extend", "quote_new"]
+        assert criteria["quote_extend"]["covers_zh"] == "续期报价。"
+        assert "existing license" in criteria["quote_new"]["not"]
+        jev.close()
+
+    def test_marketing_below_the_cutoff_is_not_marketing(self) -> None:
+        jev, _server = client(answer({"demo": 1.0}, marketing=0.69))
+
+        assert jev.distribute(request()).is_marketing is False
         jev.close()
 
     def test_retries_a_transient_failure(self) -> None:

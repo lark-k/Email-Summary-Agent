@@ -73,6 +73,18 @@ class ScriptedLLM(LLMClient):
         )
 
 
+def test_a_decided_category_is_not_chosen_again() -> None:
+    from app.llm.prompt import build_messages, load_prompt_rules
+
+    messages = build_messages(request(), load_prompt_rules(), decision="quote_new")
+
+    system = messages[0]["content"]
+    assert "The category is already decided: quote_new." in system
+    assert '"category"' not in system
+    assert '"confidence"' not in system
+    assert '"is_marketing"' not in system
+
+
 def parse(data: object, *, attachments: bool = False) -> Any:
     return parse_output(data, has_attachments=attachments)  # type: ignore[arg-type]
 
