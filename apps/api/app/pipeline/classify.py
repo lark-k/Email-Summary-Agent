@@ -23,6 +23,8 @@ from app.learning.retrieval import retrieve_examples, used_record
 from app.llm import (
     ClassificationRequest,
     ClassificationResult,
+    Classifier,
+    ClassifierError,
     LLMClient,
     LLMError,
     MessageInput,
@@ -122,6 +124,7 @@ def classify_threads(
     policy: ClassificationPolicy,
     effective: EffectiveConfig | None = None,
     embedder: Any = None,
+    classifier: Classifier | None = None,
 ) -> ClassificationReport:
     """Classify the given threads that have new customer mail. The caller owns the transaction."""
     report = ClassificationReport()
@@ -186,6 +189,13 @@ def classify_threads(
             processing_config=effective.snapshot if effective else None,
         )
         try:
+            if classifier is not None:
+                try:
+                    classifier.distribute(request)
+                except ClassifierError:
+                    report.failed += 1
+                    logger.warning("classification_failed", thread_id=thread.id, stage="classifier")
+                    continue
             if (
                 effective is not None
                 and client.provider != effective.snapshot["model"]["llm_provider"]

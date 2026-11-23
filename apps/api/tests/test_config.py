@@ -11,6 +11,9 @@ from app.models.enums import CategoryCode, Signal
 ENV_VARS = (
     "MAIL_SOURCE",
     "LLM_PROVIDER",
+    "CLASSIFIER_PROVIDER",
+    "TYPESAFE_API_KEY",
+    "TYPESAFE_BASE_URL",
     "EMAIL_SENDER",
     "AUTH_MODE",
     "DATABASE_URL",
@@ -104,6 +107,7 @@ def test_defaults_use_local_implementations() -> None:
 
     assert settings.mail_source == "file"
     assert settings.llm_provider == "fake"
+    assert settings.classifier_provider == "fake"
     assert settings.email_sender == "file"
     assert settings.auth_mode == "dev"
     assert settings.database_url == (
@@ -150,6 +154,8 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.audit_retention_days == 730
     assert settings.llm_base_url == "https://api.deepseek.com"
     assert settings.llm_api_key is None
+    assert settings.typesafe_api_key is None
+    assert settings.typesafe_base_url == "https://api.typesafe.ai"
     assert settings.llm_model == "deepseek-chat"
     assert settings.llm_region == ""
     assert settings.llm_timeout_seconds == 30.0
@@ -200,6 +206,7 @@ def test_switches_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None
     [
         ("MAIL_SOURCE", "imap"),
         ("LLM_PROVIDER", "anthropic"),
+        ("CLASSIFIER_PROVIDER", "openai"),
         ("EMAIL_SENDER", "smtp"),
         ("AUTH_MODE", "none"),
     ],
@@ -465,11 +472,13 @@ def test_batch_limits_are_bounded(monkeypatch: pytest.MonkeyPatch, name: str, va
 
 def test_empty_llm_api_key_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_API_KEY", " ")
+    monkeypatch.setenv("TYPESAFE_API_KEY", " ")
     monkeypatch.setenv("LLM_PROMPT_FILE", "")
 
     settings = make_settings()
 
     assert settings.llm_api_key is None
+    assert settings.typesafe_api_key is None
     assert settings.llm_prompt_file is None
 
 
@@ -477,6 +486,7 @@ def test_empty_llm_api_key_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     ("name", "value"),
     [
         ("LLM_BASE_URL", "api.deepseek.com"),
+        ("TYPESAFE_BASE_URL", "api.typesafe.ai"),
         ("CONSOLE_BASE_URL", "console.example.com"),
         ("LLM_MODEL", " "),
         ("LLM_TIMEOUT_SECONDS", "0"),

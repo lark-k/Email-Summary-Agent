@@ -9,6 +9,8 @@ from structlog.testing import capture_logs
 from app.core.config import Settings
 from app.llm import (
     ClassificationRequest,
+    Classifier,
+    ClassifierError,
     FakeLLM,
     LLMClient,
     LLMError,
@@ -94,6 +96,33 @@ def quote(**overrides: Any) -> Any:
     return msg(
         "<q@x>", at(2, 10), **({"body_text": "Please send a quote for 25 seats."} | overrides)
     )
+
+
+class BrokenClassifier(Classifier):
+    provider = "jev"
+
+    def distribute(self, request: ClassificationRequest) -> Any:
+        raise ClassifierError("http_401")
+
+
+class TestClassifierFailure:
+    def test_a_failed_classifier_does_not_ask_the_language_model(self, db_session: Session) -> None:
+        (thread_id,) = prepare(db_session, quote())
+        client = Recorder()
+
+        report = classify_threads(
+            db_session,
+            [thread_id],
+            client=client,
+            policy=POLICY,
+            classifier=BrokenClassifier(),
+        )
+
+        assert report.failed == 1
+        assert report.classified == 0
+        assert client.requests == []
+        assert db_session.scalar(select(Classification.id)) is None
+        assert threads_to_classify(db_session) == [thread_id]
 
 
 class TestFirstClassification:

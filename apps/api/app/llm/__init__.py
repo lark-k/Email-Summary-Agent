@@ -9,8 +9,14 @@ from app.llm.base import (
     TokenUsage,
 )
 from app.llm.budget import DbTokenBudget, MemoryTokenBudget, TokenBudget, TokenLimitExceeded
+from app.llm.classifier import (
+    CategoryProbabilities,
+    Classifier,
+    ClassifierError,
+    FakeClassifier,
+)
 from app.llm.classify import MAX_ATTEMPTS, ClassificationResult, classify
-from app.llm.factory import create_llm_client
+from app.llm.factory import create_classifier, create_llm_client
 from app.llm.fake import FakeLLM
 from app.llm.openai_compat import OpenAICompatClient
 from app.llm.output import (
@@ -26,10 +32,14 @@ __all__ = [
     "MAX_ATTEMPTS",
     "MODEL_SIGNALS",
     "CategoryInput",
+    "CategoryProbabilities",
+    "Classifier",
+    "ClassifierError",
     "ClassificationOutput",
     "ClassificationRequest",
     "ClassificationResult",
     "DbTokenBudget",
+    "FakeClassifier",
     "FakeLLM",
     "InvalidOutputError",
     "LLMClient",
@@ -47,6 +57,7 @@ __all__ = [
     "TokenUsage",
     "build_messages",
     "classify",
+    "create_classifier",
     "create_llm_client",
     "load_prompt_rules",
     "parse_output",

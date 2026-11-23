@@ -1,4 +1,4 @@
-"""Pick the `LLMClient` implementation from `LLM_PROVIDER`."""
+"""Pick the `LLMClient` and the category `Classifier` from settings."""
 
 from typing import Any
 
@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import Settings
 from app.llm.base import LLMClient
 from app.llm.budget import DbTokenBudget
+from app.llm.classifier import Classifier, FakeClassifier
 from app.llm.fake import FakeLLM
+from app.llm.jev import JEV_MODEL, JevClassifier
 from app.llm.openai_compat import OpenAICompatClient
 from app.llm.prompt import PromptRules, load_prompt_rules
 
@@ -41,4 +43,17 @@ def create_llm_client(
         temperature=settings.llm_temperature,
         max_output_tokens=settings.llm_max_output_tokens,
         region=settings.llm_region,
+    )
+
+
+def create_classifier(settings: Settings) -> Classifier:
+    """The category model. Its key is read from the environment, never from a snapshot."""
+    if settings.classifier_provider == "fake":
+        return FakeClassifier()
+    if settings.typesafe_api_key is None:
+        raise ValueError("TYPESAFE_API_KEY is required when CLASSIFIER_PROVIDER=jev")
+    return JevClassifier(
+        base_url=settings.typesafe_base_url,
+        api_key=settings.typesafe_api_key.get_secret_value(),
+        model=JEV_MODEL,
     )

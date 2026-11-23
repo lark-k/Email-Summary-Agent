@@ -34,7 +34,7 @@ from app.digest.periods import previous_business_day, previous_week_start
 from app.learning.configs import ensure_active
 from app.learning.embeddings import embed_configured_examples
 from app.learning.suggestions import mine_suggestions
-from app.llm import LLMClient, create_llm_client
+from app.llm import Classifier, FakeClassifier, LLMClient, create_classifier, create_llm_client
 from app.models.enums import DigestPeriod, DigestStatus, JobStatus
 from app.pipeline.classify import threads_to_classify
 from app.pipeline.run import PipelineConfig, PipelineReport, classify_pending, prepare_messages
@@ -78,6 +78,7 @@ class WorkerServices:
     client: LLMClient
     sender: EmailSender
     config: PipelineConfig
+    classifier: Classifier = field(default_factory=FakeClassifier)
     clock: Callable[[], datetime] = field(default=_utcnow)
     sleep: Callable[[float], None] = field(default=time.sleep)
     poll_seconds: float = POLL_SECONDS
@@ -92,17 +93,25 @@ class WorkerServices:
             current = ensure_active(session, settings)
         config = PipelineConfig.from_settings(settings)
         sender = create_email_sender(settings, factory)
+        client = None
+        classifier = None
         try:
             client = create_llm_client(settings, factory, effective_config=current.snapshot)
+            classifier = create_classifier(settings)
         except ValueError:
             source.close()
             sender.close()
+            if client is not None:
+                client.close()
+            if classifier is not None:
+                classifier.close()
             raise
-        return cls(settings, engine, factory, source, client, sender, config)
+        return cls(settings, engine, factory, source, client, sender, config, classifier=classifier)
 
     def close(self) -> None:
         self.source.close()
         self.client.close()
+        self.classifier.close()
         self.sender.close()
 
 
@@ -148,7 +157,12 @@ def classify_job(services: WorkerServices) -> Job:
     """
 
     def run(context: JobContext) -> JobResult:
-        report = classify_pending(services.factory, config=services.config, client=services.client)
+        report = classify_pending(
+            services.factory,
+            config=services.config,
+            client=services.client,
+            classifier=services.classifier,
+        )
         c = report.classification
         result = JobResult(processed=c.classified, details=_steps(report))
         if c.budget_exhausted:

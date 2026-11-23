@@ -160,6 +160,7 @@ Docs/       Architecture and design documents (English and Chinese)
 | --- | --- | --- |
 | `MAIL_SOURCE` | `file` (import `.eml` / `.mbox`) | `gmail` |
 | `LLM_PROVIDER` | `fake` | `openai` (any OpenAI-compatible endpoint) |
+| `CLASSIFIER_PROVIDER` | `fake` (keyword probabilities, no network) | `jev` (TypeSafe; `TYPESAFE_API_KEY`) |
 | `EMAIL_SENDER` | `file` (write digests to a local folder) | `gmail` |
 | `AUTH_MODE` | `dev` (local admin) | `google` |
 

@@ -76,11 +76,18 @@ def test_hash_is_canonical_and_preserves_meaning() -> None:
 
 def test_bootstrap_is_idempotent_and_omits_credentials(db_session: Session) -> None:
     first = ensure_active(db_session, SETTINGS)
-    again = ensure_active(db_session, SETTINGS.model_copy(update={"llm_api_key": "DO-NOT-STORE"}))
+    again = ensure_active(
+        db_session,
+        SETTINGS.model_copy(
+            update={"llm_api_key": "DO-NOT-STORE", "typesafe_api_key": "ts-DO-NOT-STORE"}
+        ),
+    )
     assert first.id == again.id
     assert first.content_hash == config_hash(first.snapshot)
-    assert "DO-NOT-STORE" not in canonical_json(first.snapshot)
-    assert "llm_api_key" not in canonical_json(first.snapshot)
+    snapshot = canonical_json(first.snapshot)
+    assert "DO-NOT-STORE" not in snapshot
+    assert "llm_api_key" not in snapshot
+    assert "typesafe_api_key" not in snapshot
     assert first.example_set_version_id is None
     assert first.snapshot["retrieval"] == {
         "method": "fulltext",

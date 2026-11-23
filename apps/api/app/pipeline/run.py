@@ -25,7 +25,7 @@ from app.core.config import Settings
 from app.core.db import session_scope
 from app.customers.assign import assign_customers
 from app.learning.configs import active_config, cleaning_rules, ensure_active, filter_rules
-from app.llm import LLMClient
+from app.llm import Classifier, LLMClient
 from app.models import Classification, EffectiveConfig, MailGroup, Message
 from app.models.enums import Signal
 from app.pipeline.classify import (
@@ -103,9 +103,10 @@ def run_pipeline(
     *,
     config: PipelineConfig,
     client: LLMClient,
+    classifier: Classifier | None = None,
 ) -> PipelineReport:
     report = prepare_messages(factory, items, config=config)
-    classify_pending(factory, config=config, client=client, report=report)
+    classify_pending(factory, config=config, client=client, report=report, classifier=classifier)
     logger.info(
         "pipeline_finished",
         complete=report.complete,
@@ -133,6 +134,7 @@ def classify_pending(
     config: PipelineConfig,
     client: LLMClient,
     report: PipelineReport | None = None,
+    classifier: Classifier | None = None,
 ) -> PipelineReport:
     """Classify every thread with new customer mail, then set priorities."""
     report = report if report is not None else PipelineReport()
@@ -155,6 +157,7 @@ def classify_pending(
                 report,
                 config.effective,
                 embedder,
+                classifier,
             )
             if part is not None:
                 report.classification.merge(part)
@@ -279,6 +282,7 @@ def _classify_one(
     report: PipelineReport,
     effective: EffectiveConfig | None = None,
     embedder: Any = None,
+    classifier: Classifier | None = None,
 ) -> ClassificationReport | None:
     try:
         with session_scope(factory) as session:
@@ -289,6 +293,7 @@ def _classify_one(
                 policy=policy,
                 effective=effective,
                 embedder=embedder,
+                classifier=classifier,
             )
     except OperationalError:
         raise

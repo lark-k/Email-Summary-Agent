@@ -14,6 +14,7 @@ from app.models.enums import CategoryCode, Signal
 
 MailSourceKind = Literal["file", "gmail"]
 LLMProviderKind = Literal["fake", "openai"]
+ClassifierProviderKind = Literal["fake", "jev"]
 EmbeddingProviderKind = Literal["none", "fake", "openai"]
 EmailSenderKind = Literal["file", "gmail"]
 AuthModeKind = Literal["dev", "google"]
@@ -36,6 +37,9 @@ class Settings(BaseSettings):
 
     mail_source: MailSourceKind = "file"
     llm_provider: LLMProviderKind = "fake"
+    # Category probabilities. `fake` stays on this machine. `jev` calls TypeSafe.
+    # Local runs and tests use `fake`; a deployment sets `jev`.
+    classifier_provider: ClassifierProviderKind = "fake"
     email_sender: EmailSenderKind = "file"
     auth_mode: AuthModeKind = "dev"
 
@@ -126,6 +130,10 @@ class Settings(BaseSettings):
     log_retention_days: int = Field(default=365, ge=1, le=MAX_RETENTION_DAYS)
     audit_retention_days: int = Field(default=730, ge=1, le=MAX_RETENTION_DAYS)
 
+    # TypeSafe Jev, used when `CLASSIFIER_PROVIDER=jev`. The key is never copied
+    # into an effective configuration. The endpoint is `<TYPESAFE_BASE_URL>/v1/systemone`.
+    typesafe_base_url: str = "https://api.typesafe.ai"
+    typesafe_api_key: SecretStr | None = None
     # OpenAI-compatible model service, used when `LLM_PROVIDER=openai`. The chat
     # completions endpoint is `<LLM_BASE_URL>/chat/completions`.
     llm_base_url: str = "https://api.deepseek.com"
@@ -281,6 +289,7 @@ class Settings(BaseSettings):
         "cleaning_rules_file",
         "llm_prompt_file",
         "llm_api_key",
+        "typesafe_api_key",
         "mail_import_dir",
         "google_service_account_file",
         "google_client_secret",
@@ -294,7 +303,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("llm_base_url", "console_base_url")
+    @field_validator("llm_base_url", "typesafe_base_url", "console_base_url")
     @classmethod
     def _check_base_url(cls, value: str) -> str:
         url = value.strip().rstrip("/")
