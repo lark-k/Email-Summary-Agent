@@ -1,7 +1,7 @@
 import { Table, Tooltip } from 'antd';
 import type { TableColumnsType, TableProps } from 'antd';
 import dayjs from 'dayjs';
-import { Inbox, MessagesSquare, SearchX } from 'lucide-react';
+import { Flag, Inbox, MessagesSquare, SearchX } from 'lucide-react';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -10,6 +10,7 @@ import type { Page } from '@/api/client';
 import { useCustomers } from '@/api/customers';
 import type { SortOrder, ThreadSort, ThreadSummary } from '@/api/threads';
 import { PAGE_SIZES } from '@/app/urlParams';
+import { CategoryScoreChart } from '@/components/CategoryScoreChart';
 import {
   CategoryTag,
   ConfidenceMeter,
@@ -109,7 +110,18 @@ export function ThreadTable({
       title: t('threads.columns.category'),
       width: 190,
       render: (_, thread) => (
-        <CategoryTag code={thread.category} name={thread.category_name} pending={thread.pending} />
+        <div className={styles.categoryCell}>
+          <CategoryTag
+            code={thread.category}
+            name={thread.category_name}
+            pending={thread.pending}
+          />
+          {!!thread.category_scores?.length && thread.needs_review && (
+            <Tooltip title={t('threads.needsReview')}>
+              <Flag size={13} className={styles.reviewFlag} aria-label={t('threads.needsReview')} />
+            </Tooltip>
+          )}
+        </div>
       ),
     },
     {
@@ -129,14 +141,22 @@ export function ThreadTable({
     },
     {
       key: 'confidence',
-      title: t('threads.columns.confidence'),
-      width: 144,
+      title: <span title={t('threads.sortScoresByConfidence')}>{t('threads.categoryScores')}</span>,
+      width: 215,
       sorter: true,
       sortOrder: sortOrder('confidence'),
       sortDirections: ['ascend', 'descend'],
-      render: (_, thread) => (
-        <ConfidenceMeter value={thread.confidence} review={thread.needs_review} />
-      ),
+      render: (_, thread) =>
+        thread.category_scores?.length ? (
+          <CategoryScoreChart scores={thread.category_scores} />
+        ) : (
+          <div>
+            <ConfidenceMeter value={thread.confidence} review={thread.needs_review} />
+            {thread.confidence !== null && (
+              <span className={styles.confidenceOnly}>{t('threads.confidenceOnly')}</span>
+            )}
+          </div>
+        ),
     },
     {
       key: 'groups',
@@ -198,7 +218,7 @@ export function ThreadTable({
         onClick: (event) => open(event, thread),
         className: thread.needs_review ? `${styles.row} ${styles.reviewRow}` : styles.row,
       })}
-      scroll={{ x: 1270 }}
+      scroll={{ x: 1340 }}
       showSorterTooltip={false}
       pagination={{
         current: state.page,

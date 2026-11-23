@@ -6,7 +6,14 @@ import i18n from '@/i18n';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
-import { CATEGORIES, CUSTOMERS, threadDetail, threadPage } from '@/test/threads';
+import {
+  CATEGORIES,
+  CUSTOMERS,
+  threadDetail,
+  threadPage,
+  threadSummary,
+  WIDE_CATEGORY_SCORES,
+} from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'viewer', language: 'en' };
 const FIRST_PAGE = { sort: 'last_customer_message_at', order: 'desc', page: '1', page_size: '20' };
@@ -59,6 +66,7 @@ describe('threads page', () => {
     expect(within(first!).getByText('High')).toBeInTheDocument();
     expect(within(first!).getByText('New')).toBeInTheDocument();
     expect(within(first!).getByText('92%')).toBeInTheDocument();
+    expect(within(first!).getByText('Confidence only')).toBeInTheDocument();
     expect(within(first!).getByText('Sales')).toBeInTheDocument();
     expect(within(first!).getByText('3 messages')).toBeInTheDocument();
     expect(within(second!).getByText('Replied')).toBeInTheDocument();
@@ -66,6 +74,22 @@ describe('threads page', () => {
     expect(screen.getByText('1–2 of 2')).toBeInTheDocument();
 
     expect(requests(fetchMock)).toEqual([FIRST_PAGE]);
+  });
+
+  it('shows only the three highest category probabilities in the list', async () => {
+    api(() =>
+      jsonResponse(
+        threadPage({ items: [threadSummary({ category_scores: WIDE_CATEGORY_SCORES })] }),
+      ),
+    );
+    renderApp('/threads');
+
+    const chart = within(await screen.findByRole('group', { name: 'Category probabilities' }));
+    expect(await chart.findByText('Quote( Extend)')).toBeInTheDocument();
+    expect(chart.getByText('35%')).toBeInTheDocument();
+    expect(chart.getByText('20%')).toBeInTheDocument();
+    expect(chart.getAllByRole('listitem')).toHaveLength(3);
+    expect(chart.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('shows the assigned customer, and Unassigned while the rules disagree', async () => {

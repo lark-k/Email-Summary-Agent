@@ -46,6 +46,11 @@ def test_scopes_combine_with_or_across_and_within_each_dimension(
     _classify(db_session, demo_sales, demo, None)
     _classify(db_session, quote_support, quote, contoso.id)
     _classify(db_session, both, quote, contoso.id)
+    scores = [{"code": "quote_new", "probability": 0.55}, {"code": "demo", "probability": 0.45}]
+    classification = db_session.scalars(
+        select(Classification).where(Classification.thread_id == both)
+    ).one()
+    classification.category_scores = scores
     before = ok(api.get("/api/configs"))["active"]["content_hash"]
     viewer = add_user(db_session, "viewer@example.com")
     only_sales = ok(
@@ -62,7 +67,9 @@ def test_scopes_combine_with_or_across_and_within_each_dimension(
         201,
     )
     scope = db_session.get_one(DepartmentScope, only_sales["id"])
-    assert ok(api.get(f"/api/threads/{both}"))["message_count"] == 2
+    admin_detail = ok(api.get(f"/api/threads/{both}"))
+    assert admin_detail["message_count"] == 2
+    assert admin_detail["category_scores"] == scores
     assert api.post("/api/auth/login", json={"email": viewer.email}).status_code == 200
 
     assert _subjects(api, "/api/threads") == ["Both groups", "Sales quote"]
@@ -72,6 +79,9 @@ def test_scopes_combine_with_or_across_and_within_each_dimension(
     assert [group["address"] for group in detail["groups"]] == [SALES]
     assert detail["category"] == "quote_new"
     assert detail["message_count"] == 1
+    assert detail["category_scores"] == scores[:1]
+    visible = ok(api.get("/api/threads"))["items"]
+    assert next(item for item in visible if item["id"] == both)["category_scores"] == scores[:1]
     assert [row["rfc_message_id"] for row in detail["messages"]] == ["<both@x>"]
     overview = ok(api.get("/api/overview", params={"date": "2026-11-02"}))
     assert overview["total"] == 2

@@ -381,6 +381,9 @@
     "range": "第 {{first}}–{{last}} 条，共 {{total}} 条",
     "pending": "尚未分类",
     "needsReview": "待复核",
+    "categoryScores": "类别概率",
+    "confidenceOnly": "仅有置信度",
+    "sortScoresByConfidence": "按记录的置信度排序",
     "unknownGroup": "未知 Group",
     "noSubject": "（无主题）",
     "unknownCustomer": "未知发件人",
@@ -510,8 +513,7 @@
       "ask": "对方诉求：",
       "signals": "信号",
       "confidence": "置信度 {{value}}",
-      "noConfidence": "暂无置信度",
-      "confidenceLabel": "置信度"
+      "noConfidence": "暂无置信度"
     },
     "messages": {
       "title_one": "{{count}} 封邮件",

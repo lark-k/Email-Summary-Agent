@@ -115,6 +115,12 @@
   min-width: 0;
 }
 
+.summaryScores {
+  align-self: flex-start;
+  flex: 0 1 min(340px, 44%);
+  min-width: min(220px, 44%);
+}
+
 .summaryHead {
   display: flex;
   align-items: center;
@@ -1135,7 +1141,13 @@
   }
 
   .summaryCard {
-    flex-direction: column-reverse;
-    align-items: flex-start;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .summaryScores {
+    align-self: stretch;
+    flex: auto;
+    min-width: 0;
   }
 }

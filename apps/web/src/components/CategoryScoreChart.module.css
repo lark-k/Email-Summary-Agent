@@ -1,0 +1,73 @@
+.chart {
+  --score-text: var(--color-ink);
+  --score-track: var(--color-border-soft);
+  --score-fill: var(--color-primary);
+  --score-secondary: #a59bf2;
+  min-width: 0;
+  color: var(--score-text);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.chart[data-inverse] {
+  --score-text: #fff;
+  --score-track: rgba(255, 255, 255, 0.2);
+  --score-fill: #fff;
+  --score-secondary: #c9c1ff;
+  width: 100%;
+  padding: 13px 15px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 12px;
+  background: rgba(20, 13, 73, 0.24);
+  font-size: 13px;
+}
+
+.title {
+  margin: 0 0 9px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.scores {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.score {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+  row-gap: 3px;
+  align-items: baseline;
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+.value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.track {
+  grid-column: 1 / -1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--score-track);
+}
+
+.bar {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--score-secondary);
+}
+
+.score[data-leading] .bar {
+  background: var(--score-fill);
+}

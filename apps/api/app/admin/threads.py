@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import ColumnElement, case, false, func, or_, select
 from sqlalchemy.orm import Session, load_only, selectinload
 
-from app.access import can_see_thread, limit_threads, load_access, visible_messages
+from app.access import Access, can_see_thread, limit_threads, load_access, visible_messages
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import (
     GroupInfo,
@@ -35,7 +35,14 @@ from app.admin.common import (
 )
 from app.core.errors import AppError, ErrorCode
 from app.learning.catalog import official_codes
-from app.models import Category, Classification, Customer, Message, MessageGroup, Thread
+from app.models import (
+    Category,
+    Classification,
+    Customer,
+    Message,
+    MessageGroup,
+    Thread,
+)
 from app.models.category import UNCLASSIFIED_CODE
 from app.models.enums import (
     AssignmentSource,
@@ -108,6 +115,11 @@ class ThreadCustomerUpdate(BaseModel):
     customer_id: int | None
 
 
+class CategoryScore(BaseModel):
+    code: str
+    probability: float
+
+
 class ThreadSummary(BaseModel):
     id: int
     subject: str | None
@@ -126,6 +138,7 @@ class ThreadSummary(BaseModel):
     pending: bool
     needs_review: bool
     confidence: float | None
+    category_scores: list[CategoryScore]
     summary_en: str | None
     summary_zh: str | None
     last_customer_message_at: datetime | None
@@ -236,8 +249,18 @@ def _customer_names(session: Session, threads: Sequence[Thread]) -> dict[int, st
     return dict(rows.all())
 
 
+def _score_codes(session: Session, access: Access) -> set[str] | None:
+    if access.category_ids is None:
+        return None
+    return set(session.scalars(select(Category.code).where(Category.id.in_(access.category_ids))))
+
+
 def _summary_fields(
-    thread: Thread, unclassified: Category, names: dict[int, str], access
+    thread: Thread,
+    unclassified: Category,
+    names: dict[int, str],
+    access: Access,
+    score_codes: set[str] | None,
 ) -> dict[str, Any]:
     row = thread.classification
     category = (row.category if row is not None else None) or unclassified
@@ -257,6 +280,11 @@ def _summary_fields(
         "pending": row is None or row.category_id is None,
         "needs_review": row.needs_review if row is not None else False,
         "confidence": row.confidence if row is not None else None,
+        "category_scores": [
+            score
+            for score in (row.category_scores if row is not None else [])
+            if score_codes is None or score["code"] in score_codes
+        ],
         "summary_en": row.summary_en if row is not None else None,
         "summary_zh": row.summary_zh if row is not None else None,
         "last_customer_message_at": thread.last_customer_message_at,
@@ -285,7 +313,7 @@ def list_threads(
     conditions: Sequence[ColumnElement[bool]],
     paging: Paging,
     order_by: Sequence[ColumnElement[Any]] = LATEST_FIRST,
-    access,
+    access: Access,
 ) -> Page[ThreadSummary]:
     base = limit_threads(
         select(Thread.id)
@@ -314,15 +342,17 @@ def list_threads(
     ).all()
     unclassified = _unclassified(session)
     names = _customer_names(session, threads)
+    score_codes = _score_codes(session, access)
     return paging.wrap(
-        [ThreadSummary(**_summary_fields(t, unclassified, names, access)) for t in threads],
+        [
+            ThreadSummary(**_summary_fields(t, unclassified, names, access, score_codes))
+            for t in threads
+        ],
         count_rows(session, base),
     )
 
 
-def thread_detail(session: Session, thread_id: int, access=None) -> ThreadDetail:
-    from app.access import Access
-
+def thread_detail(session: Session, thread_id: int, access: Access | None = None) -> ThreadDetail:
     if access is None:
         unclassified = session.scalar(select(Category.id).where(Category.code == UNCLASSIFIED_CODE))
         access = Access.allow_all(unclassified or 0)
@@ -342,8 +372,9 @@ def thread_detail(session: Session, thread_id: int, access=None) -> ThreadDetail
     names = _customer_names(session, [thread])
     messages = visible_messages(thread.messages, access)
     allowed = None if access.unrestricted else access.group_ids
+    score_codes = _score_codes(session, access)
     return ThreadDetail(
-        **_summary_fields(thread, _unclassified(session), names, access),
+        **_summary_fields(thread, _unclassified(session), names, access, score_codes),
         claimed_at=thread.claimed_at,
         first_message_at=thread.first_message_at,
         classification=ClassificationDetail.model_validate(row) if row is not None else None,

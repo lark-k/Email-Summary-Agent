@@ -69,6 +69,7 @@ class TestList:
             "pending": False,
             "needs_review": False,
             "confidence": 0.9,
+            "category_scores": [],
             "summary_en": "Wants a quote.",
             "summary_zh": "询价。",
             "last_customer_message_at": "2026-11-02T04:00:00Z",
@@ -266,6 +267,7 @@ class TestDetail:
         assert [g["address"] for g in first["groups"]] == [SALES]
         assert [g["address"] for g in second["groups"]] == [SUPPORT]
         assert first["exclusion"] is None
+        assert body["category_scores"] == []
         assert body["classification"] == {
             "confidence": 0.9,
             "is_marketing": False,
@@ -280,6 +282,31 @@ class TestDetail:
             "examples_used": [],
             "updated_at": body["classification"]["updated_at"],
         }
+
+    def test_list_and_detail_return_the_same_category_probabilities(
+        self, viewer: TestClient, db_session: Session
+    ) -> None:
+        thread_id = thread_of(db_session, "<i@x>")
+        scores = [
+            {"code": "inquiry", "probability": 0.75},
+            {"code": "demo", "probability": 0.15},
+            {"code": "quote_new", "probability": 0.07},
+            {"code": "quote_extend", "probability": 0.03},
+        ]
+        db_session.execute(
+            update(Classification)
+            .where(Classification.thread_id == thread_id)
+            .values(confidence=0.75, category_scores=scores)
+        )
+
+        response = viewer.get(f"/api/threads/{thread_id}")
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["confidence"] == 0.75
+        assert body["category_scores"] == scores
+        item = next(item for item in page(viewer)["items"] if item["id"] == thread_id)
+        assert item["category_scores"] == scores
+        assert item["confidence"] == 0.75
 
     def test_includes_internal_replies(self, viewer: TestClient, db_session: Session) -> None:
         body = viewer.get(f"/api/threads/{thread_of(db_session, '<q@x>')}").json()

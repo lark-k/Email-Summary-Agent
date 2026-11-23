@@ -89,6 +89,7 @@ def test_unknown_group_only_by_default(admin: TestClient, groups: dict[str, Mail
 
     (item,) = body["items"]
     assert item["subject"] == "Demo elsewhere"
+    assert item["category_scores"] == []
     assert (item["reasons"], item["risk"], item["groups"]) == (["unknown_group"], 0.4, [])
     assert body["counts"] == NONE | {"unknown_group": 1}
     assert (body["total"], body["page"], body["page_size"]) == (1, 1, 20)
@@ -96,6 +97,22 @@ def test_unknown_group_only_by_default(admin: TestClient, groups: dict[str, Mail
 
 @pytest.mark.usefixtures("flagged")
 class TestQueue:
+    def test_unclassified_keeps_its_business_category_scores(
+        self, admin: TestClient, db_session: Session
+    ) -> None:
+        scores = [
+            {"code": "quote_new", "probability": 0.46},
+            {"code": "quote_extend", "probability": 0.41},
+            {"code": "demo", "probability": 0.13},
+        ]
+        classify_as(db_session, "<q@x>", category_scores=scores, confidence=0.46)
+
+        items = queue(admin, reason="unclassified")["items"]
+        item = next(item for item in items if item["subject"] == "Quote")
+        assert item["category"] == "unclassified"
+        assert item["category_scores"] == scores
+        assert item["confidence"] == 0.46
+
     def test_most_likely_wrong_first(self, admin: TestClient) -> None:
         items = queue(admin)["items"]
 

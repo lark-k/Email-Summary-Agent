@@ -258,6 +258,16 @@
   font-weight: 550;
 }
 
+.categoryCell {
+  display: grid;
+  justify-items: start;
+  gap: 7px;
+}
+
+.categoryCell > div {
+  width: 100%;
+}
+
 @media (max-width: 768px) {
   .groupSelect {
     width: auto;

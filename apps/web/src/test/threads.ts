@@ -1,7 +1,7 @@
 import type { Page } from '@/api/client';
 import type { CustomerItem } from '@/api/customers';
 import type { CategoryItem } from '@/api/settings';
-import type { MessageDetail, ThreadDetail, ThreadSummary } from '@/api/threads';
+import type { CategoryScore, MessageDetail, ThreadDetail, ThreadSummary } from '@/api/threads';
 
 const SUPPORT = { id: 1, address: 'support@example.com', name: 'Support' };
 const SALES = { id: 2, address: 'sales@example.com', name: 'Sales' };
@@ -40,6 +40,25 @@ export const CATEGORY_PRIORITIES = [
   { category: 'unclassified', category_name: 'Unclassified', priority: 'medium' },
 ];
 
+export const CLOSE_CATEGORY_SCORES: CategoryScore[] = [
+  { code: 'quote_new', probability: 0.46 },
+  { code: 'quote_extend', probability: 0.41 },
+  { code: 'demo', probability: 0.13 },
+];
+
+export const WIDE_CATEGORY_SCORES: CategoryScore[] = [
+  { code: 'quote_extend', probability: 0.35 },
+  { code: 'quote_new', probability: 0.2 },
+  { code: 'demo', probability: 0.15 },
+  { code: 'legacy', probability: 0.15 },
+  { code: 'renewal', probability: 0.15 },
+];
+
+const CATEGORY_NAMES_ZH: Record<string, string> = {
+  quote_new: '报价新单',
+  quote_extend: '报价续期',
+};
+
 /**
  * The catalog behind the filters: the categories above, plus one added but not activated
  * yet and one archived for good, which filters leave out.
@@ -49,7 +68,7 @@ export const CATEGORIES: CategoryItem[] = [
     id: position + 1,
     code: row.category,
     name: row.category_name,
-    name_zh: '',
+    name_zh: CATEGORY_NAMES_ZH[row.category] ?? '',
     description_en: '',
     description_zh: '',
     sort_order: position,
@@ -86,6 +105,7 @@ export function threadSummary(overrides: Partial<ThreadSummary> = {}): ThreadSum
     pending: false,
     needs_review: false,
     confidence: 0.92,
+    category_scores: [],
     summary_en: 'Asks for a renewal quote for 50 seats.',
     summary_zh: '询问 50 个席位的续费报价。',
     last_customer_message_at: '2026-11-12T02:30:00Z',

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Query
 from sqlalchemy import ColumnElement, Float, and_, case, cast, false, func, literal, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.access import load_access
+from app.access import Access, load_access
 from app.admin.auth import AdminUser, DbSession
 from app.admin.common import (
     Page,
@@ -30,6 +30,7 @@ from app.admin.threads import (
     ThreadSummary,
     _customer_names,
     _message_options,
+    _score_codes,
     _summary_fields,
     _unclassified,
 )
@@ -130,7 +131,7 @@ def review_queue(
     paging: Paging,
     group_id: int | None = None,
     reasons: list[QueueReason] | None = None,
-    access=None,
+    access: Access,
 ) -> ReviewPage:
     unclassified = _unclassified(session)
     disagreements = _disagreements(session)
@@ -141,7 +142,7 @@ def review_queue(
     ]
     if group_id is not None:
         scope.append(Thread.id.in_(threads_in_group(get_group(session, group_id).id)))
-    if access is not None and not access.unrestricted:
+    if not access.unrestricted:
         from app.access import visible_thread_ids
 
         scope.append(Thread.id.in_(visible_thread_ids(access)))
@@ -183,9 +184,10 @@ def review_queue(
     )
     rows = session.execute(paging.apply(query)).all()
     names = _customer_names(session, [row.Thread for row in rows])
+    score_codes = _score_codes(session, access)
     items = [
         ReviewItem(
-            **_summary_fields(row.Thread, unclassified, names, access),
+            **_summary_fields(row.Thread, unclassified, names, access, score_codes),
             reasons=_ordered(
                 [r for r in QueueReason if row._mapping[r]],
                 row.Thread,

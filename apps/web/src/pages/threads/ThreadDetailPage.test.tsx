@@ -8,7 +8,14 @@ import i18n from '@/i18n';
 import { annotationPage } from '@/test/annotations';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { renderApp } from '@/test/renderApp';
-import { CUSTOMERS, message, threadDetail } from '@/test/threads';
+import {
+  CATEGORIES,
+  CLOSE_CATEGORY_SCORES,
+  CUSTOMERS,
+  message,
+  threadDetail,
+  WIDE_CATEGORY_SCORES,
+} from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'viewer', language: 'en' };
 
@@ -19,6 +26,7 @@ function api(thread: Route = () => jsonResponse(threadDetail()), language = 'en'
     '/api/me': () => jsonResponse({ ...PROFILE, language }),
     '/api/auth/config': () => jsonResponse({ mode: 'dev' }),
     '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
+    '/api/categories': () => jsonResponse(CATEGORIES),
     '/api/threads/7': thread,
     '/api/threads/7/annotations': () => jsonResponse(annotationPage([])),
   });
@@ -45,6 +53,8 @@ describe('thread detail page', () => {
     expect(within(summary).getByText('Awaiting reply')).toBeInTheDocument();
     expect(within(summary).getByText('Mentions an amount')).toBeInTheDocument();
     expect(within(summary).getByRole('img', { name: 'Confidence 92%' })).toBeInTheDocument();
+    expect(within(summary).getByText('Confidence only')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Category probabilities' })).not.toBeInTheDocument();
 
     const model = region('Model output');
     expect(within(model).getByText('Quote( Extend)')).toBeInTheDocument();
@@ -59,6 +69,50 @@ describe('thread detail page', () => {
       within(region('Reference examples')).getByText(/once example retrieval is turned on/),
     ).toBeInTheDocument();
     expect(within(region('Timeline')).getByText('First message')).toBeInTheDocument();
+  });
+
+  it('shows the probabilities in the summary for an unclassified thread', async () => {
+    api(() =>
+      jsonResponse(
+        threadDetail({
+          category: 'unclassified',
+          category_name: 'Unclassified',
+          category_scores: CLOSE_CATEGORY_SCORES,
+        }),
+      ),
+    );
+    renderApp('/threads/7');
+
+    const chart = await screen.findByRole('group', { name: 'Category probabilities' });
+    expect(region(/^Summary/)).toContainElement(chart);
+    expect(await within(chart).findByText('Quote( New)')).toBeInTheDocument();
+    expect(within(chart).getByText('46%')).toBeInTheDocument();
+    expect(within(chart).getByText('41%')).toBeInTheDocument();
+    expect(within(chart).getByText('13%')).toBeInTheDocument();
+    expect(within(region('Model output')).getByText('Unclassified')).toBeInTheDocument();
+    expect(within(region(/^Summary/)).queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it('shows only the three highest scores even for a high-confidence result', async () => {
+    api(() =>
+      jsonResponse(
+        threadDetail({
+          confidence: 0.92,
+          category_scores: [
+            { code: 'demo', probability: 0.92 },
+            { code: 'quote_extend', probability: 0.04 },
+            { code: 'quote_new', probability: 0.02 },
+            ...WIDE_CATEGORY_SCORES.slice(3).map((score) => ({ ...score, probability: 0.01 })),
+          ],
+        }),
+      ),
+    );
+    renderApp('/threads/7');
+
+    const chart = within(await screen.findByRole('group', { name: 'Category probabilities' }));
+    expect(chart.getByText('92%')).toBeInTheDocument();
+    expect(chart.getAllByRole('listitem')).toHaveLength(3);
+    expect(chart.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('compares the original body with what cleaning kept', async () => {

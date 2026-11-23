@@ -381,6 +381,9 @@
     "range": "{{first}}–{{last}} of {{total}}",
     "pending": "Not classified yet",
     "needsReview": "Needs review",
+    "categoryScores": "Category probabilities",
+    "confidenceOnly": "Confidence only",
+    "sortScoresByConfidence": "Sort by recorded confidence",
     "unknownGroup": "Unknown group",
     "noSubject": "(no subject)",
     "unknownCustomer": "Unknown sender",
@@ -510,8 +513,7 @@
       "ask": "Asks for:",
       "signals": "Signals",
       "confidence": "Confidence {{value}}",
-      "noConfidence": "No confidence yet",
-      "confidenceLabel": "confidence"
+      "noConfidence": "No confidence yet"
     },
     "messages": {
       "title_one": "{{count}} message",

@@ -2,6 +2,7 @@ import { Quote, Sparkles, Target } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import type { ThreadDetail } from '@/api/threads';
+import { CategoryScoreChart } from '@/components/CategoryScoreChart';
 import { Panel } from '@/components/Panel';
 import { isSignal } from '@/i18n/codes';
 import { useFormat } from '@/i18n/format';
@@ -33,6 +34,7 @@ export function SummaryCard({
   const summary = preferred || fallback;
   const shownLanguage = preferred ? language : language === 'zh-CN' ? 'en' : 'zh-CN';
   const confidence = row?.confidence ?? null;
+  const scores = thread.category_scores ?? [];
 
   return (
     <Panel index={0} tone="accent" className={styles.summaryCard} aria-labelledby="thread-summary">
@@ -78,34 +80,46 @@ export function SummaryCard({
           </ul>
         )}
       </div>
-      <div
-        className={styles.ring}
-        role="img"
-        aria-label={
-          confidence === null
-            ? t('threadDetail.summary.noConfidence')
-            : t('threadDetail.summary.confidence', { value: format.percent(confidence) })
-        }
-        data-review={thread.needs_review || undefined}
-      >
-        <svg viewBox="0 0 72 72" aria-hidden="true">
-          <circle cx="36" cy="36" r={RING_RADIUS} className={styles.ringTrack} />
-          <circle
-            cx="36"
-            cy="36"
-            r={RING_RADIUS}
-            className={styles.ringValue}
-            strokeDasharray={RING_LENGTH}
-            strokeDashoffset={RING_LENGTH * (1 - (confidence ?? 0))}
-          />
-        </svg>
-        <span className={styles.ringLabel}>
-          <strong className="tabular">
-            {confidence === null ? '–' : format.percent(confidence)}
-          </strong>
-          <span>{t('threadDetail.summary.confidenceLabel')}</span>
-        </span>
-      </div>
+      {scores.length > 0 ? (
+        <div className={styles.summaryScores}>
+          <CategoryScoreChart scores={scores} inverse />
+        </div>
+      ) : (
+        <div
+          className={styles.ring}
+          role="img"
+          aria-label={
+            confidence === null
+              ? t('threadDetail.summary.noConfidence')
+              : t('threadDetail.summary.confidence', { value: format.percent(confidence) })
+          }
+          data-review={thread.needs_review || undefined}
+        >
+          <svg viewBox="0 0 72 72" aria-hidden="true">
+            <circle cx="36" cy="36" r={RING_RADIUS} className={styles.ringTrack} />
+            <circle
+              cx="36"
+              cy="36"
+              r={RING_RADIUS}
+              className={styles.ringValue}
+              strokeDasharray={RING_LENGTH}
+              strokeDashoffset={RING_LENGTH * (1 - (confidence ?? 0))}
+            />
+          </svg>
+          <span className={styles.ringLabel}>
+            <strong className="tabular">
+              {confidence === null ? '–' : format.percent(confidence)}
+            </strong>
+            <span>
+              {t(
+                confidence === null
+                  ? 'threadDetail.summary.noConfidence'
+                  : 'threads.confidenceOnly',
+              )}
+            </span>
+          </span>
+        </div>
+      )}
     </Panel>
   );
 }

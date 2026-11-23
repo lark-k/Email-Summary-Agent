@@ -40,6 +40,8 @@ export interface ThreadSummary {
   pending: boolean;
   needs_review: boolean;
   confidence: number | null;
+  /** Visible classifier choices, highest probability first. */
+  category_scores: CategoryScore[];
   summary_en: string | null;
   summary_zh: string | null;
   last_customer_message_at: string | null;
@@ -86,6 +88,11 @@ export interface ExampleUsed {
   category_name?: string;
   subject?: string | null;
   [key: string]: unknown;
+}
+
+export interface CategoryScore {
+  code: string;
+  probability: number;
 }
 
 export interface ClassificationDetail {

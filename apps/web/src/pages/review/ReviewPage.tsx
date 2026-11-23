@@ -28,6 +28,7 @@ import { QUEUE_REASONS, useReviewQueue } from '@/api/review';
 import { useIsAdmin } from '@/api/session';
 import { useGroups } from '@/api/settings';
 import { describeError } from '@/app/errorMessage';
+import { CategoryScoreChart } from '@/components/CategoryScoreChart';
 import { ListEmpty, ListFilters, ListHead, ListPanel } from '@/components/ListPanel';
 import listStyles from '@/components/ListPanel.module.css';
 import { PageHeader } from '@/components/PageHeader';
@@ -302,9 +303,11 @@ function ReviewTable({
                 <li className={styles.chip} data-reason={reason}>
                   <Icon size={12} aria-hidden="true" />
                   {t(`review.reasons.${reason}`)}
-                  {reason === 'low_confidence' && item.confidence !== null && (
-                    <span className={styles.chipValue}>{format.percent(item.confidence)}</span>
-                  )}
+                  {reason === 'low_confidence' &&
+                    !item.category_scores?.length &&
+                    item.confidence !== null && (
+                      <span className={styles.chipValue}>{format.percent(item.confidence)}</span>
+                    )}
                 </li>
               </Tooltip>
             );
@@ -315,9 +318,12 @@ function ReviewTable({
     {
       key: 'category',
       title: t('review.columns.category'),
-      width: 170,
+      width: 225,
       render: (_, item) => (
-        <CategoryTag code={item.category} name={item.category_name} pending={item.pending} />
+        <div className={styles.categoryCell}>
+          <CategoryTag code={item.category} name={item.category_name} pending={item.pending} />
+          {!!item.category_scores?.length && <CategoryScoreChart scores={item.category_scores} />}
+        </div>
       ),
     },
     {
@@ -379,7 +385,7 @@ function ReviewTable({
       columns={columns}
       dataSource={items}
       loading={loading}
-      scroll={{ x: 1120 }}
+      scroll={{ x: 1175 }}
       onRow={(item) => ({
         onClick: (event) => openRow(event, item),
         className: `${styles.row} ${styles[riskLevel(item.risk)]}`,

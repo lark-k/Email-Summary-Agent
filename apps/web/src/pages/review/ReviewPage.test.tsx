@@ -8,7 +8,13 @@ import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
 import { QUEUE, reviewItem, reviewPage } from '@/test/review';
-import { CATEGORIES, message, threadDetail } from '@/test/threads';
+import {
+  CATEGORIES,
+  CLOSE_CATEGORY_SCORES,
+  message,
+  threadDetail,
+  WIDE_CATEGORY_SCORES,
+} from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'admin', language: 'en' };
 
@@ -48,6 +54,41 @@ const backLink = () =>
   screen.getAllByRole('link', { name: 'Review queue' }).find((link) => !link.closest('nav'))!;
 
 describe('review queue page', () => {
+  it('shows at most three category probabilities for unclassified and wide-gap results', async () => {
+    await act(() => i18n.changeLanguage('zh-CN'));
+    api({
+      language: 'zh-CN',
+      queue: () =>
+        jsonResponse(
+          reviewPage([
+            { ...QUEUE[0]!, confidence: 0.46, category_scores: CLOSE_CATEGORY_SCORES },
+            reviewItem({
+              confidence: 0.35,
+              category_scores: WIDE_CATEGORY_SCORES,
+            }),
+          ]),
+        ),
+    });
+    renderApp('/review');
+
+    await screen.findByText('Question about invoices');
+    expect(row('Question about invoices')).toHaveTextContent('Unclassified');
+    const unclassified = within(
+      within(row('Question about invoices')).getByRole('group', { name: '类别概率' }),
+    );
+    expect(await unclassified.findByText('报价新单')).toBeInTheDocument();
+    expect(unclassified.getByText('46%')).toBeInTheDocument();
+    expect(unclassified.getAllByRole('listitem')).toHaveLength(3);
+
+    const wide = within(
+      within(row('Renewal quote for 50 seats')).getByRole('group', { name: '类别概率' }),
+    );
+    expect(wide.getByText('35%')).toBeInTheDocument();
+    expect(wide.getByText('20%')).toBeInTheDocument();
+    expect(wide.getAllByRole('listitem')).toHaveLength(3);
+    expect(wide.queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('ranks threads by risk, with their reasons and the count of each reason', async () => {
     const fetchMock = api();
     renderApp('/review');
