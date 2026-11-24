@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -289,5 +289,36 @@ describe('threads page', () => {
     expect(within(first!).getByText('3 封邮件')).toBeInTheDocument();
     expect(within(second!).getByText('已回复')).toBeInTheDocument();
     expect(screen.getByText('按最新客户来信排序')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '主题、发件人或摘要' })).toBeInTheDocument();
+  });
+
+  it('puts a subject, sender or summary search in the address', async () => {
+    const fetchMock = api();
+    const { router } = renderApp('/threads');
+    await screen.findByRole('link', { name: 'Renewal quote for 50 seats' });
+
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Subject, sender, or summary' }),
+      'renewal',
+    );
+
+    await waitFor(() => expect(router.state.location.search).toBe('?q=renewal'));
+    expect(requests(fetchMock).at(-1)).toEqual({ ...FIRST_PAGE, q: 'renewal' });
+  });
+
+  it('waits for a Chinese character before searching', async () => {
+    const fetchMock = api();
+    const { router } = renderApp('/threads');
+    const box = await screen.findByRole('textbox', { name: 'Subject, sender, or summary' });
+
+    fireEvent.compositionStart(box);
+    fireEvent.change(box, { target: { value: 'da' } });
+    expect(router.state.location.search).toBe('');
+    expect(requests(fetchMock).every((query) => query.q === undefined)).toBe(true);
+
+    fireEvent.change(box, { target: { value: '大' } });
+    fireEvent.compositionEnd(box);
+    await waitFor(() => expect(router.state.location.search).toBe('?q=%E5%A4%A7'));
+    expect(requests(fetchMock).at(-1)).toEqual({ ...FIRST_PAGE, q: '大' });
   });
 });

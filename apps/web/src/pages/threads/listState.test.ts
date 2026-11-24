@@ -15,6 +15,7 @@ describe('thread list state', () => {
       needsReview: false,
       dateFrom: undefined,
       dateTo: undefined,
+      q: '',
       sort: 'last_customer_message_at',
       order: 'desc',
       page: 1,
@@ -26,7 +27,7 @@ describe('thread list state', () => {
   it('round-trips every filter, the sort and the page', () => {
     const query =
       'group=2&customer=7&category=demo&category=quote_new&priority=high&status=new' +
-      '&status=reopened&review=1&from=2026-11-01&to=2026-11-12&sort=confidence&order=asc' +
+      '&status=reopened&review=1&from=2026-11-01&to=2026-11-12&q=renewal&sort=confidence&order=asc' +
       '&page=3&size=50';
 
     const state = read(query);
@@ -40,13 +41,14 @@ describe('thread list state', () => {
       needsReview: true,
       dateFrom: '2026-11-01',
       dateTo: '2026-11-12',
+      q: 'renewal',
       sort: 'confidence',
       order: 'asc',
       page: 3,
       pageSize: 50,
     });
     expect(writeListState(state).toString()).toBe(query);
-    expect(activeFilters(state)).toBe(9);
+    expect(activeFilters(state)).toBe(10);
   });
 
   it('reads the unassigned threads as a customer of their own', () => {

@@ -129,6 +129,8 @@ export interface ThreadListParams {
   /** Local business days, both included. */
   dateFrom?: string;
   dateTo?: string;
+  /** Subject, sender or summary. Blank means the list is not searched. */
+  q?: string;
   sort?: ThreadSort;
   order?: SortOrder;
   page?: number;
@@ -156,6 +158,7 @@ export function useThreads(params: ThreadListParams) {
           needs_review: params.needsReview || undefined,
           date_from: params.dateFrom,
           date_to: params.dateTo,
+          q: params.q?.trim() || undefined,
           sort: params.sort,
           order: params.order,
           page: params.page,

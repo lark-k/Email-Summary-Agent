@@ -12,7 +12,7 @@ import { StatusScreen } from '@/components/StatusScreen';
 
 import type { ListState } from './listState';
 import { activeFilters, NO_FILTERS, readListState, writeListState } from './listState';
-import { ThreadFilters } from './ThreadFilters';
+import { ThreadFilters, ThreadSearch } from './ThreadFilters';
 import styles from './ThreadsPage.module.css';
 import { ThreadTable } from './ThreadTable';
 
@@ -50,6 +50,7 @@ export function ThreadsPage() {
             </h2>
             <p className={styles.sortHint}>{t(`threads.sortedBy.${state.sort}.${state.order}`)}</p>
           </div>
+          <ThreadSearch value={state.q} onChange={(q) => update({ q })} />
           <Tooltip title={t('threads.refresh')}>
             <Button
               type="text"

@@ -1,6 +1,8 @@
-import { Button, DatePicker, Select } from 'antd';
+import { Button, DatePicker, Input, Select } from 'antd';
 import dayjs from 'dayjs';
-import { CalendarRange, Flag, Users, X } from 'lucide-react';
+import { CalendarRange, Flag, Search, Users, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { CompositionEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { Priority } from '@/api/overview';
@@ -17,6 +19,55 @@ import styles from './ThreadsPage.module.css';
 
 const ALL_GROUPS = 0;
 const DAY = 'YYYY-MM-DD';
+
+/** Search stays out of the filter row. Pinyin is kept until a character is chosen. */
+export function ThreadSearch({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (q: string) => void;
+}) {
+  const { t } = useTranslation();
+  const composing = useRef(false);
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    if (!composing.current) setDraft(value);
+  }, [value]);
+
+  const commit = (next: string) => {
+    setDraft(next);
+    if (next !== value) onChange(next);
+  };
+
+  return (
+    <Input
+      className={styles.search}
+      value={draft}
+      allowClear
+      maxLength={200}
+      placeholder={t('threads.filters.search')}
+      aria-label={t('threads.filters.search')}
+      prefix={<Search size={15} className={styles.selectIcon} aria-hidden="true" />}
+      onCompositionStart={() => {
+        composing.current = true;
+      }}
+      onCompositionEnd={(event: CompositionEvent<HTMLInputElement>) => {
+        composing.current = false;
+        commit(event.currentTarget.value);
+      }}
+      onChange={(event) => {
+        const next = event.target.value;
+        if (composing.current) {
+          setDraft(next);
+          return;
+        }
+        commit(next);
+      }}
+    />
+  );
+}
 
 interface ThreadFiltersProps {
   value: Filters;

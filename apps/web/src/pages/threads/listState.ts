@@ -20,6 +20,8 @@ export interface ListState {
   needsReview: boolean;
   dateFrom: string | undefined;
   dateTo: string | undefined;
+  /** Keyword for the subject, sender and summaries. Empty when the list is not searched. */
+  q: string;
   sort: ThreadSort;
   order: SortOrder;
   page: number;
@@ -36,6 +38,7 @@ export type Filters = Pick<
   | 'needsReview'
   | 'dateFrom'
   | 'dateTo'
+  | 'q'
 >;
 
 /** The list state of an address; anything malformed falls back to its default. */
@@ -51,6 +54,7 @@ export function readListState(search: URLSearchParams): ListState {
     needsReview: search.get('review') === '1',
     dateFrom,
     dateTo,
+    q: search.get('q') ?? '',
     sort: SORTS.includes(sort as ThreadSort) ? (sort as ThreadSort) : DEFAULT_SORT,
     order: search.get('order') === 'asc' ? 'asc' : DEFAULT_ORDER,
     page: positive(search.get('page')) ?? 1,
@@ -69,6 +73,7 @@ export function writeListState(state: ListState): URLSearchParams {
   if (state.needsReview) search.set('review', '1');
   if (state.dateFrom) search.set('from', state.dateFrom);
   if (state.dateTo) search.set('to', state.dateTo);
+  if (state.q.trim()) search.set('q', state.q);
   if (state.sort !== DEFAULT_SORT || state.order !== DEFAULT_ORDER) {
     search.set('sort', state.sort);
     search.set('order', state.order);
@@ -86,7 +91,8 @@ export function activeFilters(state: Filters): number {
     state.priorities.length +
     state.statuses.length +
     (state.needsReview ? 1 : 0) +
-    (state.dateFrom || state.dateTo ? 1 : 0)
+    (state.dateFrom || state.dateTo ? 1 : 0) +
+    (state.q.trim() ? 1 : 0)
   );
 }
 
@@ -99,4 +105,5 @@ export const NO_FILTERS: Filters = {
   needsReview: false,
   dateFrom: undefined,
   dateTo: undefined,
+  q: '',
 };

@@ -409,6 +409,7 @@
     },
     "filters": {
       "label": "Thread filters",
+      "search": "Subject, sender, or summary",
       "dates": "Business days",
       "from": "From",
       "to": "To",
@@ -423,6 +424,8 @@
       "hint": "Threads appear here once mail is imported and processed.",
       "filtered": "No threads match these filters",
       "filteredHint": "Try a wider date range or fewer filters.",
+      "searched": "No threads match this search",
+      "searchedHint": "It looks at the subject, sender and summary, not the original message.",
       "clear": "Clear filters"
     },
     "error": {

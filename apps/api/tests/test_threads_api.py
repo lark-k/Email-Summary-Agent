@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from app.models import Classification, MailGroup
+from app.models import Classification, MailGroup, Message
 from app.models.enums import UserRole
 from tests.api_utils import SALES, SUPPORT, seed_threads, sign_in, thread_of
 from tests.test_classify import prepare
@@ -140,6 +140,32 @@ class TestList:
 
     def test_total_follows_the_filters(self, viewer: TestClient) -> None:
         assert page(viewer, category="demo", page_size=1)["total"] == 2
+
+
+@pytest.mark.usefixtures("groups")
+class TestSearch:
+    def test_matches_subject_sender_and_summary_but_not_the_body(
+        self, viewer: TestClient, db_session: Session
+    ) -> None:
+        demo = thread_of(db_session, "<d@x>")
+        db_session.execute(
+            update(Message).where(Message.rfc_message_id == "<d@x>").values(from_name="Pat Buyer")
+        )
+        db_session.execute(
+            update(Classification)
+            .where(Classification.thread_id == demo)
+            .values(summary_en="A private demonstration.", summary_zh="单独演示。")
+        )
+
+        assert subjects(viewer, q="inquiry") == ["Inquiry"]
+        assert subjects(viewer, q="Pat Buyer") == ["Demo"]
+        assert subjects(viewer, q="alice@example.com") == ["Quote"]
+        assert subjects(viewer, q="单独演示") == ["Demo"]
+        assert subjects(viewer, q="SSO") == []
+        assert subjects(viewer, q="Do you support") == []
+        assert subjects(viewer, q="   ") == ALL
+        assert subjects(viewer, q="%") == []
+        assert subjects(viewer, q="inquiry", priority="low") == []
 
 
 @pytest.mark.usefixtures("groups")
