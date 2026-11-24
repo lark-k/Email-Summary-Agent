@@ -1,5 +1,6 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager
+from copy import deepcopy
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,7 @@ import pytest
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
+from pydantic import SecretStr
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -16,10 +18,42 @@ from app.connectors import FileSource, MailSource, NormalizedMessage, create_mai
 from app.core.config import Settings
 from app.delivery import SendError
 from app.digest.issue import DELIVERY_FAILED
-from app.llm import FakeLLM, LLMClient, LLMError, TokenLimitExceeded
-from app.models import AppSetting, Classification, Digest, JobRun, MailGroup, Message
-from app.models.enums import DigestPeriod, DigestStatus, JobStatus, MessageSource
-from app.pipeline.run import PipelineConfig
+from app.learning.activation import rollback_config
+from app.learning.configs import active_config, save_snapshot
+from app.llm import (
+    CategoryProbabilities,
+    ClassificationRequest,
+    Classifier,
+    FakeClassifier,
+    FakeLLM,
+    LLMClient,
+    LLMError,
+    LLMResponse,
+    OpenAICompatClient,
+    TokenLimitExceeded,
+    create_classifier,
+)
+from app.llm.jev import JevClassifier
+from app.models import (
+    AppSetting,
+    AppUser,
+    Category,
+    Classification,
+    Digest,
+    EffectiveConfig,
+    JobRun,
+    MailGroup,
+    Message,
+)
+from app.models.enums import (
+    DigestPeriod,
+    DigestStatus,
+    JobStatus,
+    MessageSource,
+    Priority,
+    UserRole,
+)
+from app.pipeline.run import PipelineConfig, prepare_messages
 from app.worker import JobContext, job_lock, run_job
 from app.worker.scheduler import create_scheduler
 from app.worker.tasks import (
@@ -48,6 +82,7 @@ from app.worker.tasks import (
     sync_job,
     watch_send_time,
 )
+from tests.api_utils import add_user
 from tests.test_classify import Recorder as BaseRecorder
 from tests.test_digest_issue import Memory, issue, mail, rule
 from tests.test_threads import at, msg
@@ -130,19 +165,26 @@ def sender() -> Memory:
 
 
 @pytest.fixture
-def make(db_engine: Engine, factory: sessionmaker[Session], clock: Clock, sender: Memory) -> Any:
+def make(
+    db_engine: Engine,
+    factory: sessionmaker[Session],
+    clock: Clock,
+    sender: Memory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Any:
     def make(
         *items: NormalizedMessage,
         source: MailSource | None = None,
         client: LLMClient | None = None,
         settings: Settings = SETTINGS,
     ) -> WorkerServices:
+        if client is not None:
+            monkeypatch.setattr("app.worker.tasks.create_llm_client", lambda *a, **kw: client)
         return WorkerServices(
             settings=settings,
             engine=db_engine,
             factory=factory,
             source=source or ListSource(*items),
-            client=client or FakeLLM(),
             sender=sender,
             config=PipelineConfig.from_settings(settings),
             clock=clock,
@@ -239,6 +281,119 @@ class TestClassifyJob:
         assert set(run.details["steps"]) == {"classify", "priority"}
         assert db_session.scalars(select(Classification)).one().priority is not None
 
+    def test_pins_both_clients_and_priority_until_the_next_run(
+        self,
+        db_engine: Engine,
+        factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        settings = SETTINGS.model_copy(
+            update={"typesafe_api_key": SecretStr("test"), "llm_api_key": SecretStr("test")}
+        )
+        calls: list[tuple[str, str, str]] = []
+
+        def distribute(
+            client: JevClassifier, request: ClassificationRequest
+        ) -> CategoryProbabilities:
+            calls.append((client.provider, client.model, ""))
+            return FakeClassifier().distribute(request)
+
+        def summarize(
+            client: OpenAICompatClient,
+            request: ClassificationRequest,
+            *,
+            errors: Sequence[str] = (),
+            decision: str | None = None,
+        ) -> LLMResponse:
+            calls.append((client.provider, client.model, decision or ""))
+            return FakeLLM().classify(request, errors=errors, decision=decision)
+
+        monkeypatch.setattr(JevClassifier, "distribute", distribute)
+        monkeypatch.setattr(OpenAICompatClient, "classify", summarize)
+        services = WorkerServices.from_settings(settings, db_engine, factory)
+        try:
+            with factory.begin() as session:
+                original = active_config(session)
+                assert original is not None
+                snapshot = deepcopy(original.snapshot)
+                snapshot["model"].update(
+                    classifier_provider="jev",
+                    classifier_model="jev-1.14.0",
+                    llm_provider="openai",
+                    llm_model="test-summary",
+                )
+                category_id = session.scalars(
+                    select(Category.id).where(Category.code == "quote_new")
+                ).one()
+                snapshot["priority"]["defaults"][str(category_id)] = Priority.HIGH.value
+                target = _restore_snapshot(session, settings, snapshot)
+
+            def create_during_switch(settings: Settings, snapshot: dict[str, Any]) -> Classifier:
+                classifier = create_classifier(settings, snapshot)
+                if classifier.provider == "jev":
+                    with factory.begin() as session:
+                        user = session.scalars(select(AppUser)).one()
+                        rollback_config(session, settings, user_id=user.id, target_id=original.id)
+                return classifier
+
+            monkeypatch.setattr("app.worker.tasks.create_classifier", create_during_switch)
+            job = _job(services, classify_job)
+            prepare_messages(factory, [quote("<changed@customer.example>")], config=services.config)
+
+            run = run_job(*job)
+
+            assert run is not None and run.processed_count == 1
+            assert calls == [("jev", "jev-1.14.0", ""), ("openai", "test-summary", "quote_new")]
+            with factory() as session:
+                changed = session.scalars(select(Classification)).one()
+                assert changed.effective_config_hash == target.content_hash
+                assert changed.category_scores
+                assert changed.priority is Priority.HIGH
+            prepare_messages(
+                factory, [quote("<restored@customer.example>")], config=services.config
+            )
+            calls.clear()
+
+            run = run_job(*job)
+
+            assert run is not None and run.processed_count == 1
+            assert calls == []
+            with factory() as session:
+                restored = session.scalars(
+                    select(Classification).where(Classification.effective_config_id == original.id)
+                ).one()
+                assert restored.effective_config_hash == original.content_hash
+                assert restored.category_scores
+                assert restored.priority is Priority.MEDIUM
+        finally:
+            services.close()
+
+    def test_fails_without_writing_a_result_when_the_new_classifier_cannot_be_created(
+        self, db_engine: Engine, factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        settings = SETTINGS.model_copy(update={"typesafe_api_key": None})
+        services = WorkerServices.from_settings(settings, db_engine, factory)
+        try:
+            with factory.begin() as session:
+                original = active_config(session)
+                assert original is not None
+                snapshot = deepcopy(original.snapshot)
+                snapshot["model"].update(classifier_provider="jev", classifier_model="jev-1.14.0")
+                _restore_snapshot(session, settings, snapshot)
+            prepare_messages(factory, [quote()], config=services.config)
+            closed: list[FakeLLM] = []
+            monkeypatch.setattr(FakeLLM, "close", lambda client: closed.append(client))
+
+            run = run_job(*_job(services, classify_job))
+
+            assert run is not None and run.status is JobStatus.FAILED
+            assert run.error_code == CLASSIFICATION_FAILED and run.processed_count == 0
+            assert len(closed) == 1
+            with factory() as session:
+                assert session.scalars(select(Classification)).first() is None
+        finally:
+            services.close()
+
     def test_fails_when_the_token_budget_is_used_up(self, make: Any) -> None:
         services = make(quote(), client=Recorder(TokenLimitExceeded("limit")))
         run_job(*_job(services, sync_job))
@@ -263,6 +418,15 @@ class TestClassifyJob:
 def _job(services: WorkerServices, build: Any) -> tuple[Any, ...]:
     name = SYNC if build is sync_job else CLASSIFY
     return services.engine, services.factory, name, build(services)
+
+
+def _restore_snapshot(
+    session: Session, settings: Settings, snapshot: dict[str, Any]
+) -> EffectiveConfig:
+    target = save_snapshot(session, snapshot)
+    admin = add_user(session, "admin@example.com", UserRole.ADMIN)
+    restored, _ = rollback_config(session, settings, user_id=admin.id, target_id=target.id)
+    return restored
 
 
 @pytest.mark.usefixtures("sales")
@@ -643,7 +807,9 @@ class TestServices:
         try:
             assert isinstance(services.source, FileSource)
             assert services.source.paths == [tmp_path]
-            assert isinstance(services.client, FakeLLM)
+            with factory() as session:
+                active = active_config(session)
+                assert active is not None and active.snapshot["model"]["llm_provider"] == "fake"
             assert services.sender.kind == "file"
         finally:
             services.close()
