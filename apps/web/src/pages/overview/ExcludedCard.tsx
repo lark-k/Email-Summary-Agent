@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import type { Overview } from '@/api/overview';
+import { useIsAdmin } from '@/api/session';
 import { AnimatedNumber } from '@/components/AnimatedNumber';
 import { Panel, PanelHeader } from '@/components/Panel';
 import { useFormat } from '@/i18n/format';
@@ -13,6 +14,7 @@ import styles from './ExcludedCard.module.css';
 export function ExcludedCard({ data, index }: { data: Overview; index: number }) {
   const { t } = useTranslation();
   const format = useFormat();
+  const admin = useIsAdmin();
   const { marketing, system_notifications: system } = data.excluded;
   const total = marketing + system;
   const fortnight = data.trend.reduce((sum, p) => sum + p.excluded, 0);
@@ -28,13 +30,15 @@ export function ExcludedCard({ data, index }: { data: Overview; index: number })
         title={t('overview.excluded.title')}
         subtitle={t('overview.excluded.subtitle')}
         extra={
-          <Link
-            to={excludedLink('marketing', data.date, data.date, data.group?.id)}
-            className={styles.link}
-          >
-            {t('overview.excluded.view')}
-            <ArrowUpRight size={14} aria-hidden="true" />
-          </Link>
+          admin ? (
+            <Link
+              to={excludedLink('marketing', data.date, data.date, data.group?.id)}
+              className={styles.link}
+            >
+              {t('overview.excluded.view')}
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
+          ) : null
         }
       />
       <div className={styles.total}>
