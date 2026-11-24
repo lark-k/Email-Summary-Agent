@@ -471,7 +471,9 @@ describe('overview page', () => {
     expect(screen.getByRole('button', { name: '11月12日 周四 · 会话 6 · 已排除 5' })).toBeVisible();
     expect(within(card('按类别')).getByText('Quote( Extend)')).toBeInTheDocument();
     expect(within(card('已排除邮件')).getByText('广告')).toBeInTheDocument();
-    expect(within(card('已排除邮件')).queryByRole('link', { name: '查看' })).not.toBeInTheDocument();
+    expect(
+      within(card('已排除邮件')).queryByRole('link', { name: '查看' }),
+    ).not.toBeInTheDocument();
     const customers = card('按客户');
     expect(within(customers).getByText('未归属')).toBeInTheDocument();
     expect(
