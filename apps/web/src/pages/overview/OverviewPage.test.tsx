@@ -12,9 +12,13 @@ const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'viewer', 
 
 type Route = Parameters<typeof mockFetch>[0][string];
 
-function api(overview: Route = () => jsonResponse(overviewFixture()), language = 'en') {
+function api(
+  overview: Route = () => jsonResponse(overviewFixture()),
+  language = 'en',
+  role: 'admin' | 'viewer' = 'viewer',
+) {
   return mockFetch({
-    '/api/me': () => jsonResponse({ ...PROFILE, language }),
+    '/api/me': () => jsonResponse({ ...PROFILE, language, role }),
     '/api/auth/config': () => jsonResponse({ mode: 'dev' }),
     '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
     '/api/settings/groups': () => jsonResponse(GROUPS),
@@ -74,14 +78,41 @@ describe('overview page', () => {
     expect(within(excluded).getByText('5')).toBeInTheDocument();
     expect(within(excluded).getByText('Ads').nextSibling).toHaveTextContent('4');
     expect(within(excluded).getByText('System notifications').nextSibling).toHaveTextContent('1');
-    expect(within(excluded).getByRole('link', { name: /View/ })).toHaveAttribute(
-      'href',
-      '/excluded?from=2026-11-12&to=2026-11-12',
-    );
+    expect(within(excluded).queryByRole('link', { name: /View/ })).not.toBeInTheDocument();
 
     expect(screen.getByText('Thursday, November 12, 2026')).toBeInTheDocument();
     expect(screen.getByText('Business days in Asia/Shanghai')).toBeInTheDocument();
     expect(requests(fetchMock)).toEqual([{}]);
+  });
+
+  it('lets an administrator open the excluded mail for this day', async () => {
+    api(undefined, 'en', 'admin');
+    renderApp('/overview');
+
+    const excluded = await screen.findByRole('region', { name: 'Excluded mail' });
+    expect(within(excluded).getByText('5')).toBeInTheDocument();
+    expect(within(excluded).getByRole('link', { name: /View/ })).toHaveAttribute(
+      'href',
+      '/excluded?from=2026-11-12&to=2026-11-12',
+    );
+  });
+
+  it('drops the excluded link when the signed-in user is no longer an administrator', async () => {
+    api(undefined, 'en', 'admin');
+    const { queryClient } = renderApp('/overview');
+    expect(await screen.findByRole('link', { name: 'View' })).toBeInTheDocument();
+
+    queryClient.setQueryData(['session', 'me'], {
+      ...PROFILE,
+      id: 2,
+      name: 'Bea',
+      role: 'viewer',
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: /^View$/ })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('region', { name: 'Excluded mail' })).toHaveTextContent('5');
   });
 
   it('ranks the categories, busiest first, in their original names', async () => {
@@ -440,6 +471,7 @@ describe('overview page', () => {
     expect(screen.getByRole('button', { name: '11月12日 周四 · 会话 6 · 已排除 5' })).toBeVisible();
     expect(within(card('按类别')).getByText('Quote( Extend)')).toBeInTheDocument();
     expect(within(card('已排除邮件')).getByText('广告')).toBeInTheDocument();
+    expect(within(card('已排除邮件')).queryByRole('link', { name: '查看' })).not.toBeInTheDocument();
     const customers = card('按客户');
     expect(within(customers).getByText('未归属')).toBeInTheDocument();
     expect(
