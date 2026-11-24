@@ -96,6 +96,18 @@
   color: #b45309;
 }
 
+.numberLink {
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  transition: color 0.18s ease;
+}
+
+.table tbody tr:hover .numberLink,
+.numberLink:focus-visible {
+  color: var(--color-primary);
+}
+
 .trend {
   display: inline-flex;
   align-items: flex-end;

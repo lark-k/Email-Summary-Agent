@@ -310,6 +310,7 @@
       },
       "fortnight": "{{count}} in the last 14 days",
       "priority": "{{priority}} priority",
+      "open": "Open {{label}} threads for this day",
       "share": "{{percent}} of threads",
       "noShare": "No threads this day"
     },
@@ -334,7 +335,8 @@
     },
     "categories": {
       "title": "By category",
-      "subtitle": "{{active}} of {{total}} categories have threads on this day"
+      "subtitle": "{{active}} of {{total}} categories have threads on this day",
+      "open": "Open {{name}} threads for this day"
     },
     "customers": {
       "title": "By customer",
@@ -349,6 +351,7 @@
       "trendLabel_other": "{{name}}: {{total}} threads in the last 14 days",
       "open": "Threads",
       "openOne": "Open the threads of {{name}}",
+      "openUnreplied": "Open unreplied threads of {{name}}",
       "empty": "No customer mail in these 14 days",
       "more": "Show all {{count}}",
       "less": "Show fewer"

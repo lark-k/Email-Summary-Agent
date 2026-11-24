@@ -310,6 +310,7 @@
       },
       "fortnight": "近 14 天共 {{count}} 个",
       "priority": "{{priority}}优先级",
+      "open": "打开当天的{{label}}会话",
       "share": "占会话 {{percent}}",
       "noShare": "当天没有会话"
     },
@@ -334,7 +335,8 @@
     },
     "categories": {
       "title": "按类别",
-      "subtitle": "当天 {{active}} / {{total}} 个类别有会话"
+      "subtitle": "当天 {{active}} / {{total}} 个类别有会话",
+      "open": "打开当天的{{name}}会话"
     },
     "customers": {
       "title": "按客户",
@@ -349,6 +351,7 @@
       "trendLabel_other": "{{name}}：近 14 天 {{total}} 个会话",
       "open": "会话",
       "openOne": "打开 {{name}} 的会话",
+      "openUnreplied": "打开 {{name}} 的未回复会话",
       "empty": "近 14 天没有客户邮件",
       "more": "显示全部 {{count}} 个",
       "less": "收起"

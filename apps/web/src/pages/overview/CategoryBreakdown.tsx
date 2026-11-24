@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 
 import type { CategoryCount } from '@/api/overview';
 import { UNCLASSIFIED } from '@/api/overview';
@@ -12,10 +13,17 @@ interface CategoryBreakdownProps {
   categories: CategoryCount[];
   total: number;
   index: number;
+  /** The thread list for one category on the overview's day and scope. */
+  categoryLink: (code: string) => string;
 }
 
 /** Threads per category, busiest first; categories without threads stay listed, dimmed. */
-export function CategoryBreakdown({ categories, total, index }: CategoryBreakdownProps) {
+export function CategoryBreakdown({
+  categories,
+  total,
+  index,
+  categoryLink,
+}: CategoryBreakdownProps) {
   const { t } = useTranslation();
   const format = useFormat();
   const ranked = categories
@@ -53,7 +61,13 @@ export function CategoryBreakdown({ categories, total, index }: CategoryBreakdow
               <span className={styles.head}>
                 <span className={styles.name}>{category.name}</span>
                 <span className={styles.figures}>
-                  <span className={styles.count}>{format.number(category.count)}</span>
+                  <Link
+                    to={categoryLink(category.category)}
+                    className={styles.count}
+                    aria-label={t('overview.categories.open', { name: category.name })}
+                  >
+                    {format.number(category.count)}
+                  </Link>
                   <span className={styles.share}>
                     {total > 0 ? format.percent(category.count / total) : '–'}
                   </span>

@@ -288,10 +288,16 @@ describe('overview page', () => {
     expect(within(unassigned!).getByText('Unassigned')).toBeInTheDocument();
     expect(
       within(unassigned!).getByRole('link', { name: 'Open the threads of Unassigned' }),
-    ).toHaveAttribute('href', '/threads?customer=unassigned');
+    ).toHaveAttribute('href', '/threads?customer=unassigned&from=2026-11-12&to=2026-11-12');
     expect(
       within(northwind!).getByRole('link', { name: 'Open the threads of Northwind Traders' }),
-    ).toHaveAttribute('href', '/threads?customer=1');
+    ).toHaveAttribute('href', '/threads?customer=1&from=2026-11-12&to=2026-11-12');
+    expect(
+      within(northwind!).getByRole('link', { name: 'Open unreplied threads of Northwind Traders' }),
+    ).toHaveAttribute(
+      'href',
+      '/threads?customer=1&status=new&status=in_progress&status=reopened&from=2026-11-12&to=2026-11-12',
+    );
   });
 
   it('focuses every count on a customer and back', async () => {
@@ -329,10 +335,9 @@ describe('overview page', () => {
     await waitFor(() => expect(router.state.location.search).toBe('?group=1&customer=unassigned'));
     expect(requests(fetchMock).at(-1)).toEqual({ group_id: '1', unassigned: 'true' });
     await waitFor(() => expect(customerRows()).toHaveLength(1));
-    expect(within(customerRows()[0]!).getByRole('link')).toHaveAttribute(
-      'href',
-      '/threads?group=1&customer=unassigned',
-    );
+    expect(
+      within(customerRows()[0]!).getByRole('link', { name: 'Open the threads of Unassigned' }),
+    ).toHaveAttribute('href', '/threads?group=1&customer=unassigned&from=2026-11-12&to=2026-11-12');
   });
 
   it('reads the customer from the address and ignores a malformed one', async () => {
@@ -394,6 +399,26 @@ describe('overview page', () => {
     expect(router.state.location.search).toBe('');
   });
 
+  it('opens the thread list for a priority, a category and the selected scope', async () => {
+    api(() => jsonResponse(overviewFixture({ date: '2026-11-03', group: GROUPS[1]! })));
+    renderApp('/overview?date=2026-11-03&group=2&customer=1');
+
+    const high = await screen.findByRole('region', { name: 'High priority' });
+    expect(
+      within(high).getByRole('link', { name: 'Open High priority threads for this day' }),
+    ).toHaveAttribute(
+      'href',
+      '/threads?group=2&customer=1&priority=high&from=2026-11-03&to=2026-11-03',
+    );
+    expect(
+      within(card('By category')).getByRole('link', { name: 'Open Inquiry threads for this day' }),
+    ).toHaveAttribute(
+      'href',
+      '/threads?group=2&customer=1&category=inquiry&from=2026-11-03&to=2026-11-03',
+    );
+    expect(within(card('Customer threads')).queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('is fully translated in Chinese, keeping category names in English', async () => {
     await act(() => i18n.changeLanguage('zh-CN'));
     api(undefined, 'zh-CN');
@@ -402,6 +427,15 @@ describe('overview page', () => {
     const total = await screen.findByRole('region', { name: '客户会话' });
     expect(within(total).getByText('较前一天 +2')).toBeInTheDocument();
     expect(within(card('高优先级')).getByText('占会话 17%')).toBeInTheDocument();
+    expect(
+      within(card('高优先级')).getByRole('link', { name: '打开当天的高优先级会话' }),
+    ).toBeInTheDocument();
+    expect(
+      within(card('按类别')).getByRole('link', { name: '打开当天的Inquiry会话' }),
+    ).toBeInTheDocument();
+    expect(
+      within(card('按客户')).getByRole('link', { name: '打开 Northwind Traders 的未回复会话' }),
+    ).toBeInTheDocument();
     expect(screen.getByText('2026年11月12日 星期四')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '11月12日 周四 · 会话 6 · 已排除 5' })).toBeVisible();
     expect(within(card('按类别')).getByText('Quote( Extend)')).toBeInTheDocument();
