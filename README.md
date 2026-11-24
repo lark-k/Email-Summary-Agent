@@ -4,7 +4,7 @@ English | [简体中文](#简体中文)
 
 An internal AI agent that reads mail sent to several Google Groups, filters out ads and system notifications, classifies each conversation by business category and priority, and emails daily and weekly digests to configurable recipients. A bilingual admin console shows each digest, how each conversation was classified, and who each digest was sent to.
 
-> Status: milestone M2. The improvement loop runs locally on synthetic mail: annotations become examples or held-out cases, a candidate configuration must pass the evaluation gate, and reprocessing respects field locks. Gmail and Google sign-in come in M3; see the [roadmap](#roadmap). Synthetic results are regression checks, not business accuracy.
+> Status: local mail processing and the improvement loop are implemented. Gmail send and receive, Google sign-in, and Jev classification already have code in the repository. A live mailbox trial and a live Jev run have not started. Synthetic results are regression checks, not business accuracy. See the [architecture](Docs/architecture.md).
 
 ## Quick start
 
@@ -182,11 +182,11 @@ Keys and credentials are passed in through environment variables or a key file. 
 
 ## Roadmap
 
-M1 and M2 do not need real mailbox details.
+M1 and M2 have passed local acceptance. Gmail send and receive, Google sign-in, and Jev classification already have code. The live mailbox trial and live Jev validation have not started.
 
 - **M1, running locally:** the full pipeline on imported synthetic mail, browsing and annotation in the bilingual console, strict example/holdout isolation, and local digest preview.
 - **M2, improvement loop:** suggestion mining, complete effective-configuration snapshots, versioned example sets, regression gates, forced reprocessing with field locks, and parsing fixtures. Synthetic data proves known behavior, not business accuracy. Acceptance: a deliberately broken category description is blocked by the gate; the candidate and the active configuration are compared on one example set; reprocessing bypasses the classification cache, shows the field diff, keeps locked fields, and a full rollback restores the previous content hash.
-- **M3, real mailbox:** switch to Gmail, split confirmed real samples into disjoint example and held-out sets, write category descriptions, and start daily and weekly digest delivery with formal metrics after the minimum sample size is reached.
+- **M3, real mailbox:** connect the real mailbox to the Gmail and Google sign-in code already in the repository, split confirmed real samples into disjoint example and held-out sets, write category descriptions, and start daily and weekly digest delivery with formal metrics after the minimum sample size is reached. Live Jev validation still needs an API key.
 
 Out of scope for phase 1: WeChat, Feishu, DingTalk, and Slack delivery (the channel interface is in place for later), automatic replies, writing labels or changes back to Gmail, parsing attachment contents, and model fine-tuning.
 
@@ -196,7 +196,7 @@ Out of scope for phase 1: WeChat, Feishu, DingTalk, and Slack delivery (the chan
 
 一个内部使用的 AI 邮件整理 Agent。它读取发往多个 Google Group 的邮件，过滤广告和系统通知，按会话归入业务类别并标注优先级，再把每日和每周摘要发给配置好的收件人。管理界面支持中英文，可以查看每期摘要、每个会话的分类结果，以及摘要发给了谁。
 
-> 当前状态：M2 里程碑。优化闭环可以在本地用合成邮件跑通：标注进入样例或留出集，候选配置必须通过评测门禁，重跑会遵守字段锁。Gmail 和 Google 登录在 M3 实现。合成结果只验证已知行为，不代表业务准确率。完整方案见 [架构说明](Docs/architecture.zh-CN.md)。
+> 当前状态：本地邮件处理和持续优化已实现。Gmail 收发、Google 登录和 Jev 分类的代码已经具备。真实邮箱试运行和 Jev 实测还没开始。合成结果只验证已知行为，不代表业务准确率。完整方案见 [架构说明](Docs/architecture.zh-CN.md)。
 
 ### 快速开始
 
@@ -276,11 +276,11 @@ Out of scope for phase 1: WeChat, Feishu, DingTalk, and Slack delivery (the chan
 - 每条分类记录完整生效配置哈希，覆盖流水线、样例集、Group / 公司域名映射、过滤规则、优先级设置和模型参数。激活和回退针对整个快照，不会残留新样例或黑名单。
 - Gmail、模型、发信和登录都是可替换的接口，有本地实现，开发不用等邮箱信息。
 
-里程碑（M1、M2 不需要真实邮箱信息）：
+里程碑：M1 和 M2 已完成本地验收。Gmail 收发、Google 登录和 Jev 分类的代码已经具备。真实邮箱试运行和 Jev 实测还没开始。
 
 - M1 本地跑通：用合成邮件跑通全流程，界面可浏览和标注，样例与留出集严格隔离，摘要可输出到本地预览。
 - M2 优化闭环：建议挖掘、完整生效配置、版本化样例集、回归门禁、带字段锁的强制重跑和解析用例。合成数据只验证已知行为，不代表业务准确率。验收：故意写坏的类别说明会被门禁拦住；候选配置和当前配置在同一套样例上比较；重跑绕过分类缓存、给出字段差异并守住字段锁，完整回退后内容哈希与旧版本一致。
-- M3 接入真实邮箱：切换到 Gmail，把确认后的真实样本拆成互不重叠的样例集和留出集，补全类别说明；样本量达标后启用正式指标并开始发送摘要。
+- M3 接入真实邮箱：用已经具备的 Gmail 收发和 Google 登录接入真实邮箱，把确认后的真实样本拆成互不重叠的样例集和留出集，补全类别说明；样本量达标后启用正式指标并开始发送摘要。Jev 实测仍需要 API 密钥。
 
 第一期不做自动回复、附件解析和模型微调。
 
