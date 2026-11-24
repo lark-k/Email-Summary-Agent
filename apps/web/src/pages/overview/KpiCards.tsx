@@ -11,6 +11,7 @@ import {
 import type { CSSProperties } from 'react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 
 import type { Overview, Priority } from '@/api/overview';
 import { PRIORITIES } from '@/api/overview';
@@ -30,12 +31,25 @@ const PRIORITY_ICONS: Record<Priority, LucideIcon> = {
 const SPARK_WIDTH = 240;
 const SPARK_HEIGHT = 56;
 
-export function KpiCards({ data }: { data: Overview }) {
+export function KpiCards({
+  data,
+  priorityLink,
+}: {
+  data: Overview;
+  /** The thread list for one priority on the overview's day and scope. */
+  priorityLink: (priority: Priority) => string;
+}) {
   return (
     <div className={styles.kpis}>
       <TotalCard data={data} />
       {PRIORITIES.map((priority, i) => (
-        <PriorityCard key={priority} data={data} priority={priority} index={i + 1} />
+        <PriorityCard
+          key={priority}
+          data={data}
+          priority={priority}
+          index={i + 1}
+          href={priorityLink(priority)}
+        />
       ))}
     </div>
   );
@@ -108,9 +122,10 @@ interface PriorityCardProps {
   data: Overview;
   priority: Priority;
   index: number;
+  href: string;
 }
 
-function PriorityCard({ data, priority, index }: PriorityCardProps) {
+function PriorityCard({ data, priority, index, href }: PriorityCardProps) {
   const { t } = useTranslation();
   const format = useFormat();
   const labelId = useId();
@@ -119,6 +134,7 @@ function PriorityCard({ data, priority, index }: PriorityCardProps) {
   const peak = Math.max(1, ...series);
   const Icon = PRIORITY_ICONS[priority];
   const share = data.total > 0 ? count / data.total : null;
+  const label = t('overview.kpi.priority', { priority: t(`priorities.${priority}`) });
 
   return (
     <Panel
@@ -127,32 +143,34 @@ function PriorityCard({ data, priority, index }: PriorityCardProps) {
       data-priority={priority}
       aria-labelledby={labelId}
     >
-      <div className={styles.priorityHead}>
-        <span className={styles.priorityIcon} aria-hidden="true">
-          <Icon size={15} strokeWidth={2.2} />
-        </span>
-        <h2 id={labelId} className={styles.priorityLabel}>
-          {t('overview.kpi.priority', { priority: t(`priorities.${priority}`) })}
-        </h2>
-      </div>
-      <AnimatedNumber value={count} className={styles.priorityValue} />
-      <p className={styles.share}>
-        {share === null
-          ? t('overview.kpi.noShare')
-          : t('overview.kpi.share', { percent: format.percent(share) })}
-      </p>
-      <div className={styles.meter} aria-hidden="true">
-        <span style={{ width: `${(share ?? 0) * 100}%` }} />
-      </div>
-      <div className={styles.bars} aria-hidden="true">
-        {series.map((value, i) => (
-          <span
-            key={data.trend[i]!.date}
-            data-last={i === series.length - 1 || undefined}
-            style={{ height: `${Math.max(6, (value / peak) * 100)}%`, '--i': i } as CSSProperties}
-          />
-        ))}
-      </div>
+      <Link to={href} className={styles.cardLink} aria-label={t('overview.kpi.open', { label })}>
+        <div className={styles.priorityHead}>
+          <span className={styles.priorityIcon} aria-hidden="true">
+            <Icon size={15} strokeWidth={2.2} />
+          </span>
+          <h2 id={labelId} className={styles.priorityLabel}>
+            {label}
+          </h2>
+        </div>
+        <AnimatedNumber value={count} className={styles.priorityValue} />
+        <p className={styles.share}>
+          {share === null
+            ? t('overview.kpi.noShare')
+            : t('overview.kpi.share', { percent: format.percent(share) })}
+        </p>
+        <div className={styles.meter} aria-hidden="true">
+          <span style={{ width: `${(share ?? 0) * 100}%` }} />
+        </div>
+        <div className={styles.bars} aria-hidden="true">
+          {series.map((value, i) => (
+            <span
+              key={data.trend[i]!.date}
+              data-last={i === series.length - 1 || undefined}
+              style={{ height: `${Math.max(6, (value / peak) * 100)}%`, '--i': i } as CSSProperties}
+            />
+          ))}
+        </div>
+      </Link>
     </Panel>
   );
 }

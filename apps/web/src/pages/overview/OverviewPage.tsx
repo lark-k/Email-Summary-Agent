@@ -4,7 +4,7 @@ import { CalendarDays, CloudOff, Globe2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
-import type { CustomerFilter } from '@/api/overview';
+import type { CustomerFilter, Priority } from '@/api/overview';
 import { UNASSIGNED, useOverview } from '@/api/overview';
 import { describeError } from '@/app/errorMessage';
 import { customerOf, positive } from '@/app/urlParams';
@@ -19,6 +19,7 @@ import { ExcludedCard } from './ExcludedCard';
 import { KpiCards } from './KpiCards';
 import { OverviewFilters } from './OverviewFilters';
 import styles from './OverviewPage.module.css';
+import { UNREPLIED_STATUSES, threadListLink } from './threadListLink';
 import { TrendChart } from './TrendChart';
 
 /** One business day at a glance; the day and scope live in the URL, so a view can be shared. */
@@ -49,12 +50,23 @@ export function OverviewPage() {
   const selectGroup = (id: number | undefined) => update({ group: id ? String(id) : undefined });
   const selectCustomer = (next: CustomerFilter | undefined) =>
     update({ customer: next ? String(next) : undefined });
-  const threadsLink = (next: CustomerFilter) => {
-    const params = new URLSearchParams();
-    if (groupId) params.set('group', String(groupId));
-    params.set('customer', String(next));
-    return `/threads?${params}`;
-  };
+  const threadsLink = (next: CustomerFilter) =>
+    data ? threadListLink({ date: data.date, groupId, customer: next }) : '/threads';
+  const unrepliedLink = (next: CustomerFilter) =>
+    data
+      ? threadListLink({
+          date: data.date,
+          groupId,
+          customer: next,
+          statuses: UNREPLIED_STATUSES,
+        })
+      : '/threads';
+  const priorityLink = (priority: Priority) =>
+    data
+      ? threadListLink({ date: data.date, groupId, customer, priorities: [priority] })
+      : '/threads';
+  const categoryLink = (code: string) =>
+    data ? threadListLink({ date: data.date, groupId, customer, categories: [code] }) : '/threads';
   const customerName =
     customer === UNASSIGNED
       ? t('customers.unassigned')
@@ -96,7 +108,7 @@ export function OverviewPage() {
             <span className={styles.progress} aria-hidden="true" />
           </div>
 
-          <KpiCards data={data} />
+          <KpiCards data={data} priorityLink={priorityLink} />
 
           <div className={styles.row}>
             <Panel index={4} aria-labelledby="overview-trend">
@@ -115,10 +127,16 @@ export function OverviewPage() {
             customers={data.customers}
             selected={customer}
             threadsLink={threadsLink}
+            unrepliedLink={unrepliedLink}
             onSelect={selectCustomer}
             index={6}
           />
-          <CategoryBreakdown categories={data.categories} total={data.total} index={7} />
+          <CategoryBreakdown
+            categories={data.categories}
+            total={data.total}
+            index={7}
+            categoryLink={categoryLink}
+          />
         </div>
       ) : overview.error ? (
         <StatusScreen

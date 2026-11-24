@@ -24,6 +24,8 @@ interface CustomerBreakdownProps {
   selected: CustomerFilter | undefined;
   /** The thread list of one customer, with the rest of the overview's scope. */
   threadsLink: (customer: CustomerFilter) => string;
+  /** That same list limited to threads the overview still counts as unreplied. */
+  unrepliedLink: (customer: CustomerFilter) => string;
   onSelect: (customer: CustomerFilter | undefined) => void;
   index: number;
 }
@@ -33,6 +35,7 @@ export function CustomerBreakdown({
   customers,
   selected,
   threadsLink,
+  unrepliedLink,
   onSelect,
   index,
 }: CustomerBreakdownProps) {
@@ -116,7 +119,13 @@ export function CustomerBreakdown({
                     {format.number(row.threads)}
                   </td>
                   <td className={styles.number} data-alert={row.unreplied > 0 || undefined}>
-                    {format.number(row.unreplied)}
+                    <Link
+                      to={unrepliedLink(filter)}
+                      className={styles.numberLink}
+                      aria-label={t('overview.customers.openUnreplied', { name })}
+                    >
+                      {format.number(row.unreplied)}
+                    </Link>
                   </td>
                   <td>
                     <span className={styles.trend}>
