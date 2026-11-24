@@ -10,7 +10,8 @@ new revision. The digest jobs move when an admin changes the send time in the co
 
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as dt_time
@@ -31,10 +32,11 @@ from app.core.db import session_scope
 from app.delivery import EmailSender, create_email_sender
 from app.digest.issue import DELIVERY_FAILED, issue_digests, send_digest, send_pending
 from app.digest.periods import previous_business_day, previous_week_start
-from app.learning.configs import ensure_active
+from app.learning.configs import active_config, ensure_active
 from app.learning.embeddings import embed_configured_examples
 from app.learning.suggestions import mine_suggestions
-from app.llm import Classifier, FakeClassifier, LLMClient, create_classifier, create_llm_client
+from app.llm import Classifier, LLMClient, create_classifier, create_llm_client
+from app.models import EffectiveConfig
 from app.models.enums import DigestPeriod, DigestStatus, JobStatus
 from app.pipeline.classify import threads_to_classify
 from app.pipeline.run import PipelineConfig, PipelineReport, classify_pending, prepare_messages
@@ -75,10 +77,8 @@ class WorkerServices:
     engine: Engine
     factory: sessionmaker[Session]
     source: MailSource
-    client: LLMClient
     sender: EmailSender
     config: PipelineConfig
-    classifier: Classifier = field(default_factory=FakeClassifier)
     clock: Callable[[], datetime] = field(default=_utcnow)
     sleep: Callable[[float], None] = field(default=time.sleep)
     poll_seconds: float = POLL_SECONDS
@@ -88,31 +88,35 @@ class WorkerServices:
         cls, settings: Settings, engine: Engine, factory: sessionmaker[Session]
     ) -> "WorkerServices":
         """Raises ValueError for a configuration the worker cannot run with."""
-        source = create_mail_source(settings, factory)
-        with session_scope(factory) as session:
-            current = ensure_active(session, settings)
-        config = PipelineConfig.from_settings(settings)
-        sender = create_email_sender(settings, factory)
-        client = None
-        classifier = None
-        try:
-            client = create_llm_client(settings, factory, effective_config=current.snapshot)
-            classifier = create_classifier(settings, current.snapshot)
-        except ValueError:
-            source.close()
-            sender.close()
-            if client is not None:
-                client.close()
-            if classifier is not None:
-                classifier.close()
-            raise
-        return cls(settings, engine, factory, source, client, sender, config, classifier=classifier)
+        with ExitStack() as cleanup:
+            source = create_mail_source(settings, factory)
+            cleanup.callback(source.close)
+            sender = create_email_sender(settings, factory)
+            cleanup.callback(sender.close)
+            config = PipelineConfig.from_settings(settings)
+            # Validate the initial snapshot at startup. Each job opens its own clients.
+            with _classification_clients(settings, factory):
+                pass
+            cleanup.pop_all()
+        return cls(settings, engine, factory, source, sender, config)
 
     def close(self) -> None:
         self.source.close()
-        self.client.close()
-        self.classifier.close()
         self.sender.close()
+
+
+@contextmanager
+def _classification_clients(
+    settings: Settings, factory: sessionmaker[Session]
+) -> Iterator[tuple[EffectiveConfig, LLMClient, Classifier]]:
+    with session_scope(factory) as session:
+        effective = active_config(session) or ensure_active(session, settings)
+    with ExitStack() as cleanup:
+        client = create_llm_client(settings, factory, effective_config=effective.snapshot)
+        cleanup.callback(client.close)
+        classifier = create_classifier(settings, effective.snapshot)
+        cleanup.callback(classifier.close)
+        yield effective, client, classifier
 
 
 def _steps(report: PipelineReport) -> dict[str, Any]:
@@ -157,12 +161,22 @@ def classify_job(services: WorkerServices) -> Job:
     """
 
     def run(context: JobContext) -> JobResult:
-        report = classify_pending(
-            services.factory,
-            config=services.config,
-            client=services.client,
-            classifier=services.classifier,
-        )
+        with ExitStack() as clients:
+            try:
+                effective, client, classifier = clients.enter_context(
+                    _classification_clients(services.settings, services.factory)
+                )
+            except ValueError as exc:
+                raise JobError(
+                    CLASSIFICATION_FAILED, "model clients could not be configured"
+                ) from exc
+            report = classify_pending(
+                services.factory,
+                config=services.config,
+                client=client,
+                classifier=classifier,
+                effective=effective,
+            )
         c = report.classification
         result = JobResult(processed=c.classified, details=_steps(report))
         if c.budget_exhausted:

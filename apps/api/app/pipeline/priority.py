@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import Settings
-from app.models import Classification, Message, PriorityRule, Thread
+from app.models import Classification, EffectiveConfig, Message, PriorityRule, Thread
 from app.models.enums import Priority, Signal
 from app.pipeline.classify import customer_messages
 from app.pipeline.filters import matching_domain
@@ -79,7 +79,11 @@ class PriorityReport:
 
 
 def prioritize_threads(
-    session: Session, thread_ids: Iterable[int], *, rules: BoostRules
+    session: Session,
+    thread_ids: Iterable[int],
+    *,
+    rules: BoostRules,
+    effective: EffectiveConfig | None = None,
 ) -> PriorityReport:
     """Set the priority of the given classified threads. The caller owns the transaction.
 
@@ -89,13 +93,15 @@ def prioritize_threads(
     ids = list(dict.fromkeys(thread_ids))
     if not ids:
         return report
-    defaults: Mapping[int, Priority] = {
-        rule.category_id: rule.priority for rule in session.scalars(select(PriorityRule))
-    }
     from app.learning.configs import active_config
 
-    current = active_config(session)
-    if current is not None:
+    current = effective or active_config(session)
+    defaults: Mapping[int, Priority]
+    if current is None:
+        defaults = {
+            rule.category_id: rule.priority for rule in session.scalars(select(PriorityRule))
+        }
+    else:
         defaults = {
             int(k): Priority(v) for k, v in current.snapshot["priority"]["defaults"].items()
         }

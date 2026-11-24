@@ -36,7 +36,6 @@ from app.connectors.gmail_source import GmailSource
 from app.connectors.gmail_store import DatabaseGmailSyncStore, GmailCursor, MemoryGmailSyncStore
 from app.core.config import Settings
 from app.delivery.file_outbox import FileOutbox
-from app.llm.fake import FakeLLM
 from app.models import Message
 from app.models.enums import JobStatus, MessageSource
 from app.pipeline.run import PipelineConfig
@@ -489,7 +488,6 @@ class TestSyncJob:
             engine=db_engine,
             factory=factory,
             source=GmailSource(box, store, settings, clock=Clock()),
-            client=FakeLLM(),
             sender=FileOutbox(tmp_path),
             config=PipelineConfig.from_settings(settings),
             clock=Clock(),
@@ -530,7 +528,6 @@ class TestSyncJob:
             engine=db_engine,
             factory=factory,
             source=GmailSource(Broken(), store, settings),
-            client=FakeLLM(),
             sender=FileOutbox(tmp_path),
             config=PipelineConfig.from_settings(settings),
         )

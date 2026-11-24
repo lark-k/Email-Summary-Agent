@@ -135,12 +135,13 @@ def classify_pending(
     client: LLMClient,
     report: PipelineReport | None = None,
     classifier: Classifier | None = None,
+    effective: EffectiveConfig | None = None,
 ) -> PipelineReport:
-    """Classify every thread with new customer mail, then set priorities."""
+    """Classify pending threads using the snapshot that created the clients, if supplied."""
     report = report if report is not None else PipelineReport()
     started = perf_counter()
     with session_scope(factory) as session:
-        config = _effective_pipeline(session, config)
+        config = _effective_pipeline(session, config, effective=effective)
         pending = threads_to_classify(session)
     from app.llm.embedding import create_embedding_client
 
@@ -189,7 +190,9 @@ def classify_pending(
             select(Classification.thread_id).where(Classification.priority.is_(None))
         )
         ids = [*c.thread_ids, *unset]
-        report.priority = p = prioritize_threads(session, ids, rules=config.boost)
+        report.priority = p = prioritize_threads(
+            session, ids, rules=config.boost, effective=config.effective
+        )
     _record(
         report,
         "priority",
@@ -317,8 +320,10 @@ def _record(
     logger.info("pipeline_step", step=name, processed=processed, duration_ms=duration_ms, **counts)
 
 
-def _effective_pipeline(session: Session, config: PipelineConfig) -> PipelineConfig:
-    current = active_config(session) or ensure_active(session, config.settings)
+def _effective_pipeline(
+    session: Session, config: PipelineConfig, *, effective: EffectiveConfig | None = None
+) -> PipelineConfig:
+    current = effective or active_config(session) or ensure_active(session, config.settings)
     data = current.snapshot
     boost = data["priority"]["boost"]
     return replace(
