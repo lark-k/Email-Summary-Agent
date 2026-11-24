@@ -39,8 +39,8 @@ REFUSED = (
 )
 
 
-def _subjects(api: TestClient) -> set[str]:
-    response = api.get("/api/threads")
+def _subjects(api: TestClient, **params: object) -> set[str]:
+    response = api.get("/api/threads", params=params)
     assert response.status_code == 200, response.text
     return {item["subject"] for item in response.json()["items"]}
 
@@ -108,9 +108,14 @@ def test_logout_and_account_switch_drop_the_previous_mail(
     assert api.post("/api/auth/login", json={"email": alice.email}).status_code == 200
     stale = api.cookies[SESSION_COOKIE]
     assert _subjects(api) == {"Inquiry", "Old quote", "Quote"}
+    assert _subjects(api, q="alice@example.com") == {"Quote"}
 
     assert api.post("/api/auth/login", json={"email": bob.email}).status_code == 200
     assert _subjects(api) == {"Demo", "Inquiry"}
+    assert _subjects(api, q="alice@example.com") == set()
+    assert _subjects(api, q="elsewhere") == set()
+    assert _subjects(api, q="SSO") == set()
+    assert _subjects(api, q="Demo") == {"Demo"}
     previous = TestClient(api.app, raise_server_exceptions=False)
     previous.cookies.set(SESSION_COOKIE, stale)
     assert previous.get("/api/threads").status_code == 401

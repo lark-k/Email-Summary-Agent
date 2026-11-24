@@ -242,8 +242,24 @@ export function ThreadTable({
             <span className={styles.emptyIcon} aria-hidden="true">
               {filtered ? <SearchX size={22} /> : <Inbox size={22} />}
             </span>
-            <strong>{t(filtered ? 'threads.empty.filtered' : 'threads.empty.title')}</strong>
-            <p>{t(filtered ? 'threads.empty.filteredHint' : 'threads.empty.hint')}</p>
+            <strong>
+              {t(
+                state.q.trim()
+                  ? 'threads.empty.searched'
+                  : filtered
+                    ? 'threads.empty.filtered'
+                    : 'threads.empty.title',
+              )}
+            </strong>
+            <p>
+              {t(
+                state.q.trim()
+                  ? 'threads.empty.searchedHint'
+                  : filtered
+                    ? 'threads.empty.filteredHint'
+                    : 'threads.empty.hint',
+              )}
+            </p>
             {emptyAction}
           </div>
         ),

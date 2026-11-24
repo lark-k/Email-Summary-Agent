@@ -12,7 +12,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import ColumnElement, case, false, func, or_, select
+from sqlalchemy import ColumnElement, case, exists, false, func, or_, select
 from sqlalchemy.orm import Session, load_only, selectinload
 
 from app.access import Access, can_see_thread, limit_threads, load_access, visible_messages
@@ -416,6 +416,37 @@ def _category_filter(session: Session, codes: list[str]) -> list[int]:
     return [found[code] for code in codes]
 
 
+def _like_pattern(term: str) -> str:
+    """A literal substring pattern. `%`, `_` and `\\` in the term stay literal."""
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _contains(column: Any, pattern: str) -> ColumnElement[bool]:
+    return column.ilike(pattern, escape="\\")
+
+
+def _search(term: str) -> ColumnElement[bool]:
+    """Subject, sender name, sender address, or either summary. Not the message body."""
+    pattern = _like_pattern(term)
+    sender = exists(
+        select(Message.id).where(
+            Message.thread_id == Thread.id,
+            or_(
+                _contains(Message.subject, pattern),
+                _contains(Message.from_name, pattern),
+                _contains(Message.from_address, pattern),
+            ),
+        )
+    )
+    return or_(
+        _contains(Thread.subject, pattern),
+        _contains(Classification.summary_en, pattern),
+        _contains(Classification.summary_zh, pattern),
+        sender,
+    )
+
+
 router = APIRouter(prefix="/api")
 
 
@@ -434,6 +465,7 @@ def threads(
     date_to: date | None = None,
     customer_id: Annotated[int | None, Query(ge=1)] = None,
     unassigned: bool = False,
+    q: Annotated[str | None, Query(max_length=200)] = None,
     sort: ThreadSort = ThreadSort.LAST_CUSTOMER_MESSAGE,
     order: SortOrder = SortOrder.DESC,
 ) -> Page[ThreadSummary]:
@@ -441,7 +473,9 @@ def threads(
 
     `date_from` and `date_to` are local business dates, both included and each optional:
     threads with kept customer mail on those days, as the overview counts them.
-    Latest customer mail comes first unless `sort` and `order` say otherwise.
+    `q` matches the subject, sender name, sender address, or either summary. It does not
+    read the original body. Latest customer mail comes first unless `sort` and `order`
+    say otherwise.
     """
     conditions: list[ColumnElement[bool]] = []
     if group_id is not None:
@@ -464,6 +498,8 @@ def threads(
     owned = threads_of_customer(customer_id, unassigned=unassigned)
     if owned is not None:
         conditions.append(Thread.id.in_(owned))
+    if q and q.strip():
+        conditions.append(_search(q.strip()))
     if date_from is not None or date_to is not None:
         start, end = local_days(date_from, date_to, settings.tz)
         active = select(Message.thread_id).where(*kept_customer_mail(start, end))
