@@ -51,6 +51,8 @@
       "noSummary": "No summary yet.",
       "pending": "Not classified yet",
       "unknownCustomer": "Unknown sender",
+      "ask": "Asks for:",
+      "keyCustomer": "Key customer",
       "unknownGroup": "No registered group",
       "lastMail": "Last customer mail {{time}}",
       "open": "Open in console"

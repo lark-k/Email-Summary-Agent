@@ -1,5 +1,6 @@
 import { Tooltip } from 'antd';
 import dayjs from 'dayjs';
+import { Star } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
@@ -31,6 +32,7 @@ export function DigestItemList({ items, categoryNames, when }: DigestItemListPro
       {items.map((item) => {
         const at = dayjs(item.last_customer_message_at);
         const summary = summaryIn(item, language);
+        const ask = item.ask?.trim();
         return (
           <li key={item.thread_id} className={styles.item}>
             <span
@@ -57,7 +59,16 @@ export function DigestItemList({ items, categoryNames, when }: DigestItemListPro
               </div>
               <div className={styles.itemMeta}>
                 <span className={styles.itemCustomer}>
-                  {item.customer || t('threads.unknownCustomer')}
+                  {item.key_customer && (
+                    <Star
+                      size={12}
+                      className={styles.keyStar}
+                      aria-label={t('customers.keyCustomer')}
+                    />
+                  )}
+                  <span className={styles.itemCustomerName}>
+                    {item.customer || t('threads.unknownCustomer')}
+                  </span>
                 </span>
                 {categoryNames && (
                   <CategoryTag
@@ -72,6 +83,11 @@ export function DigestItemList({ items, categoryNames, when }: DigestItemListPro
               <p className={styles.itemSummary} data-empty={!summary || undefined}>
                 {summary || (item.pending ? t('digests.item.pending') : t('digests.item.none'))}
               </p>
+              {ask && (
+                <p className={styles.itemAsk}>
+                  <strong>{t('threadDetail.summary.ask')}</strong> {ask}
+                </p>
+              )}
             </div>
           </li>
         );

@@ -1,6 +1,9 @@
 {% macro item_lines(item, show_category=false, full=false) %}
 - {{ item.subject or t("digest.item.noSubject") }}
-  {{ category_name(item.category) ~ " | " if show_category else "" }}{{ item.customer or t("digest.item.unknownCustomer") }} | {{ t("digest.status." ~ item.status.value) }} | {{ group_names(item) }} | {{ t("digest.item.lastMail", time=(when_full if full else when)(item.last_customer_message_at)) }}
+  {{ category_name(item.category) ~ " | " if show_category else "" }}{{ item.customer or t("digest.item.unknownCustomer") }}{{ " | " ~ t("digest.item.keyCustomer") if item.key_customer else "" }} | {{ t("digest.status." ~ item.status.value) }} | {{ group_names(item) }} | {{ t("digest.item.lastMail", time=(when_full if full else when)(item.last_customer_message_at)) }}
   {{ "[" ~ t("digest.item.pending") ~ "] " if item.pending else "" }}{{ summary(item) or t("digest.item.noSummary") }}
+  {% if item.ask %}
+  {{ t("digest.item.ask") }} {{ item.ask }}
+  {% endif %}
   {{ thread_url(item) }}
 {% endmacro %}

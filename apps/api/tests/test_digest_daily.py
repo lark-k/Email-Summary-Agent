@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.digest.daily import DailyDigestContent, build_daily_digest
 from app.digest.periods import business_date, daily_window, previous_business_day
-from app.models import Category, MailGroup, PriorityRule
+from app.models import Category, Customer, MailGroup, PriorityRule, Thread
 from app.models.enums import CategoryCode, Priority, ThreadStatus
 from app.pipeline.priority import BoostRules, prioritize_threads
 from tests.test_classify import VALID, Recorder, all_threads, prepare, quote
@@ -193,6 +193,8 @@ class TestItems:
         (item,) = digest(db_session).items
 
         assert item.customer == "Contoso"
+        assert item.ask == "A quote"
+        assert item.key_customer is False
         assert (item.summary_en, item.summary_zh) == (VALID["summary_en"], "询价。")
         assert item.status is ThreadStatus.NEW
         assert [(g.address, g.name) for g in item.groups] == [
@@ -201,6 +203,31 @@ class TestItems:
         ]
         assert item.last_customer_message_at == at(2, 12)
         assert not item.pending
+
+    def test_ask_and_key_customer(self, db_session: Session) -> None:
+        key = Customer(name="Northwind", name_key="northwind", key_customer=True)
+        plain = Customer(name="Contoso", name_key="contoso")
+        db_session.add_all([key, plain])
+        db_session.flush()
+        prepare(
+            db_session,
+            msg("<key@x>", at(2, 10), subject="Key mail"),
+            msg("<plain@x>", at(2, 11), subject="Plain mail"),
+        )
+        finish(db_session, answer("quote_new"), answer("inquiry"))
+        threads = {thread.subject: thread for thread in db_session.scalars(select(Thread))}
+        threads["Key mail"].customer_id = key.id
+        threads["Key mail"].classification.ask = "Need a price"
+        threads["Plain mail"].customer_id = plain.id
+        threads["Plain mail"].classification.ask = "   "
+        db_session.flush()
+
+        by_subject = {item.subject: item for item in digest(db_session).items}
+
+        assert by_subject["Key mail"].ask == "Need a price"
+        assert by_subject["Key mail"].key_customer is True
+        assert by_subject["Plain mail"].ask is None
+        assert by_subject["Plain mail"].key_customer is False
 
     def test_customer_falls_back_to_the_sender(self, db_session: Session) -> None:
         prepare(db_session, quote(from_name="Mark Ellis"))

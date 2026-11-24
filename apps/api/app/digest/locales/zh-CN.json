@@ -51,6 +51,8 @@
       "noSummary": "暂无摘要。",
       "pending": "尚未分类",
       "unknownCustomer": "未知发件人",
+      "ask": "对方诉求：",
+      "keyCustomer": "重点客户",
       "unknownGroup": "未登记的 Group",
       "lastMail": "最后客户来信 {{time}}",
       "open": "在管理界面查看"

@@ -243,8 +243,8 @@ Parsing problems (cleaning, group assignment, internal vs. external, customer na
 
 ## Daily and weekly digests
 
-- Daily: covers a calendar day in Asia/Shanghai and is sent at 08:00 the next day by default. Items are ordered high, medium, low, then grouped by category. Each item shows customer, subject, a one-sentence summary, status (New / In progress / Replied), and a link to the admin console. Counts per category and the excluded counts are at the end.
-- Weekly: sent Monday at 08:00 by default and covers the previous Monday through Sunday. It contains conversation counts per category, a comparison with the week before, and a list of high-priority conversations that are still unanswered. It is built from stored conversation summaries only and does not reread original messages.
+- Daily: covers a calendar day in Asia/Shanghai and is sent at 08:00 the next day by default. Items are ordered high, medium, low, then grouped by category. Each item shows the customer, subject, a one-sentence summary, the customer's ask when there is one, status (New / In progress / Replied), a key-customer mark when that customer is key, and a link to the admin console. Counts per category and the excluded counts are at the end.
+- Weekly: sent Monday at 08:00 by default and covers the previous Monday through Sunday. It contains conversation counts per category, a comparison with the week before, and a list of high-priority conversations that are still unanswered. Each conversation in that list uses the same fields as a daily item. It is built from stored conversation summaries only and does not reread original messages.
 - Recipient rules: each daily or weekly rule specifies group, category, and customer filters, a list of email addresses, and a language (English by default). A rule can skip sending when there is nothing to report.
 - Sending: the sender mailbox sends via `gmail.send`, with both HTML and plain-text parts.
 

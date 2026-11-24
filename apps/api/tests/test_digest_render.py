@@ -212,6 +212,34 @@ class TestDaily:
         assert "No summary yet." in text
         assert "No registered group" in text
 
+    def test_ask_and_key_customer_are_marked_in_both_languages(self) -> None:
+        marked = item(ask="Need a price", key_customer=True)
+        plain = item(thread_id=8, subject="Plain request", ask=None, key_customer=False)
+
+        for language, ask_label, key_label in (
+            (EN, "Asks for:", "Key customer"),
+            (ZH, "对方诉求：", "重点客户"),
+        ):
+            rendered = render(daily(marked, plain), language)
+
+            for part in (rendered.html, rendered.text):
+                assert f"{ask_label} Need a price" in part
+                assert part.count(ask_label) == 1
+                assert part.count(key_label) == 1
+
+    def test_ask_is_escaped_in_html(self) -> None:
+        rendered = render(daily(item(ask="<b>drop</b>")))
+
+        assert "Asks for: <b>drop</b>" in rendered.text
+        assert "Asks for: &lt;b&gt;drop&lt;/b&gt;" in rendered.html
+        assert "<b>drop</b>" not in rendered.html
+
+    def test_blank_ask_and_ordinary_customer_add_no_mark(self) -> None:
+        text = render(daily(item())).text
+
+        assert "Asks for:" not in text
+        assert "Key customer" not in text
+
     def test_pending_items_are_marked(self) -> None:
         pending = item(
             category=CategoryCode.UNCLASSIFIED, pending=True, summary_en=None, summary_zh=None
