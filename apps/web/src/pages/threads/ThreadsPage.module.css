@@ -121,6 +121,17 @@
   color: var(--color-warning);
 }
 
+.toggle[data-key][aria-pressed='true'] {
+  border-color: color-mix(in srgb, #d97706 45%, #fff);
+  background: color-mix(in srgb, #fcd34d 35%, #fff);
+  color: #92400e;
+}
+
+.toggle[data-key][aria-pressed='true'] svg {
+  color: #d97706;
+  fill: #fcd34d;
+}
+
 .clear {
   color: var(--color-muted) !important;
 }

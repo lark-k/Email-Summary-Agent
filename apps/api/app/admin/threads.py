@@ -32,6 +32,7 @@ from app.admin.common import (
     reject_customer_clash,
     threads_in_group,
     threads_of_customer,
+    threads_of_key_customers,
 )
 from app.core.errors import AppError, ErrorCode
 from app.learning.catalog import official_codes
@@ -465,6 +466,7 @@ def threads(
     date_to: date | None = None,
     customer_id: Annotated[int | None, Query(ge=1)] = None,
     unassigned: bool = False,
+    key_customers: bool = False,
     q: Annotated[str | None, Query(max_length=200)] = None,
     sort: ThreadSort = ThreadSort.LAST_CUSTOMER_MESSAGE,
     order: SortOrder = SortOrder.DESC,
@@ -498,6 +500,8 @@ def threads(
     owned = threads_of_customer(customer_id, unassigned=unassigned)
     if owned is not None:
         conditions.append(Thread.id.in_(owned))
+    if key_customers:
+        conditions.append(Thread.id.in_(threads_of_key_customers()))
     if q and q.strip():
         conditions.append(_search(q.strip()))
     if date_from is not None or date_to is not None:

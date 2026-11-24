@@ -289,6 +289,7 @@
       "allGroups": "All groups",
       "disabledGroup": "{{name}} (disabled)",
       "date": "Business day",
+      "keyCustomers": "Key customers",
       "previousDay": "Previous day",
       "nextDay": "Next day",
       "today": "Today"
@@ -410,6 +411,7 @@
     "filters": {
       "label": "Thread filters",
       "search": "Subject, sender, or summary",
+      "keyCustomers": "Key customers",
       "dates": "Business days",
       "from": "From",
       "to": "To",

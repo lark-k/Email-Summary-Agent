@@ -115,6 +115,21 @@ describe('overview page', () => {
     expect(screen.getByRole('region', { name: 'Excluded mail' })).toHaveTextContent('5');
   });
 
+  it('limits the day to key customers from the address', async () => {
+    const fetchMock = api();
+    const { router } = renderApp('/overview');
+    await screen.findByRole('region', { name: 'Customer threads' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Key customers' }));
+
+    await waitFor(() => expect(router.state.location.search).toBe('?key=1'));
+    expect(requests(fetchMock).at(-1)).toEqual({ key_customers: 'true' });
+    expect(screen.getByRole('button', { name: 'Key customers' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
   it('ranks the categories, busiest first, in their original names', async () => {
     api();
     renderApp('/overview');

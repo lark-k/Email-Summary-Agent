@@ -289,6 +289,7 @@
       "allGroups": "全部 Group",
       "disabledGroup": "{{name}}（已停用）",
       "date": "业务日",
+      "keyCustomers": "重点客户",
       "previousDay": "前一天",
       "nextDay": "后一天",
       "today": "今天"
@@ -410,6 +411,7 @@
     "filters": {
       "label": "会话筛选",
       "search": "主题、发件人或摘要",
+      "keyCustomers": "重点客户",
       "dates": "业务日",
       "from": "开始日期",
       "to": "结束日期",

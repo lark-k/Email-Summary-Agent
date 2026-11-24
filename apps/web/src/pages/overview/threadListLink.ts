@@ -17,6 +17,7 @@ export interface ThreadListTarget {
   categories?: readonly string[];
   priorities?: readonly Priority[];
   statuses?: readonly ThreadStatus[];
+  keyCustomers?: boolean;
 }
 
 /** The thread list for one overview slice, in the list's own address format. */
@@ -30,6 +31,7 @@ export function threadListLink(target: ThreadListTarget): string {
     statuses: target.statuses ? [...target.statuses] : [],
     dateFrom: target.date,
     dateTo: target.date,
+    keyCustomers: target.keyCustomers ?? false,
     sort: DEFAULT_SORT,
     order: DEFAULT_ORDER,
     page: 1,

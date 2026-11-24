@@ -76,6 +76,7 @@ export interface OverviewParams {
   date?: string;
   groupId?: number;
   customer?: CustomerFilter;
+  keyCustomers?: boolean;
 }
 
 export const overviewKeys = {
@@ -84,6 +85,7 @@ export const overviewKeys = {
     params.date ?? 'today',
     params.groupId ?? 'all',
     params.customer ?? 'all',
+    params.keyCustomers ? 'key' : 'all',
   ],
 };
 
@@ -97,6 +99,7 @@ export function useOverview(params: OverviewParams) {
           date: params.date,
           group_id: params.groupId,
           ...customerQuery(params.customer),
+          key_customers: params.keyCustomers || undefined,
         },
         signal,
       }),

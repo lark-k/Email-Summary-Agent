@@ -1,6 +1,6 @@
 import { Button, DatePicker, Select, Tooltip } from 'antd';
 import dayjs from 'dayjs';
-import { CalendarDays, ChevronLeft, ChevronRight, Users } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Star, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import type { CustomerFilter } from '@/api/overview';
@@ -19,9 +19,11 @@ interface OverviewFiltersProps {
   today: string | undefined;
   groupId: number | undefined;
   customer: CustomerFilter | undefined;
+  keyCustomers: boolean;
   onDateChange: (date: string) => void;
   onGroupChange: (groupId: number | undefined) => void;
   onCustomerChange: (customer: CustomerFilter | undefined) => void;
+  onKeyCustomersChange: (keyCustomers: boolean) => void;
 }
 
 export function OverviewFilters({
@@ -29,9 +31,11 @@ export function OverviewFilters({
   today,
   groupId,
   customer,
+  keyCustomers,
   onDateChange,
   onGroupChange,
   onCustomerChange,
+  onKeyCustomersChange,
 }: OverviewFiltersProps) {
   const { t } = useTranslation();
   const groups = useGroups();
@@ -64,6 +68,15 @@ export function OverviewFilters({
         value={customer}
         onChange={onCustomerChange}
       />
+      <button
+        type="button"
+        className={styles.keyToggle}
+        aria-pressed={keyCustomers}
+        onClick={() => onKeyCustomersChange(!keyCustomers)}
+      >
+        <Star size={14} aria-hidden="true" />
+        {t('overview.filters.keyCustomers')}
+      </button>
       <div className={styles.dateNav}>
         <Tooltip title={t('overview.filters.previousDay')}>
           <Button

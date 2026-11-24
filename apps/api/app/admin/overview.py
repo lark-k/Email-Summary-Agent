@@ -27,6 +27,7 @@ from app.admin.common import (
     reject_customer_clash,
     threads_in_group,
     threads_of_customer,
+    threads_of_key_customers,
 )
 from app.digest.content import CategoryCount, ExcludedCounts
 from app.digest.daily import PRIORITY_ORDER
@@ -96,6 +97,7 @@ def build_overview(
     group: MailGroup | None = None,
     customer: Customer | None = None,
     unassigned: bool = False,
+    key_customers: bool = False,
     access=None,
 ) -> Overview:
     first = day - timedelta(days=TREND_DAYS - 1)
@@ -121,6 +123,8 @@ def build_overview(
     owned = threads_of_customer(customer.id if customer else None, unassigned=unassigned)
     if owned is not None:
         active = active.where(Message.thread_id.in_(owned))
+    if key_customers:
+        active = active.where(Message.thread_id.in_(threads_of_key_customers()))
     if access is not None:
         active = limit_thread_messages(active, access)
     active_sq = active.subquery()
@@ -155,6 +159,8 @@ def build_overview(
         excluded_query = excluded_query.where(Message.thread_id.in_(threads_in_group(group.id)))
     if owned is not None:
         excluded_query = excluded_query.where(Message.thread_id.in_(owned))
+    if key_customers:
+        excluded_query = excluded_query.where(Message.thread_id.in_(threads_of_key_customers()))
     if access is not None:
         excluded_query = limit_thread_messages(excluded_query, access)
     excluded: dict[date, Counter[ExclusionKind]] = {}
@@ -261,8 +267,12 @@ def overview(
     group_id: Annotated[int | None, Query(ge=1)] = None,
     customer_id: Annotated[int | None, Query(ge=1)] = None,
     unassigned: bool = False,
+    key_customers: bool = False,
 ) -> Overview:
-    """Counts of `date` (default today in `TIMEZONE`), optionally for one group or customer."""
+    """Counts of `date` (default today in `TIMEZONE`), optionally for one group or customer.
+
+    `key_customers` keeps only threads assigned to a key customer.
+    """
     reject_customer_clash(customer_id, unassigned)
     tz = settings.tz
     group = get_group(session, group_id) if group_id is not None else None
@@ -274,5 +284,6 @@ def overview(
         group=group,
         customer=customer,
         unassigned=unassigned,
+        key_customers=key_customers,
         access=load_access(session, user),
     )

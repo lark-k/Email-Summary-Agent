@@ -292,6 +292,17 @@ describe('threads page', () => {
     expect(screen.getByRole('textbox', { name: '主题、发件人或摘要' })).toBeInTheDocument();
   });
 
+  it('limits the list to key customers', async () => {
+    const fetchMock = api();
+    const { router } = renderApp('/threads');
+    await screen.findByRole('link', { name: 'Renewal quote for 50 seats' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Key customers' }));
+
+    await waitFor(() => expect(router.state.location.search).toBe('?key=1'));
+    expect(requests(fetchMock).at(-1)).toEqual({ ...FIRST_PAGE, key_customers: 'true' });
+  });
+
   it('puts a subject, sender or summary search in the address', async () => {
     const fetchMock = api();
     const { router } = renderApp('/threads');
