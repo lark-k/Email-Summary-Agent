@@ -39,6 +39,10 @@ class DigestItem(ContentModel):
     subject: str | None
     summary_en: str | None
     summary_zh: str | None
+    # Blank text is stored as null, so the digest omits the ask label.
+    ask: str | None = None
+    # The assigned customer is a key customer. Unassigned threads are not.
+    key_customer: bool = False
     status: ThreadStatus
     # Every group the thread reached, by address.
     groups: tuple[GroupRef, ...]
@@ -251,6 +255,7 @@ class DigestQuery:
                 .where(Thread.id.in_(ids))
                 .options(
                     selectinload(Thread.classification),
+                    selectinload(Thread.customer),
                     selectinload(Thread.messages).selectinload(Message.exclusion),
                     selectinload(Thread.messages)
                     .selectinload(Message.group_links)
@@ -278,6 +283,8 @@ class DigestQuery:
     ) -> DigestItem:
         """`last` is the latest customer mail listed; the sender is taken from `[start, last]`."""
         row = thread.classification
+        ask = row.ask.strip() if row is not None and row.ask else ""
+        assigned = thread.customer
         return DigestItem(
             thread_id=thread.id,
             priority=placement.priority,
@@ -286,6 +293,8 @@ class DigestQuery:
             subject=thread.subject,
             summary_en=row.summary_en if row else None,
             summary_zh=row.summary_zh if row else None,
+            ask=ask or None,
+            key_customer=assigned is not None and assigned.key_customer,
             status=thread.status,
             groups=_groups(thread, self.active_groups),
             effective_config_id=row.effective_config_id if row else None,

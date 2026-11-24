@@ -30,6 +30,8 @@ export function digestItem(overrides: Partial<DigestItem> = {}): DigestItem {
     subject: 'Renewal quote for 50 seats',
     summary_en: 'Asks for a renewal quote for 50 seats.',
     summary_zh: '询问 50 个席位的续费报价。',
+    ask: null,
+    key_customer: false,
     status: 'new',
     groups: [SALES, SUPPORT],
     last_customer_message_at: '2026-11-12T02:30:00Z',

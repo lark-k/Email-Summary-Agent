@@ -30,6 +30,10 @@ export interface DigestItem {
   subject: string | null;
   summary_en: string | null;
   summary_zh: string | null;
+  /** Omitted from the email and the page when blank. */
+  ask: string | null;
+  /** The assigned customer is a key customer. Unassigned threads are not. */
+  key_customer: boolean;
   status: ThreadStatus;
   groups: GroupRef[];
   /** The latest kept customer mail in the period the item is listed for. */

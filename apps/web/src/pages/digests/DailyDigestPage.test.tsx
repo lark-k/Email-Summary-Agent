@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import i18n from '@/i18n';
-import { dailyDigest } from '@/test/digests';
+import { dailyDigest, digestItem } from '@/test/digests';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
 import { renderApp } from '@/test/renderApp';
@@ -64,6 +64,47 @@ describe('daily digest page', () => {
     expect(screen.getByText('Business days in Asia/Shanghai')).toBeInTheDocument();
     expect(screen.getByText('Threads in this digest').closest('section')).toHaveTextContent('2');
     expect(requests(fetchMock)).toEqual([{}]);
+  });
+
+  it('shows an ask and a key-customer mark, and skips a blank ask', async () => {
+    api(() =>
+      jsonResponse(
+        dailyDigest({
+          sections: [
+            {
+              priority: 'high',
+              categories: [
+                {
+                  category: 'quote_extend',
+                  name: 'Quote( Extend)',
+                  items: [
+                    digestItem({ ask: 'A price for 50 seats', key_customer: true }),
+                    digestItem({
+                      thread_id: 9,
+                      subject: 'Other request',
+                      customer: 'Contoso',
+                      ask: '   ',
+                      key_customer: false,
+                      summary_en: 'A separate request.',
+                    }),
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+    renderApp('/digests/daily');
+
+    const marked = (
+      await screen.findByRole('link', { name: 'Renewal quote for 50 seats' })
+    ).closest('li');
+    const plain = screen.getByRole('link', { name: 'Other request' }).closest('li');
+    expect(marked).toHaveTextContent('Asks for: A price for 50 seats');
+    expect(within(marked!).getByLabelText('Key customer')).toBeInTheDocument();
+    expect(plain).not.toHaveTextContent('Asks for:');
+    expect(within(plain!).queryByLabelText('Key customer')).not.toBeInTheDocument();
   });
 
   it('links the excluded counts to the excluded list for the same day and group', async () => {
