@@ -155,6 +155,12 @@ def reject_customer_clash(customer_id: int | None, unassigned: bool) -> None:
         raise invalid("query.unassigned", "customer_and_unassigned")
 
 
+def threads_of_key_customers() -> Select[tuple[int]]:
+    """Threads assigned to a key customer. Unassigned threads are not included."""
+    keys = select(Customer.id).where(Customer.key_customer.is_(True))
+    return select(Thread.id).where(Thread.customer_id.in_(keys))
+
+
 def threads_of_customer(customer_id: int | None, *, unassigned: bool) -> Select[tuple[int]] | None:
     """Thread ids of one customer, of the unassigned bucket, or None when the filter is off."""
     if customer_id is None and not unassigned:

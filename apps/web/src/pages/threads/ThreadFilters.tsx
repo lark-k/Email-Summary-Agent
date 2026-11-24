@@ -1,6 +1,6 @@
 import { Button, DatePicker, Input, Select } from 'antd';
 import dayjs from 'dayjs';
-import { CalendarRange, Flag, Search, Users, X } from 'lucide-react';
+import { CalendarRange, Flag, Search, Star, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { CompositionEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -107,6 +107,16 @@ export function ThreadFilters({ value, onChange }: ThreadFiltersProps) {
         value={value.customer}
         onChange={(customer) => onChange({ customer })}
       />
+      <button
+        type="button"
+        className={styles.toggle}
+        data-key
+        aria-pressed={value.keyCustomers}
+        onClick={() => onChange({ keyCustomers: !value.keyCustomers })}
+      >
+        <Star size={14} aria-hidden="true" />
+        {t('threads.filters.keyCustomers')}
+      </button>
       <DatePicker.RangePicker
         className={styles.range}
         value={[

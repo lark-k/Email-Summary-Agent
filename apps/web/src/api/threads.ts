@@ -126,6 +126,7 @@ export interface ThreadListParams {
   priorities?: readonly Priority[];
   statuses?: readonly ThreadStatus[];
   needsReview?: boolean;
+  keyCustomers?: boolean;
   /** Local business days, both included. */
   dateFrom?: string;
   dateTo?: string;
@@ -156,6 +157,7 @@ export function useThreads(params: ThreadListParams) {
           priority: params.priorities,
           status: params.statuses,
           needs_review: params.needsReview || undefined,
+          key_customers: params.keyCustomers || undefined,
           date_from: params.dateFrom,
           date_to: params.dateTo,
           q: params.q?.trim() || undefined,

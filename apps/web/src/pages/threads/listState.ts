@@ -18,6 +18,7 @@ export interface ListState {
   priorities: Priority[];
   statuses: ThreadStatus[];
   needsReview: boolean;
+  keyCustomers: boolean;
   dateFrom: string | undefined;
   dateTo: string | undefined;
   /** Keyword for the subject, sender and summaries. Empty when the list is not searched. */
@@ -36,6 +37,7 @@ export type Filters = Pick<
   | 'priorities'
   | 'statuses'
   | 'needsReview'
+  | 'keyCustomers'
   | 'dateFrom'
   | 'dateTo'
   | 'q'
@@ -52,6 +54,7 @@ export function readListState(search: URLSearchParams): ListState {
     priorities: oneOf(search.getAll('priority'), PRIORITIES),
     statuses: oneOf(search.getAll('status'), THREAD_STATUSES),
     needsReview: search.get('review') === '1',
+    keyCustomers: search.get('key') === '1',
     dateFrom,
     dateTo,
     q: search.get('q') ?? '',
@@ -71,6 +74,7 @@ export function writeListState(state: ListState): URLSearchParams {
   for (const priority of state.priorities) search.append('priority', priority);
   for (const status of state.statuses) search.append('status', status);
   if (state.needsReview) search.set('review', '1');
+  if (state.keyCustomers) search.set('key', '1');
   if (state.dateFrom) search.set('from', state.dateFrom);
   if (state.dateTo) search.set('to', state.dateTo);
   if (state.q.trim()) search.set('q', state.q);
@@ -91,6 +95,7 @@ export function activeFilters(state: Filters): number {
     state.priorities.length +
     state.statuses.length +
     (state.needsReview ? 1 : 0) +
+    (state.keyCustomers ? 1 : 0) +
     (state.dateFrom || state.dateTo ? 1 : 0) +
     (state.q.trim() ? 1 : 0)
   );
@@ -103,6 +108,7 @@ export const NO_FILTERS: Filters = {
   priorities: [],
   statuses: [],
   needsReview: false,
+  keyCustomers: false,
   dateFrom: undefined,
   dateTo: undefined,
   q: '',

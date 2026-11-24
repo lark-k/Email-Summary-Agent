@@ -29,7 +29,8 @@ export function OverviewPage() {
   const date = parseDay(search.get('date'));
   const groupId = positive(search.get('group'));
   const customer = customerOf(search.get('customer'));
-  const overview = useOverview({ date, groupId, customer });
+  const keyCustomers = search.get('key') === '1';
+  const overview = useOverview({ date, groupId, customer, keyCustomers });
   const { data } = overview;
   const today = data ? todayIn(data.timezone) : undefined;
 
@@ -50,8 +51,9 @@ export function OverviewPage() {
   const selectGroup = (id: number | undefined) => update({ group: id ? String(id) : undefined });
   const selectCustomer = (next: CustomerFilter | undefined) =>
     update({ customer: next ? String(next) : undefined });
+  const selectKeyCustomers = (next: boolean) => update({ key: next ? '1' : undefined });
   const threadsLink = (next: CustomerFilter) =>
-    data ? threadListLink({ date: data.date, groupId, customer: next }) : '/threads';
+    data ? threadListLink({ date: data.date, groupId, customer: next, keyCustomers }) : '/threads';
   const unrepliedLink = (next: CustomerFilter) =>
     data
       ? threadListLink({
@@ -59,14 +61,17 @@ export function OverviewPage() {
           groupId,
           customer: next,
           statuses: UNREPLIED_STATUSES,
+          keyCustomers,
         })
       : '/threads';
   const priorityLink = (priority: Priority) =>
     data
-      ? threadListLink({ date: data.date, groupId, customer, priorities: [priority] })
+      ? threadListLink({ date: data.date, groupId, customer, priorities: [priority], keyCustomers })
       : '/threads';
   const categoryLink = (code: string) =>
-    data ? threadListLink({ date: data.date, groupId, customer, categories: [code] }) : '/threads';
+    data
+      ? threadListLink({ date: data.date, groupId, customer, categories: [code], keyCustomers })
+      : '/threads';
   const customerName =
     customer === UNASSIGNED
       ? t('customers.unassigned')
@@ -83,9 +88,11 @@ export function OverviewPage() {
             today={today}
             groupId={groupId}
             customer={customer}
+            keyCustomers={keyCustomers}
             onDateChange={selectDate}
             onGroupChange={selectGroup}
             onCustomerChange={selectCustomer}
+            onKeyCustomersChange={selectKeyCustomers}
           />
         }
       />

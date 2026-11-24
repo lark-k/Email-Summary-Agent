@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 
 from app.customers.assign import assign_customers
 from app.models import Category, Classification, Customer, CustomerDomain, CustomerEmail, Thread
-from app.models.enums import ThreadStatus
-from tests.api_utils import sign_in
+from app.models.enums import ThreadStatus, UserRole
+from app.models.scope import DepartmentScope
+from tests.api_utils import SUPPORT, add_user, seed_threads, sign_in, thread_of
 from tests.test_classify import prepare
 from tests.test_threads import at, msg
 
@@ -89,6 +90,59 @@ def test_customer_queries_merge_domains_and_leave_free_mail_apart(
     clash = api.get("/api/threads", params={"customer_id": contoso.id, "unassigned": True})
     assert clash.status_code == 422
     assert clash.json()["error"]["details"][0]["code"] == "customer_and_unassigned"
+
+
+def test_key_customers_are_the_union_and_skip_unassigned(
+    api: TestClient, db_session: Session
+) -> None:
+    sign_in(api, db_session)
+    groups = seed_threads(db_session)
+    north = Customer(name="Northwind", name_key="northwind", key_customer=True)
+    fab = Customer(name="Fabrikam", name_key="fabrikam", key_customer=True)
+    contoso = Customer(name="Contoso", name_key="contoso")
+    db_session.add_all([north, fab, contoso])
+    db_session.flush()
+
+    def assign(rfc_id: str, customer: Customer) -> None:
+        thread = db_session.get(Thread, thread_of(db_session, rfc_id))
+        assert thread is not None
+        thread.customer_id = customer.id
+
+    assign("<i@x>", north)
+    assign("<q@x>", fab)
+    assign("<d@x>", contoso)
+    db_session.flush()
+
+    listed = ok(api.get("/api/threads", params={"key_customers": True}))
+    assert [item["subject"] for item in listed["items"]] == ["Inquiry", "Quote"]
+    quote = next(item for item in listed["items"] if item["subject"] == "Quote")
+    inquiry = next(item for item in listed["items"] if item["subject"] == "Inquiry")
+    assert quote["priority"] == "high"
+    assert inquiry["category"] == "inquiry"
+
+    overview = ok(api.get("/api/overview", params={"date": DAY, "key_customers": True}))
+    assert overview["total"] == 2
+    assert {row["name"] for row in overview["customers"]} == {"Northwind", "Fabrikam"}
+    assert all(row["id"] is not None for row in overview["customers"])
+    assert {row["priority"]: row["count"] for row in overview["priorities"]} == {
+        "high": 1,
+        "medium": 1,
+        "low": 0,
+    }
+    assert _count(overview["categories"], "inquiry") == 1
+    assert _count(overview["categories"], "quote_new") == 1
+
+    assert ok(api.get("/api/threads"))["total"] == 5
+
+    bob = add_user(db_session, "bob@example.com", UserRole.VIEWER)
+    support = DepartmentScope(name="Support", name_key="support-key")
+    support.groups.append(groups[SUPPORT])
+    support.members.append(bob)
+    db_session.add(support)
+    db_session.flush()
+    assert api.post("/api/auth/login", json={"email": bob.email}).status_code == 200
+    visible = ok(api.get("/api/threads", params={"key_customers": True}))
+    assert [item["subject"] for item in visible["items"]] == ["Inquiry"]
 
 
 def _count(categories: list[dict], code: str) -> int:
