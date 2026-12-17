@@ -1,0 +1,206 @@
+{
+  "method": "steady_direct_lost",
+  "first": {
+    "config": {
+      "0": {
+        "rule": "tier_talk_20",
+        "cut": 0.55
+      },
+      "1": {
+        "rule": "tier_second_20",
+        "cut": 0.35
+      },
+      "5": {
+        "rule": "ask_read",
+        "cut": 0.525
+      },
+      "6": {
+        "rule": "gate_adjusted",
+        "cut": 0.75
+      },
+      "7": {
+        "rule": "rival_vote",
+        "cut": 0.475
+      },
+      "9": {
+        "rule": "close_track",
+        "cut": 0.35
+      },
+      "10": {
+        "rule": "ballot",
+        "cut": 0.725
+      },
+      "11": {
+        "rule": "tier_aligned_40",
+        "cut": 0.525
+      }
+    },
+    "floor": 0.35,
+    "mode": "hold"
+  },
+  "follow": {
+    "config": {
+      "0": {
+        "rule": "tier_second_40",
+        "cut": 0.35
+      },
+      "1": {
+        "rule": "settled",
+        "cut": 0.35
+      },
+      "5": {
+        "rule": "ask_read",
+        "cut": 0.45
+      },
+      "6": {
+        "rule": "clause_term",
+        "cut": 0.4
+      },
+      "7": {
+        "rule": "rival_vote",
+        "cut": 0.4
+      },
+      "9": {
+        "rule": "close_track",
+        "cut": 0.35
+      },
+      "10": {
+        "rule": "reader",
+        "cut": 0.35
+      },
+      "11": {
+        "rule": "tier_aligned_40",
+        "cut": 0.4
+      }
+    },
+    "floor": 0.35,
+    "mode": "hold"
+  },
+  "settings": {
+    "floor": 0.5,
+    "protect": 0.72,
+    "mass": 0.12,
+    "need": true,
+    "level": 0.65,
+    "gap": 0.2,
+    "require": "soft",
+    "style": "lost"
+  },
+  "business_threshold": 0.7,
+  "audit": {
+    "mean": 0.01,
+    "maximum": 0.1,
+    "rate": 0.05,
+    "salt": "platform-first-audit-v1"
+  },
+  "model": {
+    "name": "compact",
+    "reg": 3.0,
+    "bias": 1.0
+  },
+  "ensemble_seeds": [
+    20261917,
+    20261918,
+    20261919,
+    20261920,
+    20261921,
+    20261922,
+    20261923,
+    20261924,
+    20261925,
+    20261926,
+    20261927,
+    20261928,
+    20261929,
+    20261930,
+    20261931,
+    20261932,
+    20261933,
+    20261934,
+    20261935,
+    20261936
+  ],
+  "inner_seed": 20262117,
+  "base": {
+    "head": [
+      "base_sem",
+      "local"
+    ],
+    "w": 0.6,
+    "scale": [
+      1.7249999999999999,
+      1.7249999999999999,
+      1.7249999999999999,
+      1.7249999999999999,
+      1.7249999999999999,
+      1.15,
+      1.15,
+      1.7249999999999999,
+      0.0,
+      0.575,
+      0.0,
+      1.4375,
+      1.4375,
+      1.4375,
+      1.4375,
+      1.4375,
+      1.4375,
+      1.4375,
+      1.4375,
+      1.15,
+      1.15,
+      1.15,
+      1.15,
+      1.15,
+      1.7249999999999999,
+      1.7249999999999999,
+      1.7249999999999999,
+      1.7249999999999999,
+      1.7249999999999999
+    ],
+    "bias": [
+      0,
+      0,
+      0
+    ],
+    "scope": "focus",
+    "protect": 1.0,
+    "rule": "depart"
+  },
+  "ensemble": {
+    "ratio": 0.5,
+    "beta": 0.25,
+    "iq": 0.5,
+    "other": 0,
+    "checks": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  "gate": {
+    "style": "all",
+    "c": 5.0
+  },
+  "window": {
+    "delimiters": [
+      "^--$",
+      "^sent from my\\b.*$",
+      "^get outlook for\\b.*$",
+      "^(发自|来自)我的\\s*\\S+.*$"
+    ],
+    "sign_offs": [
+      "^((best|kind|warm|warmest|many thanks and)\\s+)?regards[,.!]?$",
+      "^(best|best wishes|all the best|cheers|thanks|thanks again|many thanks|thank you|sincerely|yours sincerely|yours truly|br)[,.!]?$",
+      "^mit freundlichen grüßen\\b.*$",
+      "^(此致|此致敬礼|谢谢|多谢|祝好|顺祝商祺|顺颂商祺|祝商祺|敬礼)[,，.。!！]?$"
+    ],
+    "max_lines_after_sign_off": 10,
+    "trailing": [
+      "^[-_=*~]{5,}$"
+    ]
+  }
+}

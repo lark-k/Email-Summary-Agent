@@ -1,0 +1,143 @@
+{
+  "labels": [
+    "activation",
+    "reset",
+    "trial",
+    "renew",
+    "unclassified"
+  ],
+  "feature_mix": {
+    "lexical": {
+      "word": 0.55,
+      "char_wb": 0.45
+    },
+    "words": {
+      "thread": 22,
+      "subject": 13,
+      "opening": 10,
+      "replies": 19,
+      "last": 4
+    },
+    "semantic": {
+      "body": 10,
+      "thread": 10,
+      "replies": 12
+    },
+    "business": {
+      "title": 0.25,
+      "opening": 0.25,
+      "replies": 0.4,
+      "last": 0.1
+    },
+    "business_weight": 0.18
+  },
+  "fit": {
+    "type": "five binary logistic regressions (one-vs-rest), shared L2 geometry from the frozen action Gram matrix, intercept unpenalized",
+    "diagonal_jitter": 2e-06,
+    "C": [
+      0.01,
+      0.1,
+      1,
+      4,
+      10,
+      100
+    ],
+    "weights": [
+      "none",
+      "sqrt",
+      "balanced"
+    ],
+    "positive_to_negative_ratio_exponent": [
+      0,
+      0.5,
+      1
+    ],
+    "weight_normalization": "unit mean per training head",
+    "default": [
+      1,
+      "none"
+    ],
+    "matched": [
+      4,
+      "balanced"
+    ],
+    "tol": 1e-07,
+    "max_iter": 1000
+  },
+  "basis": [
+    [
+      100,
+      "sqrt"
+    ],
+    [
+      100,
+      "balanced"
+    ],
+    [
+      1000,
+      "sqrt"
+    ],
+    [
+      3000,
+      "balanced"
+    ]
+  ],
+  "scales": [
+    4.0,
+    4.0,
+    6.0,
+    8.0
+  ],
+  "selection": {
+    "review_logit_scale": [
+      0.5,
+      1,
+      2,
+      3,
+      4,
+      6,
+      8,
+      10
+    ],
+    "activation_offsets": [
+      0,
+      0.5,
+      1,
+      1.5,
+      2,
+      -0.5
+    ],
+    "renewal_offsets": [
+      0,
+      -0.5,
+      -1,
+      -1.5,
+      0.5,
+      1
+    ]
+  },
+  "renewal_cut": -0.5,
+  "trial_cut": 0.0,
+  "review_c": 40.0,
+  "bias": [
+    0.25,
+    0.0,
+    0.0,
+    -0.1,
+    0.0
+  ],
+  "context_basis": [
+    [
+      100,
+      "balanced"
+    ],
+    [
+      1000,
+      "sqrt"
+    ]
+  ],
+  "context_scales": [
+    4.0,
+    6.0
+  ]
+}

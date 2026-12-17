@@ -1,0 +1,4 @@
+# Optional F94 baseline tools and workbook tests. Install apps/api[dev] separately.
+-r classification/requirements-e5.txt
+openpyxl==3.1.5
+et-xmlfile==2.0.0

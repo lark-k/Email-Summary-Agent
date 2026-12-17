@@ -1,0 +1,8 @@
+# Local inputs, model downloads and fitted experiment bundles.
+local/
+models/
+*.npz
+*.onnx
+*.safetensors
+*.jsonl
+!platform/synthetic.jsonl
