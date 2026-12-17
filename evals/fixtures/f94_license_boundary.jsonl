@@ -1,0 +1,20 @@
+{"case_id":"f94-a1","category":"activation","subject":"Activation on the same machine","text":"I entered our paid key on the original workstation and got an invalid-key error. Can you help me activate the software?","split":"tuning"}
+{"case_id":"f94-a2","category":"activation","subject":"授权续期后","text":"款已付，期限也已更新。现在输入新密钥却一直提示激活失败，请帮忙排查。","split":"tuning"}
+{"case_id":"f94-a3","category":"activation","subject":"Trial access already issued","text":"Thank you for the evaluation serial. The activation dialog rejects it on first use. What should I do to get past that error?","split":"tuning"}
+{"case_id":"f94-a4","category":"activation","subject":"启动提示","text":"在原来的电脑上重新打开软件时，需要激活，但点击激活就报错。请协助诊断。","split":"tuning"}
+{"case_id":"f94-b1","category":"reset","subject":"Retired workstation","text":"Please clear the old device binding. The workstation was scrapped and our existing serial is still tied to it.","split":"tuning"}
+{"case_id":"f94-b2","category":"reset","subject":"序列号还有效","text":"我们已经换了电脑，请把授权从旧机器解绑，让我们能在新设备上使用。","split":"tuning"}
+{"case_id":"f94-b3","category":"reset","subject":"Activation limit","text":"The old installation used the last seat. Please release its registration so we can move the license to the replacement computer.","split":"tuning"}
+{"case_id":"f94-b4","category":"reset","subject":"设备返修","text":"工作站更换主板后被识别成另一台设备，请重置原来的绑定记录。","split":"tuning"}
+{"case_id":"f94-c1","category":"trial","subject":"Evaluate before procurement","text":"Could you issue a temporary evaluation license? We would like to try the desktop edition for a week before buying it.","split":"tuning"}
+{"case_id":"f94-c2","category":"trial","subject":"演示后的申请","text":"谢谢上周的产品演示。我们想自己试用两周，请给我们开一个免费的测试授权。","split":"tuning"}
+{"case_id":"f94-c3","category":"trial","subject":"Pilot team access","text":"We do not have a subscription. Please send a no-cost trial key for our pilot team to test the export function.","split":"tuning"}
+{"case_id":"f94-c4","category":"trial","subject":"体验桌面版","text":"目前还没有购买，能否为我开通免费试用账号，方便内部评估？","split":"tuning"}
+{"case_id":"f94-d1","category":"renew","subject":"Next term approved","text":"The renewal has been approved. Please extend our existing production license by twelve months and confirm the new expiry date.","split":"tuning"}
+{"case_id":"f94-d2","category":"renew","subject":"报价已确认","text":"价格已确认，请将当前授权的有效期延至明年六月，并发回更新后的授权文件。","split":"tuning"}
+{"case_id":"f94-d3","category":"renew","subject":"Existing subscription","text":"Our current entitlement expires on Friday. Please process the extension for the same seats and keep our access active.","split":"tuning"}
+{"case_id":"f94-d4","category":"renew","subject":"年度许可","text":"这次不新增用户，请直接为现有的四个席位办理下一年度续期。","split":"tuning"}
+{"case_id":"f94-u1","category":"unclassified","subject":"Renewal estimate","text":"For budget planning only, could you quote the cost of renewing five seats? Procurement has not approved an extension.","split":"tuning"}
+{"case_id":"f94-u2","category":"unclassified","subject":"激活正常","text":"软件可以正常激活和打开，但导出文件时会闪退，请帮我们排查导出问题。","split":"tuning"}
+{"case_id":"f94-u3","category":"unclassified","subject":"Trial or demo?","text":"We just want a guided demonstration for the purchasing committee. Can we schedule a call for next week?","split":"tuning"}
+{"case_id":"f94-u4","category":"unclassified","subject":"授权到期时间","text":"做资产盘点时发现缺少日期，麻烦查一下我们的许可证何时到期。届时是否续约还没决定。","split":"tuning"}

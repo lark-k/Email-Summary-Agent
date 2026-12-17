@@ -1,0 +1,15 @@
+**
+!*.py
+!requirements*.txt
+!checkpoints.json
+!common/
+!common/*.py
+!license/
+!license/*.py
+!license/config.json
+!platform/
+!platform/*.py
+!platform/config.json
+!platform/synthetic.jsonl
+!tests/
+!tests/*.py
