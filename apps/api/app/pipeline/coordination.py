@@ -10,11 +10,19 @@ from typing import Any
 from app.llm import ClassificationRequest
 from app.models.category import UNCLASSIFIED_CODE
 from app.models.enums import CategoryCode
-from app.pipeline.license_routing import BUSINESS_BRANCHES, LICENSE_GROUP, fine_label
 from app.pipeline.workflow_config import Platform
 
+# Only intents with an exact counterpart in the platform catalog can set the
+# displayed category. Renewal can refer to several different business requests.
 LICENSE_CATEGORIES = {
-    fine_label(code).removeprefix("license/"): code for code in BUSINESS_BRANCHES[LICENSE_GROUP]
+    "activation": CategoryCode.TECH_SUPPORT_ACTIVATION.value,
+    "reset": CategoryCode.TECH_SUPPORT_RESET.value,
+    "trial": CategoryCode.FREE_TRIAL_NEW.value,
+}
+_PRODUCT_SUPPORT = {
+    CategoryCode.TECH_SUPPORT_OTHERS_DESKTOP.value,
+    CategoryCode.TECH_SUPPORT_OTHERS_ENTERPRISE.value,
+    CategoryCode.TECH_SUPPORT_OTHERS_APP.value,
 }
 
 # A tentative document or demo prediction can be spurious on a License thread.
@@ -62,7 +70,7 @@ def _separate_request(platform: dict[str, Any], request: ClassificationRequest) 
         )
     # An older License discussion must not hide a subsequent product support request.
     if (
-        original in BUSINESS_BRANCHES["product_support"]
+        original in _PRODUCT_SUPPORT
         and platform["automatic"]
         and len(request.messages) > 1
         and platform.get("first", original) != original
