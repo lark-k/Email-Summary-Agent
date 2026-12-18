@@ -1,5 +1,5 @@
 import { Button, Popconfirm, Select, Tooltip } from 'antd';
-
+import { ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -12,18 +12,38 @@ import en from '@/locales/en.json';
 import styles from './ThreadDetailPage.module.css';
 
 type Reason = keyof typeof en.routing.reasons;
-export function DecisionReasons({ reasons }: { reasons: string[] }) {
+
+function agentDetailsUrl(base: string, ticket: string) {
+  const url = new URL(base, window.location.origin);
+  // Preserve the host when moving between the local consoles. Browser sessions are host-specific.
+  if (url.hostname === '127.0.0.1' && window.location.hostname === 'localhost') {
+    url.hostname = 'localhost';
+  }
+  url.hash = encodeURIComponent(ticket);
+  return url.href;
+}
+
+export function DecisionReasons({
+  reasons,
+  coordinated = false,
+}: {
+  reasons: string[];
+  coordinated?: boolean;
+}) {
   const { t } = useTranslation();
   if (!reasons.length) return null;
   return (
     <div className={styles.review}>
-      {reasons.map((reason) => (
-        <div key={reason}>
-          {Object.hasOwn(en.routing.reasons, reason)
-            ? t(`routing.reasons.${reason as Reason}`)
-            : reason}
-        </div>
-      ))}
+      {reasons.map((reason) => {
+        const key = coordinated && reason === 'insufficient_evidence' ? 'category_review' : reason;
+        return (
+          <div key={reason}>
+            {Object.hasOwn(en.routing.reasons, key)
+              ? t(`routing.reasons.${key as Reason}`)
+              : reason}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -34,6 +54,7 @@ export function LicensePanel({ threadId, info }: { threadId: number; info: Licen
   const review = useLicenseReview(threadId, info.message_id);
   const [choice, setChoice] = useState<LicenseIntent | undefined>();
   const isLocal = info.provider === 'f94';
+  const agentConsole = import.meta.env.VITE_LICENSE_AGENT_CONSOLE_URL;
   return (
     <Panel index={1} className={styles.licensePanel} aria-labelledby="license-title">
       <PanelHeader
@@ -60,8 +81,24 @@ export function LicensePanel({ threadId, info }: { threadId: number; info: Licen
           </Tooltip>
         )}
         {info.scores && <span>{t(isLocal ? 'routing.logits' : 'routing.probabilities')}</span>}
-        {info.task_id && <strong>{t('routing.task', { id: info.task_id })}</strong>}
+        {info.task_id && !info.agent && <strong>{t('routing.task', { id: info.task_id })}</strong>}
+        {info.retrying && <span>{t('routing.retrying')}</span>}
       </p>
+      {info.agent && (
+        <div className={styles.agentReceipt}>
+          <strong>{info.agent.ticket}</strong>
+          <span>{t(`routing.agent.${info.agent.state}`)}</span>
+          {agentConsole && (
+            <a
+              href={agentDetailsUrl(agentConsole, info.agent.ticket)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t('routing.details')} <ExternalLink size={14} aria-hidden />
+            </a>
+          )}
+        </div>
+      )}
       <DecisionReasons reasons={info.reasons} />
       {info.status === 'review' && admin && (
         <div className={styles.licenseActions}>

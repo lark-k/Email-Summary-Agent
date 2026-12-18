@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>派发与审批 · License Agent</title>
+    <link rel="icon" href="./key.svg">
+    <link rel="stylesheet" href="./style.css">
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="icons" aria-hidden="true">
+      <symbol id="key" viewBox="0 0 24 24"><path d="M2 18v4h4v-3h3v-3h2l3-3a6 6 0 1 0-3-3z"/><circle cx="17" cy="7" r="1"/></symbol>
+      <symbol id="out" viewBox="0 0 24 24"><path d="M14 3h7v7m0-7L10 14m8 0v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></symbol>
+      <symbol id="sync" viewBox="0 0 24 24"><path d="M20 4v6h-6M4 20v-6h6m-6-4a8 8 0 0 1 14-4l2 4M4 14l2 4a8 8 0 0 0 14-4"/></symbol>
+      <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+      <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 9 4v5c0 5-4 9-9 11-5-2-9-6-9-11V6zM8 12l3 3 5-6"/></symbol>
+    </svg>
+    <header>
+      <div class="wrap bar">
+        <span class="logo"><svg aria-hidden="true"><use href="#key"/></svg></span>
+        <strong>License Agent</strong>
+        <span class="env">本地联调</span>
+        <nav>
+          <a id="mail" target="_blank" rel="noopener">邮件平台 <svg aria-hidden="true"><use href="#out"/></svg></a>
+          <a id="server" target="_blank" rel="noopener">License 后台 <svg aria-hidden="true"><use href="#out"/></svg></a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <h1>派发与审批</h1>
+      <p class="intro">查看客户匹配结果和处理进度。历史邮件仅供核实，只有联调样例可执行测试操作。</p>
+      <div id="notice" role="status" hidden></div>
+      <div class="layout">
+        <section class="panel queue" aria-label="任务列表">
+          <div class="tabs" id="tabs" role="group" aria-label="按状态筛选"></div>
+          <div class="filters">
+            <label class="search"><svg aria-hidden="true"><use href="#search"/></svg>
+              <input id="query" type="search" aria-label="搜索任务编号" placeholder="搜索任务编号">
+            </label>
+            <select id="origin" aria-label="来源">
+              <option value="">全部来源</option><option value="fixture">联调样例</option><option value="archive">历史邮件</option>
+            </select>
+            <select id="intent" aria-label="请求类型"><option value="">全部请求</option></select>
+            <button id="refresh" aria-label="刷新任务" title="刷新任务"><svg aria-hidden="true"><use href="#sync"/></svg></button>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>任务编号</th><th>请求类型</th><th>来源</th><th>处理状态</th><th>接收时间</th></tr></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="empty">正在读取任务…</p>
+          <footer>
+            <span id="count" aria-live="polite"></span>
+            <button id="prev" aria-label="上一页">‹</button>
+            <span id="page"></span>
+            <button id="next" aria-label="下一页">›</button>
+          </footer>
+        </section>
+        <aside class="panel" aria-label="任务详情">
+          <div class="detail-title">
+            <h2>任务详情</h2>
+            <a id="conversation" hidden target="_blank" rel="noopener">查看会话 <svg aria-hidden="true"><use href="#out"/></svg></a>
+          </div>
+          <div id="details"></div>
+          <div class="actions" id="actions" hidden>
+            <button id="reject">拒绝提案</button>
+            <button id="confirm" class="primary">批准并执行</button>
+          </div>
+        </aside>
+      </div>
+    </main>
+    <dialog id="approval" aria-labelledby="title">
+      <form id="review">
+        <h2 id="title"></h2>
+        <p id="summary"></p>
+        <label for="password">测试审批口令</label>
+        <input type="password" autocomplete="off" id="password" placeholder="请输入本地审批口令" required autofocus>
+        <p id="error" role="alert" hidden></p>
+        <div class="actions">
+          <button type="button" id="cancel">取消</button><button type="submit" id="submit" class="primary"></button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

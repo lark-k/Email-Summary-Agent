@@ -28,10 +28,13 @@ x-app: &app
       condition: service_completed_successfully
 
 services:
-  # Load the offline CPU image and set F94_BUNDLE_DIR before using this profile.
+  # Reuse the pinned checkpoints. The runtime adds CUDA unless the host lacks GPU access.
   # The inference service has no host port, Internet access, database or credentials.
   classifiers:
     profiles: [classification]
+    extends:
+      file: ./evals/classification/accelerator.yaml
+      service: ${F94_DOCKER_DEVICE:-cuda}
     build:
       context: ./evals/classification
       dockerfile: Dockerfile.runtime

@@ -164,14 +164,17 @@ export function ThreadTable({
     },
     {
       key: 'confidence',
-      title: <span title={t('threads.sortScoresByConfidence')}>{t('threads.categoryScores')}</span>,
+      title: <span title={t('threads.sortScoresByConfidence')}>{t('routing.platformScores')}</span>,
       width: zh ? 212 : 267,
       sorter: true,
       sortOrder: sortOrder('confidence'),
       sortDirections: ['ascend', 'descend'],
       render: (_, thread) =>
         thread.category_scores?.length ? (
-          <CategoryScoreChart scores={thread.category_scores} />
+          <CategoryScoreChart
+            scores={thread.category_scores}
+            coordinated={thread.platform?.coordinated}
+          />
         ) : (
           <div>
             <ConfidenceMeter value={thread.confidence} review={thread.needs_review} />

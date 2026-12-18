@@ -26,6 +26,7 @@ from app.pipeline.classify import (
     _store,
     is_cached,
 )
+from app.pipeline.coordination import coordinate
 from app.pipeline.license import record_decision
 from app.pipeline.workflow_config import Workflows
 from app.pipeline.workflows import (
@@ -76,27 +77,33 @@ def run_workflows(
         incomplete_history=len(retained) < len(customer),
         processing_config=effective.snapshot,
     )
+    row = thread.classification
+    locked = row is not None and "category" in (row.locked_fields or ())
+    prediction = None
+    if (
+        not locked
+        and row is not None
+        and row.effective_config_id == effective.id
+        and row.platform_result
+        and (
+            row.platform_result.get("summary_pending_for") == latest.id
+            or (not platform_pending and row.classified_message_id == latest.id)
+        )
+    ):
+        # A summary or License retry can reuse the successful platform call.
+        prediction = dict(row.platform_result)
+        prediction.pop("summary_pending_for", None)
+
     with ThreadPoolExecutor(max_workers=1) as executor:
         future = (
             executor.submit(license_prediction, workflows.license, request, client)
             if license_pending
             else None
         )
-        if platform_pending:
+        if platform_pending and not locked and prediction is None:
             try:
-                _platform(
-                    session,
-                    thread,
-                    retained,
-                    request,
-                    workflows,
-                    effective,
-                    client,
-                    policy,
-                    category_ids,
-                    report,
-                    embedder,
-                )
+                prediction, usage = platform_prediction(workflows.platform, request, client)
+                report.usage += usage
             except Exception as exc:
                 if isinstance(exc, TokenLimitExceeded):
                     report.budget_exhausted = True
@@ -111,7 +118,39 @@ def run_workflows(
                 result = None
                 report.license_failed += 1
                 logger.warning("license_failed", thread_id=thread.id, error=type(exc).__name__)
-            record_decision(session, thread, latest.id, effective.id, result)
+            previous = record_decision(session, thread, latest.id, effective.id, result)
+
+    if prediction is not None:
+        if (
+            previous is not None
+            and previous.message_id == latest.id
+            and previous.effective_config_id == effective.id
+            and previous.status in {"pending", "dispatched"}
+        ):
+            prediction = coordinate(prediction, previous.details, request, workflows.platform)
+        if not platform_pending and "coordinated_code" not in prediction:
+            return
+    elif not (locked and platform_pending):
+        return
+    try:
+        _platform(
+            session,
+            thread,
+            retained,
+            request,
+            prediction,
+            effective,
+            client,
+            policy,
+            category_ids,
+            report,
+            embedder,
+        )
+    except Exception as exc:
+        if isinstance(exc, TokenLimitExceeded):
+            report.budget_exhausted = True
+        report.failed += 1
+        logger.warning("platform_failed", thread_id=thread.id, error=type(exc).__name__)
 
 
 def _platform(
@@ -119,7 +158,7 @@ def _platform(
     thread: Thread,
     customer: list[Message],
     request: ClassificationRequest,
-    workflows: Workflows,
+    prediction: dict[str, Any] | None,
     effective: EffectiveConfig,
     client: LLMClient,
     policy: ClassificationPolicy,
@@ -128,24 +167,11 @@ def _platform(
     embedder: Any,
 ) -> None:
     row = thread.classification
-    locked = row is not None and "category" in (row.locked_fields or ())
-    prediction = None
-    if locked and row is not None:
+    if prediction is None:
+        assert row is not None and "category" in row.locked_fields
         code = next((k for k, v in category_ids.items() if v == row.category_id), UNCLASSIFIED_CODE)
         decided = (code, float(row.confidence or 0), bool(row.is_marketing))
-    elif (
-        row is not None
-        and row.effective_config_id == effective.id
-        and row.platform_result
-        and row.platform_result.get("summary_pending_for") == customer[-1].id
-    ):
-        # Reuse the actual model output when only the summary service failed.
-        prediction = dict(row.platform_result)
-        prediction.pop("summary_pending_for")
-        decided = decision(prediction)
     else:
-        prediction, usage = platform_prediction(workflows.platform, request, client)
-        report.usage += usage
         decided = decision(prediction)
 
     version = effective.example_set_version_id

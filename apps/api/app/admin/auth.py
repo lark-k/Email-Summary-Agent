@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.config import AuthModeKind, Settings
+from app.core.config import DEFAULT_SESSION_COOKIE, AuthModeKind, Settings
 from app.core.db import get_session
 from app.core.errors import AppError, ErrorCode
 from app.models import AppUser, UserSession
@@ -25,7 +25,7 @@ from app.models.enums import DigestLanguage, UserRole
 
 logger = structlog.get_logger(__name__)
 
-SESSION_COOKIE = "email_digest_session"
+SESSION_COOKIE = DEFAULT_SESSION_COOKIE
 
 
 def _utcnow() -> datetime:
@@ -85,7 +85,7 @@ AppSettings = Annotated[Settings, Depends(app_settings)]
 
 
 def current_user(request: Request, session: DbSession) -> AppUser:
-    token = request.cookies.get(SESSION_COOKIE)
+    token = request.cookies.get(app_settings(request).session_cookie_name)
     user = user_for_token(session, token, now=_utcnow()) if token else None
     if user is None:
         raise AppError(ErrorCode.UNAUTHORIZED, 401)
@@ -155,7 +155,7 @@ def login(
     if user is None or not user.enabled:
         logger.info("login_failed", mode="dev")
         raise AppError(ErrorCode.LOGIN_FAILED, 401)
-    previous = request.cookies.get(SESSION_COOKIE)
+    previous = request.cookies.get(settings.session_cookie_name)
     if previous:
         end_session(session, previous)
     ttl = timedelta(hours=settings.session_ttl_hours)
@@ -165,7 +165,7 @@ def login(
     record(session, actor_id=user.id, action="login")
     session.commit()
     response.set_cookie(
-        SESSION_COOKIE,
+        settings.session_cookie_name,
         token,
         max_age=int(ttl.total_seconds()),
         httponly=True,
@@ -179,13 +179,13 @@ def login(
 
 @router.post("/auth/logout", status_code=204)
 def logout(request: Request, session: DbSession, settings: AppSettings) -> Response:
-    token = request.cookies.get(SESSION_COOKIE)
+    token = request.cookies.get(settings.session_cookie_name)
     if token:
         end_session(session, token)
         session.commit()
     response = Response(status_code=204)
     response.delete_cookie(
-        SESSION_COOKIE,
+        settings.session_cookie_name,
         httponly=True,
         samesite="lax",
         secure=settings.session_cookie_secure,

@@ -8,6 +8,7 @@ WORKDIR /web
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
+ARG VITE_LICENSE_AGENT_CONSOLE_URL=""
 RUN npm run build
 
 FROM ${NGINX_IMAGE}

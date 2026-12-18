@@ -39,12 +39,15 @@ from app.llm import Classifier, LLMClient, create_classifier, create_llm_client
 from app.models import EffectiveConfig
 from app.models.enums import DigestPeriod, DigestStatus, JobStatus
 from app.pipeline.classify import threads_to_classify
+from app.pipeline.dispatch import dispatch
+from app.pipeline.dispatch import enabled as dispatch_enabled
 from app.pipeline.run import PipelineConfig, PipelineReport, classify_pending, prepare_messages
 from app.worker.jobs import Job, JobContext, JobError, JobResult, job_lock, run_job
 from app.worker.scheduler import ScheduledJob
 
 SYNC = "sync"
 CLASSIFY = "classify"
+LICENSE_DISPATCH = "license_dispatch"
 SEND = "send"
 MINE_SUGGESTIONS = "mine_suggestions"
 EMBED_EXAMPLES = "embed_examples"
@@ -381,12 +384,22 @@ def retain_job(services: WorkerServices) -> Job:
     return run
 
 
+def license_dispatch_job(services: WorkerServices) -> Job:
+    def run(context: JobContext) -> JobResult:
+        counts = dispatch(services.factory, services.settings)
+        return JobResult(
+            processed=counts.get("delivered", 0) + counts.get("refreshed", 0), details=counts
+        )
+
+    return run
+
+
 def default_jobs(services: WorkerServices, at: dt_time | None = None) -> list[ScheduledJob]:
     """The worker's jobs; digests go out at `at`, by default the current send time."""
     settings = services.settings
     tz = settings.tz
     triggers = digest_triggers(at or send_time(services), tz)
-    return [
+    jobs = [
         ScheduledJob(
             RETAIN,
             CronTrigger(hour=4, minute=15, timezone=tz),
@@ -436,6 +449,16 @@ def default_jobs(services: WorkerServices, at: dt_time | None = None) -> list[Sc
             retries=DIGEST_RETRIES,
         ),
     ]
+    if dispatch_enabled(settings):
+        jobs.append(
+            ScheduledJob(
+                LICENSE_DISPATCH,
+                IntervalTrigger(seconds=15, timezone=tz),
+                license_dispatch_job(services),
+                start_now=True,
+            )
+        )
+    return jobs
 
 
 class SendTimeWatch:

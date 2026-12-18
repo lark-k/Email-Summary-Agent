@@ -97,6 +97,23 @@ class TestNormalizeEmail:
 
 
 class TestLogin:
+    def test_parallel_console_keeps_its_own_session(
+        self, app: FastAPI, api: TestClient, db_session: Session
+    ) -> None:
+        add_user(db_session, ADMIN)
+        assert api.post("/api/auth/login", json={"email": ADMIN}).status_code == 200
+        original = api.cookies[SESSION_COOKIE]
+        configure(app, session_cookie_name="email_license_lab_session")
+        assert api.get("/_test/member").status_code == 401
+        assert api.post("/api/auth/login", json={"email": ADMIN}).status_code == 200
+        assert api.cookies["email_license_lab_session"] != original
+        assert api.get("/_test/member").status_code == 200
+        assert api.post("/api/auth/logout").status_code == 204
+        assert api.get("/_test/member").status_code == 401
+        assert api.cookies[SESSION_COOKIE] == original
+        configure(app, session_cookie_name=SESSION_COOKIE)
+        assert api.get("/_test/member").status_code == 200
+
     def test_config_names_the_sign_in_mode(self, api: TestClient) -> None:
         assert api.get("/api/auth/config").json() == {"mode": "dev"}
 

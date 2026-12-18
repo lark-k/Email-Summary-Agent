@@ -54,6 +54,7 @@ class Models:
         self.calls = Counter()
         self.inputs = {}
         self.low = False
+        self.automatic = True
         self.sample = 0.9
         self.score = 1.4
 
@@ -72,11 +73,12 @@ class Models:
             )
         scores = {c.value: 0.0 for c in CategoryCode if c.value != "unclassified"}
         top = self.platform if self.platform != "unclassified" else "inquiry"
-        scores.update({top: 0.8, "quote_extend": 0.1, "quote_new": 0.1})
+        alternatives = [c for c in ("quote_extend", "quote_new", "inquiry") if c != top]
+        scores.update({top: 0.8, alternatives[0]: 0.1, alternatives[1]: 0.1})
         return dict(
             code=self.platform,
             first="inquiry",
-            automatic=self.platform != "unclassified",
+            automatic=self.automatic and self.platform != "unclassified",
             scores=scores,
             fit=0.001 if self.low else 0.85,
             sample=self.sample,
@@ -107,24 +109,36 @@ def tasks(session):
 
 
 @pytest.mark.parametrize(
-    ("platform", "intent", "expected"),
+    ("platform", "intent", "category", "expected"),
     [
-        ("unclassified", "trial", 1),
-        ("free_trial_new", "unclassified", 0),
-        ("free_trial_new", "trial", 1),
-        ("unclassified", "unclassified", 0),
-        ("demo", "activation", 1),
-        ("inquiry", "renew", 1),
-        ("demo", "reset", 1),
+        ("unclassified", "trial", "free_trial_new", 1),
+        ("free_trial_new", "unclassified", "free_trial_new", 0),
+        ("free_trial_new", "trial", "free_trial_new", 1),
+        ("unclassified", "unclassified", "unclassified", 0),
+        ("demo", "activation", "demo", 1),
+        ("inquiry", "renew", "inquiry", 1),
+        ("demo", "reset", "demo", 1),
+        ("inquiry", "reset", "tech_support_reset", 1),
+        ("tech_support_others_desktop", "activation", "tech_support_activation", 1),
+        ("inquiry", "trial", "free_trial_new", 1),
+        ("invoice_new", "reset", "invoice_new", 1),
     ],
 )
-def test_independent_results(db_session, active, models, platform, intent, expected):
+def test_independent_results(db_session, active, models, platform, intent, category, expected):
     models.platform, models.license = platform, intent
     (tid,) = prepare(db_session, quote(body_text="Please transfer my existing license."))
     report = run(db_session, active)
     assert report.classified == report.license_classified == 1
     detail = thread_detail(db_session, tid)
-    assert detail.category == platform and detail.license.intent == intent
+    assert detail.category == category and detail.license.intent == intent
+    assert classification(db_session, tid).platform_result["code"] == platform
+    assert detail.platform.coordinated == (category != platform)
+    assert detail.platform.original_code == (platform if category != platform else None)
+    if category != platform:
+        assert detail.confidence is None
+        assert detail.summary_en.startswith(detail.category_name)
+    else:
+        assert detail.confidence == 0.8
     assert detail.license.status == ("pending" if expected else "not_dispatched")
     assert detail.license.scores[intent] == 1.4
     assert detail.platform.fit == 0.85
@@ -133,6 +147,134 @@ def test_independent_results(db_session, active, models, platform, intent, expec
     assert detail.needs_review == (platform == "unclassified")
     assert run(db_session, active).cached == 1
     assert len(tasks(db_session)) == expected
+
+
+@pytest.mark.parametrize(
+    ("platform", "extra", "expected"),
+    [
+        ("invoice_new", "", "tech_support_reset"),
+        ("invoice_new", "Please also send an invoice.", "invoice_new"),
+        ("invoice_extend", "请同时补开发票。", "invoice_extend"),
+        ("quote_new", "请提供报价。", "quote_new"),
+        ("demo", "Can we arrange a demonstration?", "demo"),
+        ("inquiry", "", "tech_support_reset"),
+    ],
+)
+def test_tentative_category_checks_separate_requests(
+    db_session, active, models, platform, extra, expected
+):
+    models.platform, models.license, models.automatic = platform, "reset", False
+    (tid,) = prepare(
+        db_session,
+        quote(subject="Transfer of License", body_text=f"Please transfer my license. {extra}"),
+    )
+    run(db_session, active)
+    detail = thread_detail(db_session, tid)
+    assert detail.category == expected
+    assert detail.platform.reasons == ["insufficient_evidence"]
+    assert detail.needs_review and tid in queued_thread_ids(db_session)
+    assert detail.category_scores[0].code == platform
+    assert detail.license.intent == "reset" and len(tasks(db_session)) == 1
+
+
+@pytest.mark.parametrize("score", [-1.1, -1.4])
+def test_specialist_dispatch_does_not_displace_stronger_business_evidence(
+    db_session, active, models, score
+):
+    # "unclassified" has score -1.1 in the License model. A specialist can
+    # still select trial, but the platform already has a business category.
+    models.platform, models.license, models.score = "inquiry", "trial", score
+    (tid,) = prepare(db_session, quote(body_text="Does the evaluation run on Windows?"))
+    run(db_session, active)
+    detail = thread_detail(db_session, tid)
+    assert detail.category == "inquiry" and not detail.platform.coordinated
+    assert detail.license.intent == "trial" and detail.license.status == "pending"
+    assert len(tasks(db_session)) == 1
+
+
+@pytest.mark.parametrize(
+    ("followup", "expected"),
+    [
+        ("I get an error. How do I open the file?", "tech_support_others_desktop"),
+        ("升级后无法打开文档。", "tech_support_others_desktop"),
+        ("I cannot open the activation window.", "tech_support_activation"),
+        ("安装后无法激活。", "tech_support_activation"),
+        ("Still getting the same error.", "tech_support_activation"),
+    ],
+)
+def test_new_support_topic_after_license_request(db_session, active, models, followup, expected):
+    models.platform, models.license = "inquiry", "activation"
+    (tid,) = prepare(db_session, quote(subject="Activation", body_text="Cannot activate my key."))
+    run(db_session, active)
+    assert thread_detail(db_session, tid).category == "tech_support_activation"
+    (task,) = tasks(db_session)
+    models.platform = "tech_support_others_desktop"
+    prepare(db_session, reply("<follow@x>", at(2, 11), "<q@x>", body_text=followup))
+    run(db_session, active)
+    detail = thread_detail(db_session, tid)
+    assert detail.category == expected
+    assert detail.platform.coordinated == (expected != models.platform)
+    assert detail.license.intent == "activation" and tasks(db_session) == [task]
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        Platform(thresholds={"free_trial_new": 0.6}),
+        Platform(review=("free_trial_new",)),
+        Platform(review=("inquiry",)),
+    ],
+)
+def test_coordination_respects_platform_category_policy(db_session, models, policy):
+    snapshot = working_snapshot(db_session, SETTINGS)
+    snapshot["workflows"] = Workflows(platform=policy).model_dump(mode="json")
+    models.platform, models.license = "inquiry", "trial"
+    (tid,) = prepare(db_session, quote(body_text="Please send me a trial."))
+    run(db_session, save_snapshot(db_session, snapshot))
+    assert category_code(db_session, classification(db_session, tid)) == "inquiry"
+    assert len(tasks(db_session)) == 1
+
+
+@pytest.mark.parametrize("failed", ["platform", "license"])
+def test_transient_failure_coordinates_same_message_on_retry(db_session, active, models, failed):
+    models.platform, models.license = "inquiry", "reset"
+    models.fail = {failed}
+    (tid,) = prepare(db_session, quote(body_text="Transfer my license to this device."))
+    run(db_session, active)
+    models.fail.clear()
+    run(db_session, active)
+    detail = thread_detail(db_session, tid)
+    assert detail.category == "tech_support_reset"
+    assert detail.summary_zh.startswith("技术支持（重置）")
+    assert detail.platform.original_code == "inquiry"
+    assert models.calls == {
+        "platform": 1 + (failed == "platform"),
+        "license": 1 + (failed == "license"),
+    }
+    assert len(tasks(db_session)) == 1
+    assert run(db_session, active).cached == 1
+
+
+def test_coordination_never_bypasses_review_lock_or_new_message(db_session, active, models):
+    models.platform, models.license = "inquiry", "reset"
+    (tid,) = prepare(db_session, quote(body_text="Can you reset my password?"))
+    run(db_session, active)
+    assert thread_detail(db_session, tid).category == "inquiry"
+    assert not tasks(db_session)
+    models.license = "trial"
+    row = classification(db_session, tid)
+    row.locked_fields = ["category"]
+    prepare(db_session, reply("<trial@x>", at(2, 11), "<q@x>", body_text="Trial license"))
+    run(db_session, active)
+    assert category_code(db_session, row) == "inquiry"
+    assert not thread_detail(db_session, tid).platform.coordinated
+    assert tasks(db_session)[0].intent == "trial"
+    row.locked_fields = []
+    models.license = "unclassified"
+    prepare(db_session, reply("<next@x>", at(2, 13), "<q@x>", body_text="Other question"))
+    run(db_session, active)
+    assert category_code(db_session, row) == "inquiry"
+    assert "coordinated_code" not in row.platform_result
 
 
 @pytest.mark.parametrize("failed", [{"license"}, {"platform"}, {"license", "platform"}])
@@ -396,6 +538,7 @@ def test_viewer_cannot_change_routing(api, db_session):
 
 
 def test_rerun_never_dispatches_even_when_applied(db_session, active, models):
+    models.platform = "inquiry"
     (tid,) = prepare(db_session, quote())
     (proposal,) = reprocess_range(
         db_session,
@@ -406,7 +549,11 @@ def test_rerun_never_dispatches_even_when_applied(db_session, active, models):
         policy=ClassificationPolicy(),
     )
     assert proposal.proposed["predictions"]["license"]["code"] == "trial"
+    assert proposal.proposed["predictions"]["platform"]["code"] == "inquiry"
+    assert proposal.proposed["category"] == "free_trial_new"
+    assert proposal.proposed["confidence"] is None
     apply_proposal(db_session, proposal.id)
+    assert thread_detail(db_session, tid).platform.original_code == "inquiry"
     assert classification(db_session, tid).platform_result["model"] == Platform().models[0].version
     assert db_session.get(LicenseDecision, tid) is None
     assert tasks(db_session) == []
@@ -468,6 +615,7 @@ def test_evaluation_records_both_models_without_queue(api, db_session, active, m
     from app.models import EvalResult
     from tests.test_annotation_confirmations import confirm, new_annotation
 
+    models.platform = "inquiry"
     sign_in(api, db_session)
     annotation = new_annotation(api, db_session, key="eval")
     prepare(db_session, reply("<later@x>", at(3, 11), "<eval@x>", body_text="Please send a trial"))
@@ -477,6 +625,8 @@ def test_evaluation_records_both_models_without_queue(api, db_session, active, m
     )
     assert job.status == "succeeded"
     row = db_session.scalars(select(EvalResult)).one()
+    assert row.predicted_category == "free_trial_new"
+    assert row.predictions["platform"]["code"] == "inquiry"
     assert row.predictions["platform"]["model"] == Platform().models[0].version
     assert row.predictions["license"]["scores"]["trial"] == 1.4
     assert models.inputs["license"]["input"]["replies"] == ["Please send a trial"]

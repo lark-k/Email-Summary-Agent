@@ -426,10 +426,13 @@ def _store(
         row.platform_result = platform
         if platform is not None:
             # A malformed summary cannot erase a valid independent classification.
-            from app.pipeline.workflows import decision
+            from app.pipeline.coordination import category_code, category_confidence
 
-            code, score, _ = decision(platform)
-            values.update(category_id=category_ids[code], confidence=score, category_scores=scores)
+            values.update(
+                category_id=category_ids[category_code(platform)],
+                confidence=category_confidence(platform),
+                category_scores=scores,
+            )
     for name, value in values.items():
         if name == "signals" and "needs_reply" in locked:
             value = [s for s in (value or []) if s != Signal.AWAITING_REPLY]

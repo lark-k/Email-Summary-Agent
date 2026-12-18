@@ -11,23 +11,27 @@ const MAX_SCORES = 3;
 export function CategoryScoreChart({
   scores,
   inverse = false,
+  coordinated = false,
 }: {
   scores: readonly CategoryScore[];
   inverse?: boolean;
+  coordinated?: boolean;
 }) {
   const { t } = useTranslation();
   const { ratio } = useFormat();
   const categoryName = useCategoryName();
   const visible = scores.slice(0, MAX_SCORES);
+  const title = coordinated ? t('routing.platformScores') : t('threads.categoryScores');
 
   return (
     <div
       className={styles.chart}
       data-inverse={inverse || undefined}
       role="group"
-      aria-label={t('threads.categoryScores')}
+      aria-label={title}
+      title={coordinated ? t('routing.scoreHint') : undefined}
     >
-      {inverse && <h3 className={styles.title}>{t('threads.categoryScores')}</h3>}
+      {inverse && <h3 className={styles.title}>{title}</h3>}
       <ol className={styles.scores} role="list">
         {visible.map(({ code, probability }, index) => {
           const name = categoryName(code);

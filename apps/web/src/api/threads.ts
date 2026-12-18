@@ -34,6 +34,20 @@ export type LicenseIntent = (typeof LICENSE_INTENTS)[number];
 export type LicenseStatus = (typeof LICENSE_STATUSES)[number];
 
 export interface LicenseInfo {
+  agent?: {
+    ticket: string;
+    state:
+      | 'review'
+      | 'diagnosed'
+      | 'staged'
+      | 'confirmed'
+      | 'executed'
+      | 'rejected'
+      | 'expired'
+      | 'duplicate'
+      | 'failed';
+  } | null;
+  retrying?: boolean;
   intent: LicenseIntent | null;
   status: LicenseStatus;
   message_id: number;
@@ -74,6 +88,8 @@ export interface ThreadSummary {
     model: string;
     automatic: boolean;
     reasons: string[];
+    coordinated?: boolean;
+    original_code?: string | null;
   } | null;
   license?: LicenseInfo | null;
   summary_en: string | null;
@@ -215,6 +231,16 @@ export function useThread(id: number | undefined) {
     queryKey: threadKeys.detail(id ?? 0),
     queryFn: ({ signal }) => api.get<ThreadDetail>(`/api/threads/${id}`, { signal }),
     enabled: id !== undefined,
+    refetchInterval: ({ state }) => {
+      const info = state.data?.license;
+      return info &&
+        (info.retrying ||
+          (info.status === 'pending' && import.meta.env.VITE_LICENSE_AGENT_CONSOLE_URL) ||
+          info.agent?.state === 'staged' ||
+          info.agent?.state === 'confirmed')
+        ? 15000
+        : false;
+    },
   });
 }
 

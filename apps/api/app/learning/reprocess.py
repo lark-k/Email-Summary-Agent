@@ -336,15 +336,16 @@ def _save_proposal(
     proposal.classified_message_id = _latest_customer_id(thread)
     proposal.proposed = _proposed(result)
     if result.predictions:
-        proposal.proposed["predictions"] = result.predictions
-        if result.output is None:
-            from app.pipeline.workflows import decision, platform_scores
+        from app.pipeline.coordination import category_code, category_confidence
+        from app.pipeline.workflows import platform_scores
 
-            prediction = result.predictions["platform"]
-            code, confidence, _ = decision(prediction)
-            proposal.proposed.update(
-                category=code, confidence=confidence, category_scores=platform_scores(prediction)
-            )
+        proposal.proposed["predictions"] = result.predictions
+        prediction = result.predictions["platform"]
+        proposal.proposed.update(
+            category=category_code(prediction),
+            confidence=category_confidence(prediction),
+            category_scores=platform_scores(prediction),
+        )
     proposal.diff = _diff(thread.classification, proposal.proposed, codes)
     return proposal
 

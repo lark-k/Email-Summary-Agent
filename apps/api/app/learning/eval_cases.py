@@ -339,13 +339,15 @@ def _eval_reserve(items: list[tuple[EvalCase, ClassificationRequest]], limits: B
 def _scored(
     item: tuple[EvalCase, ClassificationRequest], result: ClassificationResult | None
 ) -> ScoredCase:
+    from app.pipeline.coordination import category_code
+
     case = item[0]
     output = getattr(result, "output", None)
     platform = (result.predictions or {}).get("platform") if result else None
     predicted = output.category if output is not None else CategoryCode.UNCLASSIFIED.value
     return ScoredCase(
         expected=case.category,
-        predicted=platform["code"] if platform else predicted,
+        predicted=category_code(platform) if platform else predicted,
         expected_marketing=case.is_marketing,
         predicted_marketing=bool(output.is_marketing) if output is not None else False,
     )

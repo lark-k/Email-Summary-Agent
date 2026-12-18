@@ -11,8 +11,8 @@ from . import prompts
 
 
 class Encoder:
-    def __init__(self, models):
-        self.e5 = LocalE5(models / E5)
+    def __init__(self, models, *, device="cpu"):
+        self.e5 = LocalE5(models / E5, device=device)
         model_dir = models / LAYA
         verify(model_dir, LAYA)
         os.environ["HF_HUB_OFFLINE"] = "1"
@@ -22,7 +22,7 @@ class Encoder:
         import torch
 
         torch.set_num_threads(4)
-        self.model = laya.load(str(model_dir.resolve()), device="cpu", vegaml=False)
+        self.model = laya.load(str(model_dir.resolve()), device=device, vegaml=False)
 
     def embed(self, pairs):
         return self.e5.embed(pairs)

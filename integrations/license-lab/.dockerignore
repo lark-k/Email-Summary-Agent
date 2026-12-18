@@ -1,0 +1,8 @@
+*
+!.lab/
+.lab/*
+!.lab/LicenseAgent/
+!.lab/LicenseServer/
+.lab/LicenseServer/sql/
+!bridge/
+!maven-settings.xml

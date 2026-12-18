@@ -82,7 +82,7 @@ export function SummaryCard({
       </div>
       {scores.length > 0 ? (
         <div className={styles.summaryScores}>
-          <CategoryScoreChart scores={scores} inverse />
+          <CategoryScoreChart scores={scores} inverse coordinated={thread.platform?.coordinated} />
         </div>
       ) : (
         <div

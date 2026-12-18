@@ -40,7 +40,6 @@ from app.models import (
     Category,
     Classification,
     Customer,
-    EffectiveConfig,
     LicenseDecision,
     Message,
     MessageGroup,
@@ -55,6 +54,7 @@ from app.models.enums import (
     SenderKind,
     ThreadStatus,
 )
+from app.pipeline.dispatch import AgentStatus
 from app.pipeline.priority import DEFAULT_PRIORITY
 from app.pipeline.workflow_config import Intent
 
@@ -67,6 +67,8 @@ class LicenseInfo(BaseModel):
     message_id: int
     effective_config_id: int
     task_id: int | None = None
+    agent: AgentStatus | None = None
+    retrying: bool = False
     provider: str | None = None
     model: str | None = None
     reasons: list[str]
@@ -82,6 +84,8 @@ class PlatformInfo(BaseModel):
     fit: float
     automatic: bool
     reasons: list[str]
+    coordinated: bool = False
+    original_code: str | None = None
 
 
 class ThreadSort(StrEnum):
@@ -296,6 +300,19 @@ def _summary_fields(
     row = thread.classification
     license_row = thread.license_decision
     category = (row.category if row is not None else None) or unclassified
+    platform = row.platform_result if row is not None else None
+    if (
+        platform
+        and platform.get("coordinated_code") == category.code
+        and "category" not in (row.locked_fields or ())
+    ):
+        # The original category has the same visibility rules as the original scores.
+        original = platform["code"]
+        platform = {
+            **platform,
+            "coordinated": True,
+            "original_code": original if score_codes is None or original in score_codes else None,
+        }
     messages = visible_messages(thread.messages, access)
     allowed = None if access.unrestricted else access.group_ids
     return {
@@ -307,7 +324,7 @@ def _summary_fields(
         "groups": message_groups(messages, allowed=allowed),
         "category": category.code,
         "category_name": category.name,
-        "platform": row.platform_result if row is not None else None,
+        "platform": platform,
         "license": LicenseInfo(
             intent=license_row.intent,
             status=license_row.status,
@@ -607,7 +624,7 @@ def review_license(
     from app.learning.configs import active_config
     from app.learning.restrictions import ensure_allowed
     from app.pipeline.classify import customer_messages
-    from app.pipeline.license import record_decision
+    from app.pipeline.license import record_decision, same_license_policy
 
     thread = session.get(Thread, thread_id, with_for_update=True)
     if thread is None:
@@ -626,12 +643,8 @@ def review_license(
         or messages[-1].bodies_expired_at is not None
     ):
         raise AppError(ErrorCode.CONFLICT, 409, [{"code": "license_review_stale"}])
-    if active.id != row.effective_config_id:
-        # A platform-only change must not strand an independent License review.
-        original = session.get_one(EffectiveConfig, row.effective_config_id)
-        policy = active.snapshot.get("workflows", {}).get("license")
-        if not policy or policy != original.snapshot.get("workflows", {}).get("license"):
-            raise AppError(ErrorCode.CONFLICT, 409, [{"code": "license_review_stale"}])
+    if not same_license_policy(session, row.effective_config_id, active):
+        raise AppError(ErrorCode.CONFLICT, 409, [{"code": "license_review_stale"}])
     before = {"intent": row.intent, "status": row.status}
     result = {
         **row.details,
