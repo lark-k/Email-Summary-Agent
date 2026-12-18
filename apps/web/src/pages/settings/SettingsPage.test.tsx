@@ -169,7 +169,79 @@ const calls = (fetchMock: ReturnType<typeof api>, path: string, method?: string)
 const row = (text: string) => screen.getByText(text).closest('tr')!;
 const list = (title: string) => screen.getByRole('region', { name: new RegExp(`^${title}`) });
 
+const frozen = (hash: string) => ({
+  strategy: 'single',
+  models: [{ provider: 'f94', version: hash.repeat(64), languages: ['en', 'zh'], prompt: '' }],
+  review: [],
+  thresholds: {},
+});
+const defaults = {
+  platform: { ...frozen('a'), fit_threshold: 0.7, sample_rate: 0.05 },
+  license: { ...frozen('b'), renewal_cut: -0.5, specialist_cut: 0, probability_thresholds: {} },
+};
+
 describe('settings page', () => {
+  it('keeps the same configuration banner when switching to classification and back', async () => {
+    api({
+      pending: true,
+      routes: {
+        '/api/settings/classification': () =>
+          jsonResponse({ defaults, active: defaults, working: defaults }),
+      },
+    });
+    renderApp('/settings?section=categories');
+    const title = 'Saved changes are waiting for activation';
+    const banner = (await screen.findByText(title)).closest<HTMLElement>('[role="status"]')!;
+    await userEvent.click(screen.getByRole('link', { name: /^Classification and routing/ }));
+    expect(await screen.findByText('Both default workflows are active')).toBeVisible();
+    expect(screen.getByText(title).closest('[role="status"]')).toBe(banner);
+    expect(within(banner).getByText('a1b2c3d4')).toBeVisible();
+    expect(within(banner).getByText('ffee0011')).toBeVisible();
+    expect(within(banner).getByText(/^saved /)).toBeVisible();
+    await userEvent.click(screen.getByRole('link', { name: /^Categories/ }));
+    expect(screen.getByText(title).closest('[role="status"]')).toBe(banner);
+  });
+
+  it('uses both defaults directly and stages only explicit advanced edits', async () => {
+    let saved: Record<string, unknown> | undefined;
+    api({
+      routes: {
+        '/api/settings/classification': (_url, init) => {
+          if (init.method === 'PUT') saved = body(init);
+          return jsonResponse({
+            defaults,
+            active: defaults,
+            working: saved?.workflows ?? defaults,
+          });
+        },
+      },
+    });
+    renderApp('/settings?section=classification');
+    expect(await screen.findByText('Both default workflows are active')).toBeVisible();
+    expect(await screen.findByText('Processing uses the latest settings')).toBeVisible();
+    expect(screen.getAllByText('First message and follow-ups')[0]).toBeVisible();
+    expect(
+      screen.getAllByText('Local logistic regression with specialist checks')[0],
+    ).toBeVisible();
+    expect(screen.queryByText(/f94/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save candidate' })).not.toBeInTheDocument();
+    expect(saved).toBeUndefined();
+    expect(screen.getAllByText('Advanced settings')).toHaveLength(2);
+    for (const summary of screen.getAllByText('Advanced settings')) {
+      expect(summary.closest('details')).not.toHaveAttribute('open');
+    }
+    await userEvent.click(screen.getAllByText('Advanced settings')[0]!);
+    await userEvent.click(screen.getAllByRole('checkbox', { name: 'English' })[0]!);
+    await userEvent.click(screen.getByRole('button', { name: 'Save candidate' }));
+    await waitFor(() =>
+      expect(saved).toMatchObject({
+        workflows: { platform: { models: [{ languages: ['zh'] }] }, license: defaults.license },
+      }),
+    );
+    expect(await screen.findByText('Changes to advanced settings await approval')).toBeVisible();
+    expect(screen.queryByText(/f94/i)).not.toBeInTheDocument();
+  });
   it('opens on the general section and moves between sections through the URL', async () => {
     api();
     const { router } = renderApp('/settings');

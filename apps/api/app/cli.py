@@ -101,7 +101,8 @@ def run_command(
         )
     finally:
         client.close()
-        classifier.close()
+        if classifier is not None:
+            classifier.close()
     for step in report.steps:
         counts = ", ".join(f"{name.replace('_', ' ')} {n}" for name, n in step.counts.items())
         print(f"{step.name}: {step.processed} in {step.duration_ms} ms ({counts})", file=out)

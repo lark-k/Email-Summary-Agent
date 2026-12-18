@@ -16,13 +16,16 @@ import {
   ConfidenceMeter,
   CustomerTag,
   GroupTags,
+  LicenseTag,
   PriorityBadge,
   StatusBadge,
 } from '@/components/ThreadBadges';
 import { useFormat } from '@/i18n/format';
+import { useCategoryName } from '@/i18n/useCategoryName';
 import { useCurrentLanguage } from '@/i18n/useLanguage';
 
 import type { ListState } from './listState';
+
 import { hueOf, initials, summaryIn } from './text';
 import styles from './ThreadsPage.module.css';
 
@@ -49,6 +52,8 @@ export function ThreadTable({
   const { t } = useTranslation();
   const format = useFormat();
   const language = useCurrentLanguage();
+  const categoryName = useCategoryName();
+  const zh = language === 'zh-CN';
   const navigate = useNavigate();
   const location = useLocation();
   const from = { from: `${location.pathname}${location.search}` };
@@ -73,19 +78,30 @@ export function ThreadTable({
               {initials(thread.customer)}
             </span>
             <span className={styles.threadText}>
-              <Link to={`/threads/${thread.id}`} state={from} className={styles.subject}>
+              <Link
+                to={`/threads/${thread.id}`}
+                state={from}
+                className={styles.subject}
+                title={thread.subject ?? undefined}
+              >
                 {thread.subject || t('threads.noSubject')}
               </Link>
               <span className={styles.threadMeta}>
-                <span className={styles.customer}>
-                  {thread.customer ?? t('threads.unknownCustomer')}
-                </span>
+                <Tooltip title={thread.customer}>
+                  <span className={styles.customer}>
+                    {thread.customer ?? t('threads.unknownCustomer')}
+                  </span>
+                </Tooltip>
                 <span className={styles.count}>
                   <MessagesSquare size={12} aria-hidden="true" />
                   {t('threads.messageCount', { count: thread.message_count })}
                 </span>
               </span>
-              {summary && <span className={styles.summary}>{summary}</span>}
+              {summary && (
+                <span className={styles.summary} title={summary}>
+                  {summary}
+                </span>
+              )}
             </span>
           </div>
         );
@@ -94,7 +110,7 @@ export function ThreadTable({
     {
       key: 'assignment',
       title: t('threads.columns.customer'),
-      width: 170,
+      width: zh ? 110 : 120,
       render: (_, thread) => {
         const id = thread.assignment.customer?.id;
         return (
@@ -108,26 +124,33 @@ export function ThreadTable({
     {
       key: 'category',
       title: t('threads.columns.category'),
-      width: 190,
+      width: zh ? 177 : 225,
       render: (_, thread) => (
         <div className={styles.categoryCell}>
-          <CategoryTag
-            code={thread.category}
-            name={thread.category_name}
-            pending={thread.pending}
-          />
-          {!!thread.category_scores?.length && thread.needs_review && (
-            <Tooltip title={t('threads.needsReview')}>
-              <Flag size={13} className={styles.reviewFlag} aria-label={t('threads.needsReview')} />
-            </Tooltip>
-          )}
+          <div className={styles.categoryLine}>
+            <CategoryTag
+              code={thread.category}
+              name={categoryName(thread.category, thread.category_name)}
+              pending={thread.pending}
+            />
+            {!!thread.category_scores?.length && thread.needs_review && (
+              <Tooltip title={t('threads.needsReview')}>
+                <Flag
+                  size={13}
+                  className={styles.reviewFlag}
+                  aria-label={t('threads.needsReview')}
+                />
+              </Tooltip>
+            )}
+          </div>
+          {thread.license && <LicenseTag info={thread.license} compact />}
         </div>
       ),
     },
     {
       key: 'priority',
       title: t('threads.columns.priority'),
-      width: 116,
+      width: zh ? 92 : 108,
       sorter: true,
       sortOrder: sortOrder('priority'),
       sortDirections: ['descend', 'ascend'],
@@ -136,13 +159,13 @@ export function ThreadTable({
     {
       key: 'status',
       title: t('threads.columns.status'),
-      width: 128,
+      width: zh ? 80 : 108,
       render: (_, thread) => <StatusBadge status={thread.status} />,
     },
     {
       key: 'confidence',
       title: <span title={t('threads.sortScoresByConfidence')}>{t('threads.categoryScores')}</span>,
-      width: 215,
+      width: zh ? 212 : 267,
       sorter: true,
       sortOrder: sortOrder('confidence'),
       sortDirections: ['ascend', 'descend'],
@@ -161,13 +184,13 @@ export function ThreadTable({
     {
       key: 'groups',
       title: t('threads.columns.groups'),
-      width: 170,
-      render: (_, thread) => <GroupTags groups={thread.groups} />,
+      width: 97,
+      render: (_, thread) => <GroupTags groups={thread.groups} max={1} />,
     },
     {
       key: 'last_customer_message_at',
       title: t('threads.columns.lastCustomerMail'),
-      width: 150,
+      width: zh ? 138 : 194,
       sorter: true,
       sortOrder: sortOrder('last_customer_message_at'),
       sortDirections: ['descend', 'ascend'],
@@ -218,7 +241,8 @@ export function ThreadTable({
         onClick: (event) => open(event, thread),
         className: thread.needs_review ? `${styles.row} ${styles.reviewRow}` : styles.row,
       })}
-      scroll={{ x: 1340 }}
+      tableLayout="fixed"
+      scroll={{ x: zh ? 1110 : 1390 }}
       showSorterTooltip={false}
       pagination={{
         current: state.page,

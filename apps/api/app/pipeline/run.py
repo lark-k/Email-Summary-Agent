@@ -24,7 +24,7 @@ from app.connectors.base import FetchFailure, NormalizedMessage
 from app.core.config import Settings
 from app.core.db import session_scope
 from app.customers.assign import assign_customers
-from app.learning.configs import active_config, cleaning_rules, ensure_active, filter_rules
+from app.learning.configs import cleaning_rules, filter_rules, processing_config
 from app.llm import Classifier, LLMClient
 from app.models import Classification, EffectiveConfig, MailGroup, Message
 from app.models.enums import Signal
@@ -94,7 +94,13 @@ class PipelineReport:
     def complete(self) -> bool:
         """False when anything was left for a later run or could not be imported."""
         c = self.classification
-        return not (self.ingest.failures or c.failed or c.budget_exhausted or self.failed_threads)
+        return not (
+            self.ingest.failures
+            or c.failed
+            or c.license_failed
+            or c.budget_exhausted
+            or self.failed_threads
+        )
 
 
 def run_pipeline(
@@ -142,7 +148,8 @@ def classify_pending(
     started = perf_counter()
     with session_scope(factory) as session:
         config = _effective_pipeline(session, config, effective=effective)
-        pending = threads_to_classify(session)
+        dual = bool(config.effective and config.effective.snapshot.get("workflows"))
+        pending = threads_to_classify(session, retry_license=dual)
     from app.llm.embedding import create_embedding_client
 
     embedder = create_embedding_client(
@@ -162,7 +169,7 @@ def classify_pending(
             )
             if part is not None:
                 report.classification.merge(part)
-                if part.budget_exhausted:
+                if part.budget_exhausted and not dual:
                     break
     finally:
         if embedder is not None:
@@ -174,6 +181,8 @@ def classify_pending(
         started,
         c.checked,
         classified=c.classified,
+        license_classified=c.license_classified,
+        license_failed=c.license_failed,
         cached=c.cached,
         no_customer_mail=c.no_customer_mail,
         uncleaned=c.uncleaned,
@@ -323,7 +332,7 @@ def _record(
 def _effective_pipeline(
     session: Session, config: PipelineConfig, *, effective: EffectiveConfig | None = None
 ) -> PipelineConfig:
-    current = effective or active_config(session) or ensure_active(session, config.settings)
+    current = effective or processing_config(session, config.settings)
     data = current.snapshot
     boost = data["priority"]["boost"]
     return replace(

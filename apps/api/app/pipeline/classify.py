@@ -1,4 +1,4 @@
-"""Classification step: one model call per thread that has new customer mail.
+"""Classify new customer mail and retry incomplete work independently.
 
 Results are cached per thread. `classification.classified_message_id` is the latest kept
 customer message the result covers; only a newer one triggers another call. Internal
@@ -33,7 +33,7 @@ from app.llm import (
     TokenUsage,
     classify,
 )
-from app.models import Category, Classification, EffectiveConfig, Message, Thread
+from app.models import Category, Classification, EffectiveConfig, LicenseDecision, Message, Thread
 from app.models.category import UNCLASSIFIED_CODE
 from app.models.enums import ResultSource, ReviewReason, SenderKind, Signal
 
@@ -75,6 +75,8 @@ class ClassificationReport:
     by_review_reason: Counter[str] = field(default_factory=Counter)
     # Model service errors; the thread is tried again on the next run.
     failed: int = 0
+    license_classified: int = 0
+    license_failed: int = 0
     # The daily token limit was reached; the remaining threads were not tried.
     budget_exhausted: bool = False
     usage: TokenUsage = field(default_factory=TokenUsage)
@@ -90,18 +92,38 @@ class ClassificationReport:
         self.needs_review += other.needs_review
         self.by_review_reason.update(other.by_review_reason)
         self.failed += other.failed
+        self.license_classified += other.license_classified
+        self.license_failed += other.license_failed
         self.budget_exhausted = self.budget_exhausted or other.budget_exhausted
         self.usage += other.usage
         self.thread_ids.extend(other.thread_ids)
 
 
-def threads_to_classify(session: Session) -> list[int]:
+def threads_to_classify(session: Session, *, retry_license: bool = False) -> list[int]:
     """Threads with customer mail newer than their classification, oldest activity first.
 
     This includes threads a previous run left behind after a service error or when the
     token budget ran out. `classify_threads` makes the exact check.
     """
     covered = aliased(Message)
+    pending = or_(
+        covered.id.is_(None),
+        covered.internal_date < Thread.last_customer_message_at,
+        # A second message can have the same timestamp as the first.
+        select(Message.id)
+        .where(
+            Message.thread_id == Thread.id,
+            Message.internal_date == covered.internal_date,
+            Message.id > covered.id,
+            Message.sender_kind == SenderKind.CUSTOMER,
+            ~Message.exclusion.has(),
+        )
+        .exists(),
+    )
+    if retry_license:
+        # Do not backfill tasks for historical rows when switching from a legacy snapshot.
+        # Digest issuance waits for platform summaries only.
+        pending = or_(pending, Thread.license_decision.has(LicenseDecision.status == "failed"))
     return list(
         session.scalars(
             select(Thread.id)
@@ -109,10 +131,7 @@ def threads_to_classify(session: Session) -> list[int]:
             .outerjoin(covered, covered.id == Classification.classified_message_id)
             .where(
                 Thread.last_customer_message_at.is_not(None),
-                or_(
-                    covered.id.is_(None),
-                    covered.internal_date < Thread.last_customer_message_at,
-                ),
+                pending,
             )
             .order_by(Thread.last_customer_message_at, Thread.id)
         )
@@ -146,6 +165,7 @@ def classify_threads(
             selectinload(Thread.messages).selectinload(Message.exclusion),
             selectinload(Thread.messages).selectinload(Message.group_links),
             selectinload(Thread.classification),
+            selectinload(Thread.license_decision),
         )
         .order_by(Thread.id)
         .with_for_update(of=Thread)
@@ -162,6 +182,22 @@ def classify_threads(
         customer = customer_messages(thread.messages)
         if not customer:
             report.no_customer_mail += 1
+            continue
+        if effective is not None and effective.snapshot.get("workflows"):
+            from app.pipeline.live import run_workflows
+
+            run_workflows(
+                session,
+                thread,
+                customer,
+                effective=effective,
+                client=client,
+                policy=policy,
+                offered=offered,
+                category_ids=category_ids,
+                report=report,
+                embedder=embedder,
+            )
             continue
         if is_cached(thread.classification, thread.messages, customer):
             report.cached += 1
@@ -349,17 +385,18 @@ def category_decision(
 
 def _store(
     row: Classification,
-    result: ClassificationResult,
+    result: ClassificationResult | None,
     latest: Message,
     category_ids: Mapping[str, int],
     policy: ClassificationPolicy,
     *,
     scores: list[dict[str, Any]] | None = None,
     review_low: bool = False,
+    platform: dict[str, Any] | None = None,
 ) -> list[str]:
-    """Write the result except locked fields and return the review reason codes."""
+    """Keep locked fields. A missing result means the summary still needs a retry."""
     locked = frozenset(row.locked_fields or ())
-    output = result.output
+    output = result.output if result else None
     values: dict[str, Any]
     if output is None:
         values = {
@@ -385,6 +422,14 @@ def _store(
             "ask": output.ask,
             "signals": [s.value for s in output.signals],
         }
+    if "category" not in locked:
+        row.platform_result = platform
+        if platform is not None:
+            # A malformed summary cannot erase a valid independent classification.
+            from app.pipeline.workflows import decision
+
+            code, score, _ = decision(platform)
+            values.update(category_id=category_ids[code], confidence=score, category_scores=scores)
     for name, value in values.items():
         if name == "signals" and "needs_reply" in locked:
             value = [s for s in (value or []) if s != Signal.AWAITING_REPLY]
@@ -393,15 +438,19 @@ def _store(
         if _field_name(name) not in locked:
             setattr(row, name, value)
 
-    reasons = [r.value for r in result.review_reasons]
+    reasons = [r.value for r in result.review_reasons] if result else []
+    if platform is not None and platform["reasons"]:
+        reasons.append(ReviewReason.LOW_CONFIDENCE.value)
     if output is not None:
-        if "category" not in locked and (
-            review_low or output.confidence < policy.threshold(output.category)
+        if (
+            platform is None
+            and "category" not in locked
+            and (review_low or output.confidence < policy.threshold(output.category))
         ):
             reasons.append(ReviewReason.LOW_CONFIDENCE.value)
         if "is_marketing" not in locked and output.is_marketing:
             reasons.append(ReviewReason.POSSIBLE_MARKETING.value)
-    row.classified_message_id = latest.id
+    row.classified_message_id = latest.id if result else None
     row.needs_review = bool(reasons)
     row.review_reasons = reasons
     if not locked:

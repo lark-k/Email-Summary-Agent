@@ -9,9 +9,10 @@ import type { Priority } from '@/api/overview';
 import { PRIORITIES } from '@/api/overview';
 import { useGroups, useOfficialCategories } from '@/api/settings';
 import type { ThreadStatus } from '@/api/threads';
-import { THREAD_STATUSES } from '@/api/threads';
+import { LICENSE_INTENTS, LICENSE_STATUSES, THREAD_STATUSES } from '@/api/threads';
 import { CustomerSelect } from '@/components/CustomerSelect';
 import { PriorityBadge, StatusBadge } from '@/components/ThreadBadges';
+import { useCategoryName } from '@/i18n/useCategoryName';
 
 import type { Filters } from './listState';
 import { activeFilters, NO_FILTERS } from './listState';
@@ -78,6 +79,7 @@ export function ThreadFilters({ value, onChange }: ThreadFiltersProps) {
   const { t } = useTranslation();
   const groups = useGroups();
   const categories = useOfficialCategories();
+  const categoryName = useCategoryName();
   const active = activeFilters(value);
 
   const groupOptions = [
@@ -138,7 +140,10 @@ export function ThreadFilters({ value, onChange }: ThreadFiltersProps) {
         mode="multiple"
         className={styles.categorySelect}
         value={value.categories}
-        options={(categories.data ?? []).map((c) => ({ value: c.code, label: c.name }))}
+        options={(categories.data ?? []).map((c) => ({
+          value: c.code,
+          label: categoryName(c.code, c.name),
+        }))}
         onChange={(codes) => onChange({ categories: codes })}
         loading={categories.isPending}
         placeholder={t('threads.filters.category')}
@@ -147,6 +152,32 @@ export function ThreadFilters({ value, onChange }: ThreadFiltersProps) {
         allowClear
         showSearch={{ optionFilterProp: 'label' }}
         popupMatchSelectWidth={false}
+      />
+      <Select
+        className={styles.categorySelect}
+        value={value.licenseIntent}
+        options={LICENSE_INTENTS.map((code) => ({
+          value: code,
+          label: t(`routing.intent.${code}`),
+        }))}
+        onChange={(licenseIntent) => onChange({ licenseIntent })}
+        placeholder={t('routing.intentLabel')}
+        aria-label={t('routing.intentLabel')}
+        allowClear
+        showSearch={false}
+      />
+      <Select
+        className={styles.categorySelect}
+        value={value.licenseStatus}
+        options={LICENSE_STATUSES.map((code) => ({
+          value: code,
+          label: t(`routing.status.${code}`),
+        }))}
+        onChange={(licenseStatus) => onChange({ licenseStatus })}
+        placeholder={t('routing.statusLabel')}
+        aria-label={t('routing.statusLabel')}
+        allowClear
+        showSearch={false}
       />
       <Select<Priority[]>
         mode="multiple"

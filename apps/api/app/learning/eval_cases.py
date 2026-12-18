@@ -1,6 +1,7 @@
 """Freeze a held-out confirmation into the smallest input the evaluation can rerun."""
 
 from collections.abc import Callable
+from typing import Any
 
 import structlog
 from sqlalchemy import select
@@ -76,10 +77,9 @@ def freeze_eval_case(
         ][-settings.example_max_messages :]
         if not customer or any(message.cleaned_body is None for message in customer):
             raise conflict("eval_case_cleaned_input_required")
-        text = _clip(
-            "\n\n".join(message.cleaned_body or "" for message in customer),
-            settings.example_max_chars,
-        )
+        parts = [(message.cleaned_body or "").strip() for message in customer]
+        parts = [part for part in parts if part]
+        text = _clip("\n\n".join(parts), settings.example_max_chars)
         if not text:
             raise conflict("eval_case_cleaned_input_required")
         from app.learning.restrictions import ensure_allowed
@@ -108,7 +108,14 @@ def freeze_eval_case(
         "subject": (subject or "")[:200] or None,
         "text": text,
     }
-    case = EvalCase(**values, content_hash=config_hash(values))
+    starts = []
+    offset = 0
+    for part in parts:
+        if offset >= len(text):
+            break
+        starts.append(offset)
+        offset += len(part) + 2
+    case = EvalCase(**values, content_hash=config_hash(values), post_starts=starts)
     session.add(case)
     session.flush()
     logger.info(
@@ -127,6 +134,7 @@ def save_eval_run(
     *,
     effective_config_id: int | None = None,
     example_set_version_id: int | None = None,
+    predictions: dict[int, dict[str, Any] | None] | None = None,
 ) -> EvalRun:
     run = EvalRun(
         effective_config_id=effective_config_id,
@@ -149,6 +157,7 @@ def save_eval_run(
             expected_marketing=scored.expected_marketing,
             predicted_marketing=scored.predicted_marketing,
             correct=scored.expected == scored.predicted,
+            predictions=predictions.get(case.id) if predictions else None,
         )
         for case, scored in cases
     )
@@ -272,6 +281,10 @@ def finish_evaluation(
         session,
         [(case, item) for (case, _request), item in zip(items, scored, strict=True)],
         score_cases(scored),
+        predictions={
+            case.id: call.result.predictions if call.result else None
+            for (case, _), call in zip(items, execution.calls, strict=True)
+        },
         effective_config_id=effective.id if effective else None,
         example_set_version_id=job.example_set_version_id,
     )
@@ -293,17 +306,21 @@ def _eval_items(
     if cases and not offered:
         raise conflict("eval_categories_required")
     for case in cases:
+        starts = (case.post_starts or [0]) if config and config.get("workflows") else [0]
+        ends = [*(i - 2 for i in starts[1:]), len(case.text)]
         items.append(
             (
                 case,
                 ClassificationRequest(
+                    thread_key=str(case.thread_id),
                     subject=case.subject,
-                    messages=(
+                    messages=tuple(
                         MessageInput(
                             sender_address="held-out@evaluation.invalid",
                             sent_at=case.created_at,
-                            text=case.text,
-                        ),
+                            text=case.text[start:end],
+                        )
+                        for start, end in zip(starts, ends, strict=True)
                     ),
                     categories=offered,
                     processing_config=config,
@@ -324,9 +341,11 @@ def _scored(
 ) -> ScoredCase:
     case = item[0]
     output = getattr(result, "output", None)
+    platform = (result.predictions or {}).get("platform") if result else None
+    predicted = output.category if output is not None else CategoryCode.UNCLASSIFIED.value
     return ScoredCase(
         expected=case.category,
-        predicted=output.category if output is not None else CategoryCode.UNCLASSIFIED.value,
+        predicted=platform["code"] if platform else predicted,
         expected_marketing=case.is_marketing,
         predicted_marketing=bool(output.is_marketing) if output is not None else False,
     )

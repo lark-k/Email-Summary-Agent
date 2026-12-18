@@ -1,0 +1,555 @@
+"""Exercise both workflows through the existing ingestion, API and snapshot boundaries."""
+
+from collections import Counter
+
+import pytest
+from pydantic import ValidationError
+from sqlalchemy import select
+
+from app.admin.review import queued_thread_ids
+from app.admin.threads import thread_detail
+from app.core.config import Settings
+from app.learning.configs import active_config, ensure_active, save_snapshot, working_snapshot
+from app.learning.reprocess import apply_proposal, reprocess_range
+from app.llm import ClassifierError, FakeLLM, LLMError
+from app.models import (
+    ConfigAudit,
+    ConfigState,
+    EffectiveConfig,
+    LicenseDecision,
+    LicenseTask,
+    MailGroup,
+    Message,
+    Thread,
+)
+from app.models.enums import CategoryCode, UserRole
+from app.pipeline import inference
+from app.pipeline.classify import ClassificationPolicy, classify_threads, threads_to_classify
+from app.pipeline.workflow_config import LICENSE_LABELS, License, Model, Platform, Workflows
+from tests.api_utils import sign_in
+from tests.test_classify import category_code, classification, prepare, quote
+from tests.test_reprocess import END, START
+from tests.test_threads import at, internal, reply
+
+SETTINGS = Settings(_env_file=None)
+
+
+@pytest.fixture
+def active(db_session):
+    db_session.add(MailGroup(address="sales@example.com", name="Sales"))
+    db_session.flush()
+    snapshot = working_snapshot(db_session, SETTINGS)
+    snapshot["workflows"] = Workflows().model_dump(mode="json")
+    current = save_snapshot(db_session, snapshot)
+    db_session.add(ConfigState(id=1, active_id=current.id))
+    db_session.flush()
+    return current
+
+
+class Models:
+    def __init__(self):
+        self.platform = "demo"
+        self.license = "trial"
+        self.fail = set()
+        self.calls = Counter()
+        self.inputs = {}
+        self.low = False
+        self.sample = 0.9
+        self.score = 1.4
+
+    def __call__(self, task, version, **payload):
+        self.calls[task] += 1
+        self.inputs[task] = payload
+        if task in self.fail:
+            raise ClassifierError("unavailable")
+        if task == "license":
+            return dict(
+                code=self.license,
+                initial=self.license,
+                scores={k: self.score if k == self.license else -1.1 for k in LICENSE_LABELS},
+                pairs={"renew": -0.5, "trial": 0.75},
+                specialists={"invoices": 0.0, "bill_topic": -2.0, "technical": 1.0, "trial": 1.2},
+            )
+        scores = {c.value: 0.0 for c in CategoryCode if c.value != "unclassified"}
+        top = self.platform if self.platform != "unclassified" else "inquiry"
+        scores.update({top: 0.8, "quote_extend": 0.1, "quote_new": 0.1})
+        return dict(
+            code=self.platform,
+            first="inquiry",
+            automatic=self.platform != "unclassified",
+            scores=scores,
+            fit=0.001 if self.low else 0.85,
+            sample=self.sample,
+            low_match=self.low,
+            updates=[4] * (len(payload["input"]["messages"]) - 1),
+        )
+
+
+@pytest.fixture
+def models(monkeypatch):
+    models = Models()
+    monkeypatch.setattr(inference, "_local", models)
+    return models
+
+
+def run(session, active, **kwargs):
+    return classify_threads(
+        session,
+        session.scalars(select(Thread.id)),
+        effective=active,
+        policy=ClassificationPolicy(max_messages=1),
+        client=kwargs.get("client", FakeLLM()),
+    )
+
+
+def tasks(session):
+    return list(session.scalars(select(LicenseTask)))
+
+
+@pytest.mark.parametrize(
+    ("platform", "intent", "expected"),
+    [
+        ("unclassified", "trial", 1),
+        ("free_trial_new", "unclassified", 0),
+        ("free_trial_new", "trial", 1),
+        ("unclassified", "unclassified", 0),
+        ("demo", "activation", 1),
+        ("inquiry", "renew", 1),
+        ("demo", "reset", 1),
+    ],
+)
+def test_independent_results(db_session, active, models, platform, intent, expected):
+    models.platform, models.license = platform, intent
+    (tid,) = prepare(db_session, quote(body_text="Please transfer my existing license."))
+    report = run(db_session, active)
+    assert report.classified == report.license_classified == 1
+    detail = thread_detail(db_session, tid)
+    assert detail.category == platform and detail.license.intent == intent
+    assert detail.license.status == ("pending" if expected else "not_dispatched")
+    assert detail.license.scores[intent] == 1.4
+    assert detail.platform.fit == 0.85
+    assert [c.probability for c in detail.category_scores[:3]] == [0.8, 0.1, 0.1]
+    assert [c.code for c in detail.category_scores[1:3]] == ["quote_extend", "quote_new"]
+    assert detail.needs_review == (platform == "unclassified")
+    assert run(db_session, active).cached == 1
+    assert len(tasks(db_session)) == expected
+
+
+@pytest.mark.parametrize("failed", [{"license"}, {"platform"}, {"license", "platform"}])
+def test_failure_isolated_and_only_failed_work_retries(db_session, active, models, failed):
+    (tid,) = prepare(db_session, quote())
+    models.fail = failed
+    report = run(db_session, active)
+    assert report.failed == int("platform" in failed)
+    assert report.license_failed == int("license" in failed)
+    detail = thread_detail(db_session, tid)
+    assert detail.pending == ("platform" in failed)
+    assert detail.license.status == ("failed" if "license" in failed else "pending")
+    assert len(tasks(db_session)) == int("license" not in failed)
+    assert threads_to_classify(db_session, retry_license=True) == [tid]
+    assert bool(threads_to_classify(db_session)) == ("platform" in failed)
+    models.fail = set()
+    run(db_session, active)
+    assert models.calls == {k: 1 + (k in failed) for k in ("platform", "license")}
+    assert threads_to_classify(db_session, retry_license=True) == []
+    assert len(tasks(db_session)) == 1
+
+
+def test_summary_outage_reuses_both_successful_predictions(db_session, active, models):
+    class OfflineSummary(FakeLLM):
+        def classify(self, *args, **kwargs):
+            raise LLMError("unavailable")
+
+    (tid,) = prepare(db_session, quote())
+    report = run(db_session, active, client=OfflineSummary())
+    assert report.failed == 1 and report.license_classified == 1
+    row = classification(db_session, tid)
+    assert category_code(db_session, row) == "demo"
+    assert row.category_scores[0]["code"] == "demo"
+    assert row.summary_en is None and row.classified_message_id is None
+    assert threads_to_classify(db_session, retry_license=True) == [tid]
+    assert run(db_session, active).classified == 1
+    assert row.summary_zh.startswith("演示") and row.summary_en.startswith("Demo")
+    assert models.calls == {"platform": 1, "license": 1} and len(tasks(db_session)) == 1
+    assert "summary_pending_for" not in row.platform_result
+    assert not threads_to_classify(db_session, retry_license=True)
+
+
+def test_cached_legacy_mail_never_backfills_a_task(db_session, active, models):
+    (tid,) = prepare(db_session, quote())
+    classify_threads(db_session, [tid], client=FakeLLM(), policy=ClassificationPolicy())
+    assert not threads_to_classify(db_session, retry_license=True)
+    assert run(db_session, active).cached == 1
+    assert not models.calls and not tasks(db_session)
+    assert db_session.get(LicenseDecision, tid) is None
+
+
+def test_followup_after_retention_requires_review(db_session, active, models):
+    (tid,) = prepare(db_session, quote(body_text="Expired opening"))
+    run(db_session, active)
+    (task,) = tasks(db_session)
+    first = db_session.get_one(Message, task.message_id)
+    prepare(db_session, reply("<latest@x>", at(2, 12), "<q@x>", body_text="Please renew"))
+    first.bodies_expired_at = at(2, 11)
+    first.cleaned_body = first.body_text = None
+    assert run(db_session, active).classified == 1
+    detail = thread_detail(db_session, tid)
+    assert detail.license.status == "review" and task.status == "held"
+    assert "incomplete_history" in detail.license.reasons
+    assert "incomplete_history" in detail.platform.reasons
+    assert models.inputs["license"]["input"]["opening"] == "Please renew"
+    assert len(models.inputs["platform"]["input"]["messages"]) == 1
+
+
+def test_ambiguous_reset_can_be_rejected_without_changing_platform(api, db_session, active, models):
+    sign_in(api, db_session)
+    models.license = "reset"
+    (tid,) = prepare(db_session, quote(body_text="Can you reset my password?"))
+    run(db_session, active)
+    info = thread_detail(db_session, tid).license
+    assert info.status == "review" and "reset_target" in info.reasons
+    response = api.put(
+        f"/api/threads/{tid}/license",
+        json={"message_id": info.message_id, "intent": "unclassified"},
+    )
+    assert response.status_code == 200
+    assert response.json()["license"]["status"] == "not_dispatched"
+    assert response.json()["category"] == "demo"
+    assert run(db_session, active).cached == 1
+    assert not tasks(db_session)
+
+
+def test_followup_and_manual_lock_do_not_duplicate_dispatch(db_session, active, models):
+    (tid,) = prepare(db_session, quote(body_text="First request"))
+    run(db_session, active)
+    (task,) = tasks(db_session)
+    models.platform = "free_trial_new"
+    prepare(
+        db_session,
+        internal("<staff@x>", at(2, 11), "<q@x>", body_text="Private"),
+        reply("<second@x>", at(2, 12), "<q@x>", body_text="New request"),
+    )
+    run(db_session, active)
+    row = classification(db_session, tid)
+    assert category_code(db_session, row) == "free_trial_new"
+    assert models.inputs["license"]["input"]["replies"] == ["New request"]
+    assert [m["opening"] for m in models.inputs["platform"]["input"]["messages"]] == [
+        "First request",
+        "New request",
+    ]
+    assert tasks(db_session) == [task]
+    row.locked_fields = ["category"]
+    models.platform = "demo"
+    models.fail = {"license"}
+    prepare(db_session, reply("<third@x>", at(2, 13), "<q@x>", body_text="Checking"))
+    run(db_session, active)
+    assert task.status == "held"
+    assert category_code(db_session, row) == "free_trial_new"
+    assert models.calls == {"license": 3, "platform": 2}
+    models.fail.clear()
+    run(db_session, active)
+    assert tasks(db_session) == [task] and task.status == "pending"
+
+
+@pytest.mark.parametrize(("sample", "queued"), [(0.049, True), (0.05, False), (0.75, False)])
+def test_low_match_sampling(db_session, active, models, sample, queued):
+    models.low = True
+    models.sample = sample
+    models.platform = models.license = "unclassified"
+    (tid,) = prepare(db_session, quote())
+    run(db_session, active)
+    assert classification(db_session, tid).needs_review is queued
+    assert (tid in queued_thread_ids(db_session)) is queued
+
+
+def test_independent_review_and_filters(api, db_session, active, models):
+    sign_in(api, db_session)
+    models.license = "renew"
+    (tid,) = prepare(db_session, quote(body_text="Please send my renewal invoice."))
+    run(db_session, active)
+    assert not tasks(db_session)
+    assert api.get("/api/threads?license_status=pending").json()["total"] == 0
+    assert api.get("/api/threads?license_status=review&license_intent=renew").json()["total"] == 1
+    (item,) = api.get("/api/review?reason=license_review").json()["items"]
+    assert item["license"]["reasons"] == ["invoice_or_renewal"]
+    url = f"/api/threads/{tid}/license"
+    body = {"message_id": item["license"]["message_id"], "intent": "renew"}
+    assert api.put(url, json={**body, "message_id": -1}).status_code == 409
+    response = api.put(url, json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["license"]["status"] == "pending"
+    assert response.json()["category"] == "demo"
+    assert len(tasks(db_session)) == 1
+    assert api.put(url, json=body).status_code == 409
+
+
+def test_only_a_license_policy_change_invalidates_license_review(api, db_session, active, models):
+    sign_in(api, db_session)
+    models.license = "renew"
+    (tid,) = prepare(db_session, quote(body_text="Please renew and send an invoice."))
+    run(db_session, active)
+    row = db_session.get_one(LicenseDecision, tid)
+    body = {"message_id": row.message_id, "intent": "renew"}
+    url = f"/api/threads/{tid}/license"
+    state = db_session.get_one(ConfigState, 1)
+    for flow, expected in [
+        (Workflows(license=License(review=("renew",))), 409),
+        (Workflows(platform=Platform(review=("demo",))), 200),
+    ]:
+        changed = save_snapshot(
+            db_session, {**active.snapshot, "workflows": flow.model_dump(mode="json")}
+        )
+        state.active_id = changed.id
+        db_session.flush()
+        assert api.put(url, json=body).status_code == expected
+    (task,) = tasks(db_session)
+    assert task.effective_config_id == active.id
+
+
+def test_installed_workflows_are_the_initial_baseline(api, db_session, models):
+    sign_in(api, db_session)
+    api.app.state.settings.classification_url = "http://classifiers:8090"
+    db_session.add(MailGroup(address="sales@example.com", name="Sales"))
+    db_session.flush()
+    path = "/api/settings/classification"
+    data = api.get(path).json()
+    assert data["active"] == data["working"] == data["defaults"]
+    assert data["active"] == Workflows().model_dump(mode="json")
+    active = active_config(db_session)
+    assert db_session.get_one(ConfigState, 1).candidate_id is None
+    (tid,) = prepare(db_session, quote())
+    run(db_session, active)
+    assert thread_detail(db_session, tid).license.status == "pending"
+    assert models.calls == {"platform": 1, "license": 1}
+    assert api.put(path, json={"workflows": data["defaults"]}).status_code == 200
+    assert api.get("/api/configs").json()["candidate"] is None
+    # Only a deliberate change to advanced settings needs a new candidate.
+    changed = data["defaults"]
+    changed["license"]["thresholds"] = {"trial": 0.01}
+    staged = api.put(path, json={"workflows": changed}).json()
+    assert staged["working"] == changed and staged["active"] == data["active"]
+    assert api.get("/api/configs").json()["active"]["id"] == active.id
+
+
+def test_install_rebases_only_existing_edits_and_preserves_rollback(api, db_session):
+    sign_in(api, db_session)
+    original = ensure_active(db_session, SETTINGS)
+    before = {**original.snapshot, "company_domains": ["draft.example"]}
+    draft = save_snapshot(db_session, before)
+    state = db_session.get_one(ConfigState, 1)
+    state.candidate_id = draft.id
+    db_session.flush()
+    local = api.app.state.settings
+    local.classification_url = "http://classifiers:8090"
+    active = ensure_active(db_session, local)
+    workflows = Workflows().model_dump(mode="json")
+    assert active.snapshot == {**original.snapshot, "workflows": workflows}
+    assert db_session.get_one(EffectiveConfig, state.candidate_id).snapshot == {
+        **before,
+        "workflows": workflows,
+    }
+    assert "workflows" not in original.snapshot and "workflows" not in draft.snapshot
+    assert ensure_active(db_session, local).id == active.id
+    assert db_session.scalars(select(ConfigAudit)).one().from_config_id == original.id
+    response = api.post("/api/configs/rollback", json={"effective_config_id": original.id})
+    assert response.status_code == 200, response.text
+    assert api.get("/api/settings/classification").json()["active"] is None
+    assert api.get("/api/configs").json()["active"]["id"] == original.id
+
+
+def test_install_never_creates_a_candidate_or_enables_gmail(db_session):
+    original = ensure_active(db_session, SETTINGS)
+    local = Settings(_env_file=None, classification_url="http://classifiers:8090")
+    gmail = local.model_copy(update={"mail_source": "gmail"})
+    assert ensure_active(db_session, gmail) == original
+    assert "workflows" not in working_snapshot(db_session, gmail)
+    new = ensure_active(db_session, local)
+    assert new.snapshot["workflows"] == Workflows().model_dump(mode="json")
+    assert db_session.get_one(ConfigState, 1).candidate_id is None
+
+
+def test_candidate_preserves_legacy_until_approval(api, db_session):
+    sign_in(api, db_session)
+    baseline = ensure_active(db_session, SETTINGS)
+    path = "/api/settings/classification"
+    data = api.get(path).json()
+    assert data["active"] is data["working"] is None
+    candidate = data["defaults"]
+    candidate["license"]["thresholds"] = {"trial": -0.25}
+    saved = api.put(path, json={"workflows": candidate})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["working"] == candidate
+    assert active_config(db_session).id == baseline.id
+    assert "workflows" not in baseline.snapshot
+    assert db_session.get_one(ConfigState, 1).candidate_id is not None
+    candidate["license"]["renewal_cut"] = -0.4
+    assert api.put(path, json={"workflows": candidate}).status_code == 422
+
+
+def test_viewer_cannot_change_routing(api, db_session):
+    sign_in(api, db_session, UserRole.VIEWER)
+    assert api.put("/api/settings/classification", json={"workflows": None}).status_code == 403
+    assert (
+        api.put("/api/threads/1/license", json={"message_id": 1, "intent": "renew"}).status_code
+        == 403
+    )
+
+
+def test_rerun_never_dispatches_even_when_applied(db_session, active, models):
+    (tid,) = prepare(db_session, quote())
+    (proposal,) = reprocess_range(
+        db_session,
+        start=START,
+        end=END,
+        client=FakeLLM(),
+        effective=active,
+        policy=ClassificationPolicy(),
+    )
+    assert proposal.proposed["predictions"]["license"]["code"] == "trial"
+    apply_proposal(db_session, proposal.id)
+    assert classification(db_session, tid).platform_result["model"] == Platform().models[0].version
+    assert db_session.get(LicenseDecision, tid) is None
+    assert tasks(db_session) == []
+
+
+@pytest.mark.parametrize(
+    ("score", "status"), [(-0.5001, "review"), (-0.5, "pending"), (1.5, "pending")]
+)
+def test_extra_raw_score_gate(db_session, models, score, status):
+    models.score = score
+    snapshot = working_snapshot(db_session, SETTINGS)
+    snapshot["workflows"] = Workflows(license=License(thresholds={"trial": -0.5})).model_dump(
+        mode="json"
+    )
+    (tid,) = prepare(db_session, quote())
+    run(db_session, save_snapshot(db_session, snapshot))
+    assert db_session.get_one(LicenseDecision, tid).status == status
+
+
+def test_config_rejects_invalid_strategies_and_prompts():
+    with pytest.raises(ValidationError):
+        Model(provider="llm", version="test", prompt="测试")
+    with pytest.raises(ValidationError):
+        Platform(strategy="vote")
+    with pytest.raises(ValidationError):
+        License(specialist_cut=1)
+
+
+def test_switch_and_rollback_preserve_legacy_snapshot(api, db_session):
+    from tests.test_activation import _runs
+
+    sign_in(api, db_session)
+    baseline = working_snapshot(db_session, SETTINGS)
+    baseline["model"].pop("classifier_model")
+    baseline["model"].pop("classifier_provider")
+    original = save_snapshot(db_session, baseline)
+    db_session.add(ConfigState(id=1, active_id=original.id))
+    db_session.flush()
+    path = "/api/settings/classification"
+    settings = api.get(path).json()
+    assert api.put(path, json={"workflows": settings["defaults"]}).status_code == 200
+    candidate = api.get("/api/configs").json()["candidate"]
+    assert candidate["snapshot"]["model"] == baseline["model"]
+    before, after = _runs(db_session, original.id, candidate["id"])
+    payload = {"baseline_run_id": before.id, "candidate_run_id": after.id}
+    assert api.post("/api/configs/activate", json=payload).status_code == 409
+    signed = api.post("/api/configs/activate", json={**payload, "signature": "Synthetic test only"})
+    assert signed.status_code == 200, signed.text
+    assert api.get(path).json()["active"] == settings["defaults"]
+    restored = api.post("/api/configs/rollback", json={"effective_config_id": original.id})
+    assert restored.status_code == 200
+    assert restored.json()["active"]["content_hash"] == original.content_hash
+    assert api.get(path).json() == settings
+
+
+def test_evaluation_records_both_models_without_queue(api, db_session, active, models):
+    from app.learning.batch import BatchLimits
+    from app.learning.eval_cases import run_evaluation
+    from app.models import EvalResult
+    from tests.test_annotation_confirmations import confirm, new_annotation
+
+    sign_in(api, db_session)
+    annotation = new_annotation(api, db_session, key="eval")
+    prepare(db_session, reply("<later@x>", at(3, 11), "<eval@x>", body_text="Please send a trial"))
+    confirm(api, annotation, "eval_case")
+    job = run_evaluation(
+        db_session, client=FakeLLM(), effective=active, limits=BatchLimits(10, 1, 1024)
+    )
+    assert job.status == "succeeded"
+    row = db_session.scalars(select(EvalResult)).one()
+    assert row.predictions["platform"]["model"] == Platform().models[0].version
+    assert row.predictions["license"]["scores"]["trial"] == 1.4
+    assert models.inputs["license"]["input"]["replies"] == ["Please send a trial"]
+    assert db_session.scalar(select(LicenseDecision)) is None
+    assert not tasks(db_session)
+
+
+def test_fallback_records_actual_model_and_honors_language(db_session, models, monkeypatch):
+    from app.llm import LLMResponse
+
+    class DistributionClient(FakeLLM):
+        def classify(self, request, **kwargs):
+            if not kwargs.get("decision"):
+                assert request.processing_config["model"]["llm_model"] == "backup"
+                assert (
+                    request.processing_config["pipeline"]["prompt_rules"]["instructions"]
+                    == "Choose a request."
+                )
+                assert all(c.code in LICENSE_LABELS for c in request.categories)
+                return LLMResponse(
+                    content={"scores": {k: float(k == "trial") for k in LICENSE_LABELS}},
+                    model="served-2",
+                )
+            return super().classify(request, **kwargs)
+
+    snapshot = working_snapshot(db_session, SETTINGS)
+    primary = Model(provider="gliner", version="english", languages=("en",))
+    backup = Model(provider="llm", version="backup", prompt="Choose a request.")
+    snapshot["workflows"] = Workflows(
+        license=License(strategy="fallback", models=(primary, backup))
+    ).model_dump(mode="json")
+    (tid,) = prepare(db_session, quote(body_text="请提供试用授权。"))
+    report = run(db_session, save_snapshot(db_session, snapshot), client=DistributionClient())
+    assert report.license_failed == 0
+    info = thread_detail(db_session, tid).license
+    assert info.model == "served-2" and info.status == "pending"
+    assert models.calls == {"platform": 1}
+
+
+@pytest.mark.parametrize(
+    ("strategy", "choices", "reason"),
+    [
+        ("vote", ["renew", "trial", "activation"], "no_majority"),
+        ("top3", ["trial", "activation"], "top3_disagreement"),
+        ("vote", ["renew", "trial", "trial"], None),
+    ],
+)
+def test_vote_and_shortlist_only_consult_the_license_line(
+    db_session, monkeypatch, models, strategy, choices, reason
+):
+    observed = []
+
+    def local(task, version, **payload):
+        if task != "gliner":
+            return models(task, version, **payload)
+        labels = payload["labels"]
+        observed.append(list(labels))
+        return {"scores": {k: 0.95 if k == choices[int(version)] else 0.1 for k in labels}}
+
+    monkeypatch.setattr(inference, "_local", local)
+    specs = tuple(Model(provider="gliner", version=str(i)) for i in range(len(choices)))
+    snapshot = working_snapshot(db_session, SETTINGS)
+    snapshot["workflows"] = Workflows(license=License(strategy=strategy, models=specs)).model_dump(
+        mode="json"
+    )
+    (tid,) = prepare(db_session, quote())
+    run(db_session, save_snapshot(db_session, snapshot))
+    detail = thread_detail(db_session, tid)
+    assert detail.category == "demo"
+    assert detail.license.reasons == ([reason] if reason else [])
+    assert len(tasks(db_session)) == int(reason is None)
+    assert all(set(codes) <= set(LICENSE_LABELS) for codes in observed)
+    if strategy == "top3":
+        assert len(observed[1]) == 3
+    if not reason:
+        assert detail.license.model == "1" and detail.license.intent == "trial"

@@ -1,4 +1,5 @@
 from datetime import time
+from typing import Any
 
 from sqlalchemy import CheckConstraint, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
@@ -31,6 +32,9 @@ class AppSetting(TimestampMixin, Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    # Null inherits the installed defaults. An empty object preserves a rollback
+    # to a historical snapshot that explicitly used the old classifier.
+    workflows: Mapped[dict[str, Any] | None]
     # Stored lowercase.
     company_domains: Mapped[list[str] | None]
     # Local time in `TIMEZONE`.

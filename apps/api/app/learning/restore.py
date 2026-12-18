@@ -56,6 +56,12 @@ def restore_working_copy(
     snapshot = target.snapshot
     now = datetime.now(UTC)
     _company_domains(session, settings, snapshot["company_domains"])
+    row = session.get(AppSetting, SETTINGS_ROW_ID)
+    if row is None and ("workflows" in snapshot or settings.classification_url):
+        row = AppSetting(id=SETTINGS_ROW_ID)
+        session.add(row)
+    if row is not None:
+        row.workflows = snapshot.get("workflows", {})
     _categories(session, snapshot["pipeline"]["categories"], now)
     _groups(session, snapshot["groups"])
     _filters(session, settings, snapshot["filters"])

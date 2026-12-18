@@ -3,6 +3,7 @@ import {
   Building2,
   Flag,
   Mails,
+  Route,
   ShieldBan,
   ShieldCheck,
   SlidersHorizontal,
@@ -16,6 +17,7 @@ import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 
 import { CategoriesSection } from './CategoriesSection';
+import { ClassificationSection } from './ClassificationSection';
 import { CustomersSection } from './CustomersSection';
 import { FiltersSection } from './FiltersSection';
 import { GeneralSection } from './GeneralSection';
@@ -36,6 +38,7 @@ const ICONS: Record<SettingsSection, LucideIcon> = {
   groups: Users,
   customers: Building2,
   categories: Tags,
+  classification: Route,
   priorities: Flag,
   recipients: Mails,
   filters: ShieldBan,
@@ -81,6 +84,7 @@ export function SettingsPage() {
           {section === 'groups' && <GroupsSection />}
           {section === 'customers' && <CustomersSection />}
           {section === 'categories' && <CategoriesSection />}
+          {section === 'classification' && <ClassificationSection />}
           {section === 'priorities' && <PrioritiesSection />}
           {section === 'recipients' && <RecipientRulesSection />}
           {section === 'filters' && <FiltersSection />}

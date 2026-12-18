@@ -782,6 +782,70 @@
   margin: 0;
 }
 
+.licensePanel {
+  min-width: 0;
+}
+
+.licenseScores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.licenseScores div {
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--color-canvas);
+  color: var(--color-muted);
+}
+
+.licenseScores [data-selected] {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-hover);
+}
+
+.licenseScores dd {
+  margin: 4px 0 0;
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.licenseMeta,
+.licenseActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.licenseActions > :first-child {
+  min-width: 180px;
+  flex: 1;
+}
+
+@media (max-width: 540px) {
+  .licenseScores {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .licenseScores div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .licenseScores dd {
+    margin: 0;
+  }
+}
+
 .fact {
   display: flex;
   align-items: center;

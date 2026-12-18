@@ -20,11 +20,12 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.llm.embedding import embedding_settings
 from app.llm.prompt import load_prompt_rules, prompt_contract
-from app.models import AppSetting, Category, FilterEntry, MailGroup, PriorityRule
+from app.models import AppSetting, Category, ConfigAudit, FilterEntry, MailGroup, PriorityRule
 from app.models.app_setting import SETTINGS_ROW_ID
 from app.models.effective_config import ConfigState, EffectiveConfig, PipelineVersion
 from app.pipeline.cleaning import CleaningRules, HeaderBlock, load_cleaning_rules
 from app.pipeline.filters import FilterRules
+from app.pipeline.workflow_config import Workflows
 
 logger = structlog.get_logger(__name__)
 
@@ -89,6 +90,11 @@ def lock_configs(session: Session) -> None:
 def active_config(session: Session) -> EffectiveConfig | None:
     active_id = session.scalar(select(ConfigState.active_id).where(ConfigState.id == 1))
     return session.get(EffectiveConfig, active_id) if active_id is not None else None
+
+
+def _local_defaults(settings: Settings) -> bool:
+    # An already deployed Gmail pipeline must still go through its release gate.
+    return settings.mail_source == "file" and bool(settings.classification_url)
 
 
 def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
@@ -176,6 +182,11 @@ def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
             "digest_sender": settings.digest_sender,
         }
     )
+    workflows = general.workflows if general is not None else None
+    if workflows is None and _local_defaults(settings):
+        workflows = Workflows().model_dump(mode="json")
+    if workflows:
+        snapshot["workflows"] = workflows
     # Keep hashes of pre-hint configurations unchanged when there are no hints.
     if not snapshot["pipeline"]["prompt_rules"]["category_hints"]:
         snapshot["pipeline"]["prompt_rules"].pop("category_hints")
@@ -215,10 +226,49 @@ def save_snapshot(
     ).one()
 
 
+def _install_defaults(session: Session, current: EffectiveConfig) -> EffectiveConfig:
+    """Upgrade the local baseline once, preserving all other pinned inputs and edits."""
+    row = session.get(AppSetting, SETTINGS_ROW_ID)
+    if row is not None and row.workflows is not None:
+        return current  # an explicit choice, including a rollback
+    defaults = Workflows().model_dump(mode="json")
+    installed = save_snapshot(session, {**current.snapshot, "workflows": defaults})
+    state = session.get_one(ConfigState, 1)
+    state.active_id = installed.id
+    if state.candidate_id is not None:
+        # Rebase existing edits without activating them. The original snapshots
+        # and their evaluation results remain immutable and addressable by id.
+        old = session.get_one(EffectiveConfig, state.candidate_id)
+        rebased = save_snapshot(
+            session, {"workflows": defaults, **old.snapshot}, user_id=old.created_by_id
+        )
+        state.candidate_id = rebased.id if rebased.id != installed.id else None
+    session.add(
+        ConfigAudit(
+            action="activate",
+            from_config_id=current.id,
+            to_config_id=installed.id,
+            reasons=["default_workflows"],
+        )
+    )
+    session.flush()
+    return installed
+
+
+def processing_config(session: Session, settings: Settings) -> EffectiveConfig:
+    """Fast read once installed. Only bootstrap and upgrades need the config lock."""
+    current = active_config(session)
+    if current and ("workflows" in current.snapshot or not _local_defaults(settings)):
+        return current
+    return ensure_active(session, settings)
+
+
 def ensure_active(session: Session, settings: Settings) -> EffectiveConfig:
     lock_configs(session)
     current = active_config(session)
     if current is not None:
+        if _local_defaults(settings) and "workflows" not in current.snapshot:
+            return _install_defaults(session, current)
         return current
     current = save_snapshot(session, working_snapshot(session, settings))
     session.add(ConfigState(id=1, active_id=current.id))
@@ -232,13 +282,23 @@ def begin_settings_change(session: Session, settings: Settings) -> EffectiveConf
 
 
 def finish_settings_change(
-    session: Session, settings: Settings, user_id: int | None
+    session: Session, settings: Settings, user_id: int | None, *, workflows_only: bool = False
 ) -> EffectiveConfig:
     session.flush()
     state = session.get_one(ConfigState, 1)
-    snapshot = working_snapshot(session, settings)
     # Later versions may already have a candidate example set. Settings do not reset it.
     previous = session.get_one(EffectiveConfig, state.candidate_id or state.active_id)
+    if workflows_only:
+        # A routing edit cannot silently refresh model parameters or other settings
+        # from the environment, especially on pre-classifier snapshots.
+        snapshot = dict(previous.snapshot)
+        row = session.get_one(AppSetting, SETTINGS_ROW_ID)
+        if not row.workflows:
+            snapshot.pop("workflows", None)
+        else:
+            snapshot["workflows"] = row.workflows
+    else:
+        snapshot = working_snapshot(session, settings)
     snapshot["example_set_version_id"] = previous.example_set_version_id
     # `none` does not wipe a model already stored on the candidate.
     if embedding_settings(settings) is None:

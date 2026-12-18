@@ -286,6 +286,7 @@ def _expire_cases(
 
 def _disable_case(case: EvalCase, now: datetime) -> None:
     case.text = ""
+    case.post_starts = None
     case.subject = None
     case.disabled_at = now
 

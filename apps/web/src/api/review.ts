@@ -14,6 +14,7 @@ export const QUEUE_REASONS = [
   'possible_marketing',
   'unknown_group',
   'restricted',
+  'license_review',
 ] as const;
 export type QueueReason = (typeof QUEUE_REASONS)[number];
 

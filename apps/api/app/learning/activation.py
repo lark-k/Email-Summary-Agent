@@ -170,7 +170,7 @@ def _decision(
     baseline: EvalRun,
     candidate_run: EvalRun,
 ) -> GateDecision:
-    return judge_gate(
+    decision = judge_gate(
         _report(baseline),
         _report(candidate_run),
         case_counts=_counts(session, candidate_run.id),
@@ -180,6 +180,15 @@ def _decision(
         same_held_out=_case_ids(session, baseline.id) == _case_ids(session, candidate_run.id),
         introduced=introduced_codes(active.snapshot, candidate.snapshot),
     )
+    # Evaluation cases currently carry platform labels only. A platform score cannot
+    # authorize a new routing model or a change in its dispatch thresholds.
+    old = active.snapshot.get("workflows", {}).get("license")
+    new = candidate.snapshot.get("workflows", {}).get("license")
+    if old != new and decision.status in {"pass", "needs_signature"}:
+        return GateDecision(
+            "needs_signature", (*decision.reasons, "license_changed"), True, decision.sufficient
+        )
+    return decision
 
 
 def _report(run: EvalRun) -> EvalReport:

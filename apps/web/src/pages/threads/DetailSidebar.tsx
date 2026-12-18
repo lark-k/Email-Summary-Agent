@@ -10,10 +10,12 @@ import { Panel, PanelHeader } from '@/components/Panel';
 import { CategoryTag, GroupTags, PriorityBadge, StatusBadge } from '@/components/ThreadBadges';
 import { isFieldName, isReviewReason } from '@/i18n/codes';
 import { useFormat } from '@/i18n/format';
+import { useCategoryName } from '@/i18n/useCategoryName';
 
 import type { AnnotationTarget } from './annotationFields';
 import { AnnotateButton } from './AnnotateTrigger';
 import { CustomerPanel } from './CustomerPanel';
+import { DecisionReasons } from './LicensePanel';
 import styles from './ThreadDetailPage.module.css';
 
 const HASH_PREVIEW = 12;
@@ -46,6 +48,7 @@ function ModelOutput({
   const { t } = useTranslation();
   const date = useDate();
   const row = thread.classification;
+  const categoryName = useCategoryName();
   const field = (name: string) => (isFieldName(name) ? t(`fields.${name}`) : name);
   const answer = (value: boolean | null | undefined) =>
     value === null || value === undefined
@@ -77,11 +80,25 @@ function ModelOutput({
         <Row label={t('threads.columns.category')}>
           <CategoryTag
             code={thread.category}
-            name={thread.category_name}
+            name={categoryName(thread.category, thread.category_name)}
             pending={thread.pending}
           />
           {tools('category')}
         </Row>
+        {thread.platform && (
+          <>
+            <Row label={t('routing.fit')}>{thread.platform.fit.toFixed(4)}</Row>
+            <Row label={t('routing.model')}>
+              <Tooltip title={thread.platform.model}>
+                <span>
+                  {thread.platform.provider === 'f94'
+                    ? t('workflow.ensemble')
+                    : `${thread.platform.provider} · ${thread.platform.model.slice(0, 12)}`}
+                </span>
+              </Tooltip>
+            </Row>
+          </>
+        )}
         <Row label={t('threads.columns.priority')}>
           <PriorityBadge priority={thread.priority} />
           {tools('priority')}
@@ -107,13 +124,20 @@ function ModelOutput({
         )}
         {row && <Row label={t('threadDetail.model.source')}>{t(`sources.${row.source}`)}</Row>}
       </dl>
-      {row && row.review_reasons.length > 0 && (
+      {thread.platform && !row?.locked_fields.includes('category') && (
+        <DecisionReasons reasons={thread.platform.reasons} />
+      )}
+      {row && row.review_reasons.some((r) => r !== 'low_confidence' || !thread.platform) && (
         <div className={styles.review}>
           <strong>{t('threads.needsReview')}</strong>
           <ul>
-            {row.review_reasons.map((reason) => (
-              <li key={reason}>{isReviewReason(reason) ? t(`reviewReasons.${reason}`) : reason}</li>
-            ))}
+            {row.review_reasons
+              .filter((r) => r !== 'low_confidence' || !thread.platform)
+              .map((reason) => (
+                <li key={reason}>
+                  {isReviewReason(reason) ? t(`reviewReasons.${reason}`) : reason}
+                </li>
+              ))}
           </ul>
         </div>
       )}

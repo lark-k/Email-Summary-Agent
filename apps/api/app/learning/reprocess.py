@@ -236,9 +236,20 @@ def apply_proposal(session: Session, proposal_id: int) -> Classification:
         thread.classification = row
     categories = {item.code: item.id for item in session.scalars(select(Category))}
     for change in proposal.diff:
-        if change["locked"]:
+        key = (
+            "category" if change["field"] in ("confidence", "category_scores") else change["field"]
+        )
+        if change["locked"] or key in (row.locked_fields or ()):
             continue
         _assign(row, change["field"], change["after"], categories)
+    if "category" not in (row.locked_fields or ()):
+        row.platform_result = (proposal.proposed.get("predictions") or {}).get("platform")
+        if row.platform_result is not None:
+            reasons = [r for r in (row.review_reasons or []) if r != "low_confidence"]
+            if row.platform_result["reasons"]:
+                reasons.append("low_confidence")
+            row.review_reasons = reasons
+            row.needs_review = bool(reasons)
     if proposal.effective_config_id is not None:
         config = session.get(EffectiveConfig, proposal.effective_config_id)
         row.effective_config_id = proposal.effective_config_id
@@ -286,14 +297,21 @@ def _reprocess_work(
         ).order_by(Thread.id)
     ).all()
     work: list[tuple[Thread, ClassificationRequest]] = []
+    from app.learning.restrictions import Restrictions
+
+    restrictions = Restrictions.load(session)
     for thread in threads:
+        if restrictions.blocks(thread):
+            continue
         customer = customer_messages(thread.messages)
         if not customer:
             continue
-        recent = customer[-policy.max_messages :]
+        dual = effective is not None and effective.snapshot.get("workflows")
+        recent = customer if dual else customer[-policy.max_messages :]
         if any(message.cleaned_body is None for message in recent):
             continue
         request = ClassificationRequest(
+            thread_key=str(thread.id),
             subject=thread.subject,
             messages=tuple(_message_input(message) for message in recent),
             categories=offered,
@@ -317,6 +335,16 @@ def _save_proposal(
     proposal.effective_config_id = effective.id if effective else None
     proposal.classified_message_id = _latest_customer_id(thread)
     proposal.proposed = _proposed(result)
+    if result.predictions:
+        proposal.proposed["predictions"] = result.predictions
+        if result.output is None:
+            from app.pipeline.workflows import decision, platform_scores
+
+            prediction = result.predictions["platform"]
+            code, confidence, _ = decision(prediction)
+            proposal.proposed.update(
+                category=code, confidence=confidence, category_scores=platform_scores(prediction)
+            )
     proposal.diff = _diff(thread.classification, proposal.proposed, codes)
     return proposal
 

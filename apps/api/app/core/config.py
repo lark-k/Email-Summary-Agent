@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     classifier_provider: ClassifierProviderKind = "fake"
     # Recorded in the effective configuration. `fake` runs record `fake-keywords` instead.
     classifier_model: str = "jev-1.14.0"
+    # A local installation with the trained bundles uses both workflows by default.
+    # Keep the offline demo usable without the optional inference service.
+    classification_url: str = ""
     email_sender: EmailSenderKind = "file"
     auth_mode: AuthModeKind = "dev"
 

@@ -11,6 +11,7 @@ from app.models.enums import AssignmentSource, ThreadStatus, enum_type
 if TYPE_CHECKING:
     from app.models.classification import Classification
     from app.models.customer import Customer
+    from app.models.license import LicenseDecision
     from app.models.message import Message
 
 
@@ -59,5 +60,6 @@ class Thread(TimestampMixin, Base):
     messages: Mapped[list["Message"]] = relationship(
         back_populates="thread", order_by="Message.internal_date"
     )
+    license_decision: Mapped["LicenseDecision | None"] = relationship(passive_deletes="all")
     classification: Mapped["Classification | None"] = relationship(back_populates="thread")
     customer: Mapped["Customer | None"] = relationship()

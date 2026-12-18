@@ -5,6 +5,15 @@ import { activeFilters, readListState, writeListState } from './listState';
 const read = (query: string) => readListState(new URLSearchParams(query));
 
 describe('thread list state', () => {
+  it('keeps valid License filters independently of the platform category', () => {
+    const query = 'category=unclassified&license_intent=trial&license_status=pending';
+    const state = read(query);
+    expect(state.licenseIntent).toBe('trial');
+    expect(state.licenseStatus).toBe('pending');
+    expect(activeFilters(state)).toBe(3);
+    expect(writeListState(state).toString()).toBe(query);
+    expect(activeFilters(read('license_intent=other&license_status=unknown'))).toBe(0);
+  });
   it('defaults to the latest customer mail, first page of 20', () => {
     expect(read('')).toEqual({
       groupId: undefined,

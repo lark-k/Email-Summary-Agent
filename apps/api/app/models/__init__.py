@@ -20,6 +20,7 @@ from app.models.forward import ForwardDelivery, ForwardRequest
 from app.models.gmail_oauth import GmailOAuthToken
 from app.models.gmail_sync import GmailSyncState
 from app.models.job_run import JobRun
+from app.models.license import LicenseDecision, LicenseTask
 from app.models.llm_usage import LLMUsage
 from app.models.mail_group import MailGroup, MessageGroup, in_unknown_group
 from app.models.message import ORIGINAL_TOO_LARGE, Message, MessageAttachment
@@ -45,6 +46,8 @@ __all__ = [
     "BatchJob",
     "Category",
     "Classification",
+    "LicenseDecision",
+    "LicenseTask",
     "Customer",
     "CustomerDomain",
     "CustomerEmail",

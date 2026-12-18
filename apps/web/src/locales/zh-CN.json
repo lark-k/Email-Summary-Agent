@@ -387,7 +387,7 @@
     "needsReview": "待复核",
     "categoryScores": "类别概率",
     "confidenceOnly": "仅有置信度",
-    "sortScoresByConfidence": "按记录的置信度排序",
+    "sortScoresByConfidence": "显示模型的前三项原始概率，按记录的置信度排序。复核或追信改判后，最终类别可能与第一项不同。",
     "unknownGroup": "未知 Group",
     "noSubject": "（无主题）",
     "unknownCustomer": "未知发件人",
@@ -1005,7 +1005,8 @@
       "possible_marketing": "过滤规则保留了这些邮件，但模型认为是广告。标注是否为广告即可完成复核。",
       "example_disagreement": "类别与一条未提供给模型的相似已确认样例不一致。修正类别即可完成复核。",
       "unknown_group": "客户邮件没有到达任何已登记的 Group。为邮件指定 Group 即可完成复核。",
-      "restricted": "这些邮件不进入模型，由人工分类。"
+      "restricted": "这些邮件不进入模型，由人工分类。",
+      "license_review": "核对原始来信，在会话详情里选择 License 处理方式。"
     },
     "filters": {
       "label": "复核队列筛选",
@@ -1019,7 +1020,8 @@
       "possible_marketing": "疑似广告",
       "example_disagreement": "样例不一致",
       "unknown_group": "未知 Group",
-      "restricted": "禁止外发"
+      "restricted": "禁止外发",
+      "license_review": "License 待核实"
     },
     "settle": {
       "low_confidence": "修正类别即可完成复核",
@@ -1028,7 +1030,8 @@
       "possible_marketing": "标注是否为广告即可完成复核",
       "example_disagreement": "修正类别即可完成复核",
       "unknown_group": "为邮件指定 Group 即可完成复核",
-      "restricted": "手动设置类别即可完成复核"
+      "restricted": "手动设置类别即可完成复核",
+      "license_review": "核实 License 请求"
     },
     "risk": {
       "high": "高",
@@ -1342,7 +1345,9 @@
         "insufficient_cases": "部分类别的评测用例少于 {{min}} 个。",
         "macro_f1_unknown": "Macro F1 未知。",
         "macro_f1_drop": "Macro F1 下降。",
-        "recall_drop": "{{category}} 的召回率下降。"
+        "recall_drop": "{{category}} 的召回率下降。",
+        "license_changed": "License 派发配置已变更，签字前请单独核实派发判断。",
+        "default_workflows": "已启用平台分类和 License 请求识别的默认方案。"
       },
       "discard": {
         "button": "丢弃候选配置",
@@ -1535,6 +1540,10 @@
       "scopes": {
         "title": "部门范围",
         "hint": "可见邮件与成员"
+      },
+      "classification": {
+        "title": "分类与派发",
+        "hint": "平台与 License 独立配置"
       }
     },
     "apply": {
@@ -2078,5 +2087,92 @@
   "forbidden": {
     "title": "无权访问",
     "description": "此页面仅对管理员开放。你可以查看总览、会话、每日总结和每周总结。"
+  },
+  "routing": {
+    "short": { "activation": "激活", "reset": "重置", "trial": "试用", "renew": "续期" },
+    "shortStatus": { "review": "待核实", "failed": "待重试", "dispatched": "已派发" },
+    "title": "License 派发",
+    "intentLabel": "License 意图",
+    "statusLabel": "License 派发状态",
+    "independent": "只有明确的 License 请求才会建单，业务类别独立保留。",
+    "reviewed": "已人工核实，分数保留模型原始输出。",
+    "review": "核实请求",
+    "resolve": "选择 License 处理方式",
+    "reject": "不派发",
+    "confirmQueue": "确认生成待派发任务？",
+    "confirmReject": "确认不派发此请求？",
+    "task": "任务 #{{id}}",
+    "fit": "业务匹配度",
+    "model": "分类模型",
+    "logits": "原始决策分，可为负值",
+    "probabilities": "各意图的模型置信度",
+    "intent": {
+      "activation": "激活故障",
+      "reset": "通用重置",
+      "trial": "免费试用",
+      "renew": "现有授权续期",
+      "unclassified": "未分类"
+    },
+    "status": {
+      "review": "待核实",
+      "pending": "待派发",
+      "dispatched": "已派发",
+      "not_dispatched": "未派发",
+      "failed": "判断失败，待重试"
+    },
+    "reasons": {
+      "no_majority": "三个模型的判断各不相同，请核对原始诉求。",
+      "top3_disagreement": "前三候选复判与原判断不一致。",
+      "inactive_category": "候选类别暂未生效。",
+      "incomplete_history": "早期来信正文已过保留期，请核实当前请求。",
+      "manual_review": "该类别已设置为人工复核。",
+      "low_match_sample": "该会话业务匹配度极低，已被抽中复核。",
+      "insufficient_evidence": "证据不足，暂不自动确认类别。",
+      "below_threshold": "得分低于该类别的门槛。",
+      "invoice_or_renewal": "请核实客户是否要求延长授权，还是只需开具发票。",
+      "reset_target": "请核实客户要重置授权绑定还是账号密码。",
+      "prediction_failed": "License 判断失败，已暂停派发，等待重试。"
+    }
+  },
+  "workflow": {
+    "advanced": "高级设置",
+    "advancedHint": "仅在需要调整模型、阈值或复核规则时修改。自定义修改保存后需评测和审批。",
+    "custom": "自定义配置 · {{models}}",
+    "active": "两套默认方案已生效",
+    "customActive": "当前使用自定义分类方案",
+    "pending": "高级设置有待审批的修改",
+    "legacy": "当前使用原分类流程",
+    "legacyHint": "下方展示可用方案。当前配置尚未启用 License 请求识别。",
+    "scope": "平台与 License 分别判断同一封来信。只有明确的 License 请求会生成待派发任务，暂不发送给 Agent。",
+    "platform": "平台业务分类",
+    "license": "License 请求识别",
+    "platformHint": "按首封归类，追信可改判，人工确认后锁定。",
+    "licenseHint": "识别激活故障、授权重置、免费试用和续期请求。存疑时先由人工核实。",
+    "licenseRule": "续期与未分类的判定门槛为 −0.50，专项复核均分须大于 0 才支持目标类。",
+    "reset": "恢复默认值",
+    "strategy": "判定策略",
+    "strategyNames": {
+      "single": "单模型",
+      "fallback": "主备切换",
+      "top3": "前三候选复判",
+      "vote": "三模型投票"
+    },
+    "review": "强制复核类别",
+    "none": "按模型规则处理",
+    "provider": "模型 {{index}}",
+    "ensemble": "首封分类与追信改判",
+    "lr": "本地逻辑回归专项复核",
+    "languages": "输入语言",
+    "hash": "训练参数包 SHA-256",
+    "version": "模型版本或本地检查点目录",
+    "prompt": "英文提示词",
+    "fit": "业务匹配门槛",
+    "sample": "极低匹配抽查比例",
+    "thresholds": "逐类复核门槛",
+    "thresholdHint": "留空沿用模型规则。LR 使用原始决策分，概率门槛取值为 0 到 1。",
+    "invalid": "请检查版本、输入语言和英文提示词。投票需选择三个不同的模型。",
+    "save": "保存候选配置",
+    "cancel": "撤销编辑",
+    "saved": "候选配置已保存。"
   }
 }

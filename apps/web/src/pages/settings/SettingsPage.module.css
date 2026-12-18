@@ -179,6 +179,10 @@
   min-width: 0;
 }
 
+.content > .banner {
+  margin-bottom: 0;
+}
+
 /* Cards and their headings */
 .card {
   padding: 22px 24px;
@@ -693,6 +697,47 @@
   font-size: 13px;
   font-weight: 600;
   color: var(--color-ink);
+}
+
+.workflowGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr));
+  gap: 0 18px;
+}
+
+.workflowGrid > * {
+  min-width: 0;
+}
+
+.advanced {
+  margin-top: 14px;
+  border-top: 1px solid var(--color-border-soft);
+  padding-top: 12px;
+}
+
+.advanced,
+.thresholds {
+  font-size: 13px;
+}
+
+.advanced summary,
+.thresholds summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.thresholds > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--color-border-soft);
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.thresholds > div > span {
+  flex: 1 1 140px;
 }
 
 .fieldGroupHint {

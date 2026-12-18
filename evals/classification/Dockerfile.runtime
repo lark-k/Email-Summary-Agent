@@ -1,0 +1,9 @@
+ARG BASE_IMAGE=f94-cpu:20261217
+FROM ${BASE_IMAGE}
+ARG WITH_GLINER=0
+USER root
+RUN if [ "$WITH_GLINER" = 1 ]; then python -m pip install --no-cache-dir 'gliner2[local]==2.2.0' && python -m pip check; fi
+USER 10001:10001
+COPY . /opt/poc/evals/classification/
+ENTRYPOINT ["python", "-m", "evals.classification.runtime"]
+CMD []

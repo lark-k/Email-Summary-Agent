@@ -32,7 +32,7 @@ from app.core.db import session_scope
 from app.delivery import EmailSender, create_email_sender
 from app.digest.issue import DELIVERY_FAILED, issue_digests, send_digest, send_pending
 from app.digest.periods import previous_business_day, previous_week_start
-from app.learning.configs import active_config, ensure_active
+from app.learning.configs import processing_config
 from app.learning.embeddings import embed_configured_examples
 from app.learning.suggestions import mine_suggestions
 from app.llm import Classifier, LLMClient, create_classifier, create_llm_client
@@ -108,14 +108,15 @@ class WorkerServices:
 @contextmanager
 def _classification_clients(
     settings: Settings, factory: sessionmaker[Session]
-) -> Iterator[tuple[EffectiveConfig, LLMClient, Classifier]]:
+) -> Iterator[tuple[EffectiveConfig, LLMClient, Classifier | None]]:
     with session_scope(factory) as session:
-        effective = active_config(session) or ensure_active(session, settings)
+        effective = processing_config(session, settings)
     with ExitStack() as cleanup:
         client = create_llm_client(settings, factory, effective_config=effective.snapshot)
         cleanup.callback(client.close)
         classifier = create_classifier(settings, effective.snapshot)
-        cleanup.callback(classifier.close)
+        if classifier is not None:
+            cleanup.callback(classifier.close)
         yield effective, client, classifier
 
 
@@ -181,7 +182,7 @@ def classify_job(services: WorkerServices) -> Job:
         result = JobResult(processed=c.classified, details=_steps(report))
         if c.budget_exhausted:
             raise JobError(TOKEN_BUDGET_EXHAUSTED, result=result)
-        failed = c.failed + len(report.failed_threads)
+        failed = c.failed + c.license_failed + len(report.failed_threads)
         if failed:
             raise JobError(CLASSIFICATION_FAILED, f"{failed} threads failed", result=result)
         return result

@@ -70,6 +70,8 @@ class TestList:
             "needs_review": False,
             "confidence": 0.9,
             "category_scores": [],
+            "platform": None,
+            "license": None,
             "summary_en": "Wants a quote.",
             "summary_zh": "询价。",
             "last_customer_message_at": "2026-11-02T04:00:00Z",
