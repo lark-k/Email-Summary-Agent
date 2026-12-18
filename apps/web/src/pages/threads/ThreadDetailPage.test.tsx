@@ -38,6 +38,47 @@ const messageCard = (sender: string) =>
   screen.getAllByRole('article', { name: `Message from ${sender}` })[0]!;
 
 describe('thread detail page', () => {
+  it('keeps routing scores separate from the category and hides review actions from viewers', async () => {
+    api(() =>
+      jsonResponse(
+        threadDetail({
+          platform: {
+            model: 'platform-bundle',
+            provider: 'f94',
+            fit: 0.8123,
+            automatic: true,
+            reasons: [],
+          },
+          license: {
+            intent: 'renew',
+            status: 'review',
+            message_id: 7,
+            effective_config_id: 4,
+            model: 'license-bundle',
+            provider: 'f94',
+            reviewed: false,
+            task_id: null,
+            scores: { reset: -1.02, activation: -1.24, trial: -0.8, renew: 1.7, unclassified: 0.4 },
+            pairs: null,
+            specialists: null,
+            reasons: ['invoice_or_renewal'],
+          },
+        }),
+      ),
+    );
+    renderApp('/threads/7');
+    const routing = await screen.findByRole('region', { name: 'License routing' });
+    expect(within(routing).getByText('1.7000')).toBeInTheDocument();
+    expect(within(routing).getByText('-1.0200')).toBeInTheDocument();
+    expect(within(routing).getByText(/only needs an invoice/)).toBeInTheDocument();
+    expect(
+      within(routing).getByText('Local logistic regression with specialist checks'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/f94/i)).not.toBeInTheDocument();
+    expect(within(routing).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(region('Model output')).getByText('0.8123')).toBeInTheDocument();
+    expect(within(region('Model output')).getByText('Quote( Extend)')).toBeInTheDocument();
+  });
   it('shows the model output, configuration and timeline', async () => {
     api();
     renderApp('/threads/7');

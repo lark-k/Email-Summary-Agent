@@ -32,6 +32,7 @@ class Classification(TimestampMixin, Base):
     category_scores: Mapped[list[dict[str, Any]]] = mapped_column(
         default=list, server_default=EMPTY_JSON_ARRAY
     )
+    platform_result: Mapped[dict[str, Any] | None]
     is_marketing: Mapped[bool | None]
     summary_en: Mapped[str | None] = mapped_column(Text)
     summary_zh: Mapped[str | None] = mapped_column(Text)

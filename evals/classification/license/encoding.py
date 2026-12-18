@@ -10,7 +10,10 @@ def views(row):
 
 
 def embeddings(rows, checkpoint):
-    encoder = LocalE5(checkpoint)
+    return encode(rows, LocalE5(checkpoint))
+
+
+def encode(rows, encoder):
     return {
         name: encoder.embed(list(pairs))
         for name, pairs in zip(

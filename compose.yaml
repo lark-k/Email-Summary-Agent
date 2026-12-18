@@ -9,6 +9,7 @@ x-app: &app
     args:
       PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
   image: email-summary-agent-api:local
+  networks: [default, inference]
   restart: unless-stopped
   env_file:
     - path: ${ENV_FILE:-.env}
@@ -16,6 +17,7 @@ x-app: &app
   environment:
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-email_digest}:${POSTGRES_PASSWORD:-email_digest}@postgres:5432/${POSTGRES_DB:-email_digest}
     CONSOLE_BASE_URL: http://localhost:${WEB_PORT:-18080}
+    CLASSIFICATION_URL: ${CLASSIFICATION_URL:-${F94_BUNDLE_DIR:+http://classifiers:8090}}
     OUTBOX_DIR: /data/outbox
   volumes:
     # Sample mail for `email-digest import /samples/...`, read-only.
@@ -26,6 +28,28 @@ x-app: &app
       condition: service_completed_successfully
 
 services:
+  # Load the offline CPU image and set F94_BUNDLE_DIR before using this profile.
+  # The inference service has no host port, Internet access, database or credentials.
+  classifiers:
+    profiles: [classification]
+    build:
+      context: ./evals/classification
+      dockerfile: Dockerfile.runtime
+      args:
+        BASE_IMAGE: ${F94_BASE_IMAGE:-f94-cpu:20261217}
+        WITH_GLINER: ${F94_WITH_GLINER:-0}
+    networks: [inference]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - type: bind
+        source: ${F94_BUNDLE_DIR:-./evals/classification/local/trained}
+        target: /trained
+        read_only: true
+        bind:
+          create_host_path: false
+
   postgres:
     image: pgvector/pgvector:0.8.1-pg17
     restart: unless-stopped
@@ -87,6 +111,11 @@ services:
     depends_on:
       api:
         condition: service_healthy
+
+networks:
+  default:
+  inference:
+    internal: true
 
 volumes:
   postgres-data:

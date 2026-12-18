@@ -95,12 +95,19 @@ class FakeLLM(LLMClient):
         text = "\n".join(m.text for m in request.messages)
         allowed = {c.code for c in request.categories}
         category, confidence = self._category(subject, text, allowed)
+        label_en = label_zh = decision or category.value
+        config = request.processing_config or {}
+        if decision and config.get("workflows"):
+            catalog = config["pipeline"]["categories"]
+            entry = next((c for c in catalog if c["code"] == decision), {})
+            label_en = entry.get("name") or decision
+            label_zh = entry.get("name_zh") or label_en
         first = request.messages[0]
         content: dict[str, Any] = {
             "category": decision or category.value,
             "confidence": confidence,
-            "summary_en": f"{category.value}: {subject or '(no subject)'}",
-            "summary_zh": f"{category.value}：{subject or '（无主题）'}",
+            "summary_en": f"{label_en}: {subject or '(no subject)'}",
+            "summary_zh": f"{label_zh}：{subject or '（无主题）'}",
             "customer": first.sender_name or first.sender_address.rpartition("@")[2],
             "ask": _ask(text),
             "signals": [s.value for s, p in SIGNAL_RULES if p.search(f"{subject}\n{text}")],

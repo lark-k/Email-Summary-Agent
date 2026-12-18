@@ -48,8 +48,11 @@ def create_llm_client(
 
 def create_classifier(
     settings: Settings, effective_config: dict[str, Any] | None = None
-) -> Classifier:
+) -> Classifier | None:
     """The category model named by the snapshot. Its key stays in the environment."""
+    if effective_config and effective_config.get("workflows"):
+        # The new workflows resolve their own classifiers. Do not require an unused Jev key.
+        return None
     provider = settings.classifier_provider
     model = settings.classifier_model
     recorded = (effective_config or {}).get("model") or {}

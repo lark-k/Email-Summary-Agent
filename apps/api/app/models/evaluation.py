@@ -3,7 +3,8 @@
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -23,6 +24,8 @@ class EvalCase(Base):
     is_marketing: Mapped[bool]
     subject: Mapped[str | None] = mapped_column(Text)
     text: Mapped[str] = mapped_column(Text)
+    # Character offsets into the existing redacted input. No second copy of the mail.
+    post_starts: Mapped[list[int] | None] = mapped_column(ARRAY(Integer))
     content_hash: Mapped[str] = mapped_column(String(64), unique=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     # An admin can keep the text past the default retention.
@@ -59,4 +62,5 @@ class EvalResult(Base):
     predicted_category: Mapped[str] = mapped_column(String(64))
     expected_marketing: Mapped[bool]
     predicted_marketing: Mapped[bool]
+    predictions: Mapped[dict[str, Any] | None]
     correct: Mapped[bool]

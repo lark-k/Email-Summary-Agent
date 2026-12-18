@@ -26,9 +26,11 @@ import {
   CategoryTag,
   CustomerTag,
   GroupTags,
+  LicenseTag,
   PriorityBadge,
   StatusBadge,
 } from '@/components/ThreadBadges';
+import { useCategoryName } from '@/i18n/useCategoryName';
 
 import { AnnotateDialog } from './AnnotateDialog';
 import type { AnnotationTarget } from './annotationFields';
@@ -38,6 +40,7 @@ import type { BodyMode } from './bodyMode';
 import { BODY_MODES, storeBodyMode, storedBodyMode } from './bodyMode';
 import { DetailSidebar } from './DetailSidebar';
 import { ForwardDialog } from './ForwardDialog';
+import { LicensePanel } from './LicensePanel';
 import { ForwardsPanel } from './ForwardsPanel';
 import { MessageCard } from './MessageCard';
 import { SummaryCard } from './SummaryCard';
@@ -168,6 +171,7 @@ export function ThreadDetailPage() {
 
 function ThreadView({ thread }: { thread: ThreadDetail }) {
   const { t } = useTranslation();
+  const categoryName = useCategoryName();
   const admin = useIsAdmin();
   const annotations = useAnnotations(thread.id);
   const requested = useRequestedTarget(thread);
@@ -198,11 +202,12 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
         <div className={styles.badges}>
           <CategoryTag
             code={thread.category}
-            name={thread.category_name}
+            name={categoryName(thread.category, thread.category_name)}
             pending={thread.pending}
           />
           <PriorityBadge priority={thread.priority} />
           <StatusBadge status={thread.status} />
+          {thread.license && <LicenseTag info={thread.license} />}
           {thread.needs_review && (
             <span className={styles.reviewTag}>{t('threads.needsReview')}</span>
           )}
@@ -221,6 +226,13 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
       <div className={styles.layout}>
         <div className={styles.main}>
           <SummaryCard thread={thread} onAnnotate={onAnnotate} />
+          {thread.license && (
+            <LicensePanel
+              key={thread.license.message_id}
+              threadId={thread.id}
+              info={thread.license}
+            />
+          )}
 
           <AnnotationsPanel thread={thread} annotations={annotations} index={1} />
 

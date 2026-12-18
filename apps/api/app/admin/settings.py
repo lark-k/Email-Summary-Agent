@@ -23,12 +23,13 @@ from app.admin.common import NOT_NULL, Domain, Email, Name, conflict, unique
 from app.core.config import MAX_RETENTION_DAYS, Settings
 from app.core.console_settings import ConsoleSettings, load_console_settings
 from app.core.errors import AppError, ErrorCode
-from app.learning.configs import begin_settings_change, finish_settings_change
+from app.learning.configs import begin_settings_change, finish_settings_change, processing_config
 from app.models import AppSetting, Category, MailGroup, PriorityRule
 from app.models.app_setting import SETTINGS_ROW_ID
 from app.models.enums import Priority
 from app.pipeline.ingest import parse_list_id
 from app.pipeline.priority import PriorityReport
+from app.pipeline.workflow_config import Workflows
 
 logger = structlog.get_logger(__name__)
 
@@ -189,6 +190,56 @@ def _get_category(session: Session, code: str) -> Category:
 
 
 router = APIRouter(prefix="/api/settings")
+
+
+class WorkflowSettings(BaseModel):
+    active: Workflows | None
+    working: Workflows | None
+    defaults: Workflows
+
+
+class WorkflowUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workflows: Workflows
+
+
+@router.get("/classification")
+def classification_settings(
+    user: AdminUser, session: DbSession, settings: AppSettings
+) -> WorkflowSettings:
+    active = processing_config(session, settings)
+    row = session.get(AppSetting, SETTINGS_ROW_ID)
+    current = active.snapshot.get("workflows")
+    result = WorkflowSettings(
+        active=current,
+        working=row.workflows if row and row.workflows else current,
+        defaults=Workflows(),
+    )
+    session.commit()
+    return result
+
+
+@router.put("/classification")
+def update_classification(
+    body: WorkflowUpdate, user: AdminUser, session: DbSession, settings: AppSettings
+) -> WorkflowSettings:
+    from app.learning.audit import record
+
+    begin_settings_change(session, settings)
+    row = _settings_row(session)
+    row.workflows = body.workflows.model_dump(mode="json")
+    row.updated_by_id = user.id
+    candidate = finish_settings_change(session, settings, user.id, workflows_only=True)
+    record(
+        session,
+        actor_id=user.id,
+        action="settings_changed",
+        subject_type="settings",
+        subject_id=SETTINGS_ROW_ID,
+        after={"classification_config_id": candidate.id},
+    )
+    session.commit()
+    return classification_settings(user, session, settings)
 
 
 @router.get("/general", response_model=GeneralSettings)

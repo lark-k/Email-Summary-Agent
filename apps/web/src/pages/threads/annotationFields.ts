@@ -75,6 +75,8 @@ export function sameValue(field: AnnotationField, a: unknown, b: unknown): boole
  */
 export function reviewTarget(reason: QueueReason, thread: ThreadDetail): AnnotationTarget | null {
   switch (reason) {
+    case 'license_review':
+      return null;
     case 'low_confidence':
     case 'invalid_output':
     case 'unclassified':

@@ -87,7 +87,16 @@ def estimate_request_tokens(request: ClassificationRequest, *, max_output_tokens
     """Prompt size plus the reserved completion cap. The call may use less."""
     messages = build_messages(request, _rules(request))
     prompt = estimate_text_tokens("".join(message["content"] for message in messages))
-    return prompt + max_output_tokens
+    total = prompt + max_output_tokens
+    workflows = (request.processing_config or {}).get("workflows")
+    if workflows:
+        # Include optional LLM adjudicators and fallbacks, even if a successful
+        # primary would normally avoid a second call. F94 and GLiNER are local.
+        for line in workflows.values():
+            for model in line["models"]:
+                if model["provider"] == "llm":
+                    total += prompt + estimate_text_tokens(model["prompt"]) + max_output_tokens
+    return total
 
 
 def estimate_requests(
@@ -171,6 +180,12 @@ def classify_one(
     policy: Any = None,
 ) -> ClassificationResult:
     """One summary call. A classifier, when given, chooses the category first."""
+    workflows = (request.processing_config or {}).get("workflows")
+    if workflows:
+        from app.pipeline.workflow_config import Workflows
+        from app.pipeline.workflows import preview
+
+        return preview(request, client, Workflows.model_validate(workflows))
     decided = None
     scores: tuple[dict[str, Any], ...] = ()
     if classifier is not None:

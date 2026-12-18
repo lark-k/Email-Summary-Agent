@@ -273,9 +273,13 @@ describe('threads page', () => {
     ).toBeInTheDocument();
   });
 
-  it('is translated in Chinese, keeping category names in English', async () => {
+  it('uses the same Chinese labels for the category and candidate probabilities', async () => {
     await act(() => i18n.changeLanguage('zh-CN'));
-    api(undefined, 'zh-CN');
+    api(() => {
+      const page = threadPage();
+      page.items[0]!.category_scores = WIDE_CATEGORY_SCORES;
+      return jsonResponse(page);
+    }, 'zh-CN');
     renderApp('/threads');
 
     const [first, second] = await waitFor(() => {
@@ -284,7 +288,9 @@ describe('threads page', () => {
       return found;
     });
     expect(within(first!).getByText('询问 50 个席位的续费报价。')).toBeInTheDocument();
-    expect(within(first!).getByText('Quote( Extend)')).toBeInTheDocument();
+    expect(await within(first!).findAllByText('报价续期')).toHaveLength(2);
+    expect(within(first!).getByText('报价新单')).toHaveAttribute('title', '报价新单');
+    expect(within(first!).getByText('35%')).toBeInTheDocument();
     expect(within(first!).getByText('高')).toBeInTheDocument();
     expect(within(first!).getByText('3 封邮件')).toBeInTheDocument();
     expect(within(second!).getByText('已回复')).toBeInTheDocument();

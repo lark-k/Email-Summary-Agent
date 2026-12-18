@@ -387,7 +387,7 @@
     "needsReview": "Needs review",
     "categoryScores": "Category probabilities",
     "confidenceOnly": "Confidence only",
-    "sortScoresByConfidence": "Sort by recorded confidence",
+    "sortScoresByConfidence": "Top three raw probabilities, sorted by recorded confidence. Review and follow-ups can change the assigned category.",
     "unknownGroup": "Unknown group",
     "noSubject": "(no subject)",
     "unknownCustomer": "Unknown sender",
@@ -1005,7 +1005,8 @@
       "possible_marketing": "The model calls these ads although the filter rules kept them. Say whether they are ads to settle them.",
       "example_disagreement": "The category disagrees with a similar confirmed example that was not shown to the model. Correct the category to settle them.",
       "unknown_group": "Customer mail that reached no registered group. Assign its groups to settle them.",
-      "restricted": "This mail is kept out of the model. A person classifies it."
+      "restricted": "This mail is kept out of the model. A person classifies it.",
+      "license_review": "Check the customer request and choose a License action on the thread."
     },
     "filters": {
       "label": "Review queue filters",
@@ -1019,7 +1020,8 @@
       "possible_marketing": "Possible ad",
       "example_disagreement": "Example disagrees",
       "unknown_group": "Unknown group",
-      "restricted": "Restricted"
+      "restricted": "Restricted",
+      "license_review": "License review"
     },
     "settle": {
       "low_confidence": "Correct the category to settle it",
@@ -1028,7 +1030,8 @@
       "possible_marketing": "Mark whether it is an ad to settle it",
       "example_disagreement": "Correct the category to settle it",
       "unknown_group": "Assign groups to the message to settle it",
-      "restricted": "Set the category by hand to settle it"
+      "restricted": "Set the category by hand to settle it",
+      "license_review": "Review the License request"
     },
     "risk": {
       "high": "High",
@@ -1342,7 +1345,9 @@
         "insufficient_cases": "Some categories have fewer than {{min}} evaluation cases.",
         "macro_f1_unknown": "Macro F1 is unknown.",
         "macro_f1_drop": "Macro F1 dropped.",
-        "recall_drop": "Recall dropped for {{category}}."
+        "recall_drop": "Recall dropped for {{category}}.",
+        "license_changed": "License routing changed. Verify its predictions independently before signing.",
+        "default_workflows": "The default platform and License workflows are active."
       },
       "discard": {
         "button": "Discard candidate",
@@ -1535,6 +1540,10 @@
       "scopes": {
         "title": "Department scopes",
         "hint": "Mail access and members"
+      },
+      "classification": {
+        "title": "Classification and routing",
+        "hint": "Platform and License models"
       }
     },
     "apply": {
@@ -2078,5 +2087,92 @@
   "forbidden": {
     "title": "Access denied",
     "description": "This page is for administrators. You can view the overview, threads, daily digest and weekly digest."
+  },
+  "routing": {
+    "short": { "activation": "Activation", "reset": "Reset", "trial": "Trial", "renew": "Renewal" },
+    "shortStatus": { "review": "Review", "failed": "Retry", "dispatched": "Sent" },
+    "title": "License routing",
+    "intentLabel": "License intent",
+    "statusLabel": "License status",
+    "independent": "Only confirmed License requests can create tasks. The business category stays separate.",
+    "reviewed": "A reviewer confirmed this decision. Scores show the original model output.",
+    "review": "Review",
+    "resolve": "Choose a License action",
+    "reject": "Do not dispatch",
+    "confirmQueue": "Create a pending task for this request?",
+    "confirmReject": "Mark this request as not dispatched?",
+    "task": "Task #{{id}}",
+    "fit": "Business fit",
+    "model": "Classifier",
+    "logits": "Raw decision scores · values can be negative",
+    "probabilities": "Model confidence by intent",
+    "intent": {
+      "activation": "Activation failure",
+      "reset": "License reset",
+      "trial": "Free trial",
+      "renew": "Existing license renewal",
+      "unclassified": "Unclassified"
+    },
+    "status": {
+      "review": "Needs review",
+      "pending": "Queued",
+      "dispatched": "Dispatched",
+      "not_dispatched": "Not dispatched",
+      "failed": "Retry pending"
+    },
+    "reasons": {
+      "no_majority": "Three models chose different categories. Check the original request.",
+      "top3_disagreement": "The second model disagreed with the first choice.",
+      "inactive_category": "The proposed category is inactive.",
+      "incomplete_history": "Earlier messages have expired. Review the current request.",
+      "manual_review": "This category requires human review.",
+      "low_match_sample": "This low-match conversation was sampled for review.",
+      "insufficient_evidence": "The evidence does not meet the automatic classification rules.",
+      "below_threshold": "The score fell below the threshold for this category.",
+      "invoice_or_renewal": "Check whether the customer wants to extend a license or only needs an invoice.",
+      "reset_target": "Confirm whether the customer wants a device binding reset or a password reset.",
+      "prediction_failed": "License classification failed. Routing is paused until the next attempt."
+    }
+  },
+  "workflow": {
+    "advanced": "Advanced settings",
+    "advancedHint": "Use these controls to customize models, thresholds or review rules. Changes require evaluation and approval.",
+    "custom": "Custom configuration · {{models}}",
+    "active": "Both default workflows are active",
+    "customActive": "Custom classification settings are active",
+    "pending": "Changes to advanced settings await approval",
+    "legacy": "The original classifier is active. License routing is off.",
+    "legacyHint": "The workflows below are available. The current configuration does not identify License requests.",
+    "scope": "Each workflow evaluates the same messages independently. Confirmed License requests create pending tasks. No requests are sent to the Agent.",
+    "platform": "Platform categories",
+    "license": "License requests",
+    "platformHint": "Classify the first message and reconsider follow-ups until a reviewer locks the category.",
+    "licenseHint": "Identify activation failures, resets, trials and renewals. Uncertain requests wait for review.",
+    "licenseRule": "The renewal comparison uses −0.50. A specialist must score above zero to support a request.",
+    "reset": "Restore defaults",
+    "strategy": "Decision strategy",
+    "strategyNames": {
+      "single": "Single model",
+      "fallback": "Primary and fallback",
+      "top3": "Review top three",
+      "vote": "Three-model vote"
+    },
+    "review": "Always review",
+    "none": "Use model rules",
+    "provider": "Model {{index}}",
+    "ensemble": "First message and follow-ups",
+    "lr": "Local logistic regression with specialist checks",
+    "languages": "Input languages",
+    "hash": "Trained bundle SHA-256",
+    "version": "Model version or local checkpoint",
+    "prompt": "Instructions in English",
+    "fit": "Minimum business fit",
+    "sample": "Low-match sample rate",
+    "thresholds": "Review thresholds by category",
+    "thresholdHint": "Leave blank to use model rules. LR uses raw decision scores. Probability thresholds range from 0 to 1.",
+    "invalid": "Check model versions, languages and English prompts. Voting requires three distinct models.",
+    "save": "Save candidate",
+    "cancel": "Discard edits",
+    "saved": "Candidate configuration saved."
   }
 }

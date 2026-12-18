@@ -27,6 +27,7 @@ class ClassificationResult:
     dropped_signals: tuple[str, ...] = ()
     # Business-category probabilities, highest first. Empty when the language model decided.
     category_scores: tuple[dict[str, Any], ...] = ()
+    predictions: dict[str, Any] | None = None
 
     @property
     def needs_review(self) -> bool:

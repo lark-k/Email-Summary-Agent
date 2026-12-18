@@ -98,7 +98,7 @@ def _train(rows, labels, groups, keys, encoder, jobs, evaluate):
     return platform_metrics(labels, seq, res)
 
 
-def _infer(fitted, queries, keys, locked, encoder):
+def score_prefixes(fitted, queries, keys, encoder):
     first, later, current, row, turn = features.windows(queries)
     views, extras, requests = [], [], []
     for docs, follow in [(first, False), (later, True)]:
@@ -111,7 +111,11 @@ def _infer(fitted, queries, keys, locked, encoder):
         extras.append(extra)
         requests.append(side)
     latest = features.latest(current) if current else None
-    seq, result = train.predict(fitted["params"], views, extras, requests, keys, row, turn, latest)
+    return train.predict(fitted["params"], views, extras, requests, keys, row, turn, latest)
+
+
+def _infer(fitted, queries, keys, locked, encoder):
+    seq, result = score_prefixes(fitted, queries, keys, encoder)
     if locked.any():
         result = followup.replay(seq, CFG["settings"], locked=locked)
     return _predict_output(seq, result, locked)

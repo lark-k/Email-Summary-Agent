@@ -20,6 +20,7 @@ export const SETTINGS_SECTIONS = [
   'users',
   'scopes',
   'categories',
+  'classification',
   'priorities',
   'recipients',
   'filters',

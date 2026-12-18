@@ -32,14 +32,43 @@
   white-space: nowrap;
 }
 
+.status[data-license] {
+  max-width: 100%;
+  white-space: normal;
+  font-size: 12px;
+}
+
+.status[data-compact] {
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.routeIntent {
+  margin-inline-start: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.routeState {
+  flex-shrink: 0;
+}
+
+.status[data-license='not_dispatched'] {
+  --accent: var(--color-subtle);
+  color: var(--color-muted);
+}
+
+.status[data-license='review'],
 .status[data-status='in_progress'] {
   --accent: #f59e0b;
 }
 
+.status[data-license='dispatched'],
 .status[data-status='replied'] {
   --accent: var(--color-success);
 }
 
+.status[data-license='failed'],
 .status[data-status='reopened'] {
   --accent: #f43f5e;
 }
@@ -54,8 +83,9 @@
 }
 
 .category {
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;
+  line-height: 22px;
+  vertical-align: middle;
   max-width: 100%;
   height: 24px;
   padding: 0 9px;
@@ -168,13 +198,16 @@
 
 .groups {
   display: inline-flex;
-  flex-wrap: wrap;
+  max-width: 100%;
   gap: 4px;
 }
 
 .group {
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 22px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   height: 22px;
   padding: 0 8px;
   border-radius: 6px;
@@ -185,6 +218,7 @@
 }
 
 .group[data-more] {
+  flex-shrink: 0;
   color: var(--color-muted);
 }
 

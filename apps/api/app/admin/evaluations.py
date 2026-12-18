@@ -183,7 +183,8 @@ def start(
                 )
             finally:
                 client.close()
-                classifier.close()
+                if classifier is not None:
+                    classifier.close()
 
         runner.submit(f"eval-{job.id}", guarded(job.id, run))
     return result

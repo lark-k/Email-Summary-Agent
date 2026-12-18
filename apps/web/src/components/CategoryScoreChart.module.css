@@ -30,6 +30,7 @@
 
 .scores {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   margin: 0;
   padding: 0;
@@ -45,10 +46,18 @@
 }
 
 .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chart[data-inverse] .name {
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
 .value {
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-weight: 650;
 }

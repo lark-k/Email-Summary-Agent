@@ -1,9 +1,8 @@
 import { useTranslation } from 'react-i18next';
 
-import { useCategories } from '@/api/settings';
 import type { CategoryScore } from '@/api/threads';
 import { useFormat } from '@/i18n/format';
-import { useCurrentLanguage } from '@/i18n/useLanguage';
+import { useCategoryName } from '@/i18n/useCategoryName';
 
 import styles from './CategoryScoreChart.module.css';
 
@@ -18,8 +17,7 @@ export function CategoryScoreChart({
 }) {
   const { t } = useTranslation();
   const { ratio } = useFormat();
-  const language = useCurrentLanguage();
-  const { data: categories } = useCategories();
+  const categoryName = useCategoryName();
   const visible = scores.slice(0, MAX_SCORES);
 
   return (
@@ -32,11 +30,12 @@ export function CategoryScoreChart({
       {inverse && <h3 className={styles.title}>{t('threads.categoryScores')}</h3>}
       <ol className={styles.scores} role="list">
         {visible.map(({ code, probability }, index) => {
-          const category = categories?.find((item) => item.code === code);
-          const name = (language === 'zh-CN' && category?.name_zh) || category?.name || code;
+          const name = categoryName(code);
           return (
             <li key={code} className={styles.score} data-leading={index === 0 || undefined}>
-              <span className={styles.name}>{name}</span>
+              <span className={styles.name} title={name}>
+                {name}
+              </span>
               <strong className={styles.value}>{ratio(probability)}</strong>
               <span className={styles.track} aria-hidden="true">
                 <span className={styles.bar} style={{ width: `${probability * 100}%` }} />

@@ -8,6 +8,7 @@ import {
   CloudOff,
   FileWarning,
   Gauge,
+  KeyRound,
   Layers,
   Megaphone,
   MessagesSquare,
@@ -61,6 +62,7 @@ const REASON_ICONS: Record<QueueReason, LucideIcon> = {
   possible_marketing: Megaphone,
   unknown_group: UserX,
   restricted: ShieldBan,
+  license_review: KeyRound,
 };
 
 /** Threads most likely to be wrong; an admin opens one straight into the correction it needs. */
@@ -362,7 +364,7 @@ function ReviewTable({
               icon={<PenLine size={14} />}
               onClick={() => open(item, item.reasons[0])}
             >
-              {t('review.annotate')}
+              {item.reasons[0] === 'license_review' ? t('routing.review') : t('review.annotate')}
             </Button>
           </Tooltip>
         ) : (

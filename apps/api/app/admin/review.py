@@ -34,7 +34,7 @@ from app.admin.threads import (
     _summary_fields,
     _unclassified,
 )
-from app.models import Classification, Message, Thread, in_unknown_group
+from app.models import Classification, LicenseDecision, Message, Thread, in_unknown_group
 from app.models.enums import ReviewReason
 
 
@@ -46,6 +46,7 @@ class QueueReason(StrEnum):
     POSSIBLE_MARKETING = "possible_marketing"
     UNKNOWN_GROUP = "unknown_group"
     RESTRICTED = "restricted"
+    LICENSE_REVIEW = "license_review"
 
 
 # How likely each reason means a wrong result; low confidence scores `1 - confidence`.
@@ -55,6 +56,7 @@ _RISK = {
     QueueReason.POSSIBLE_MARKETING: 0.5,
     QueueReason.UNKNOWN_GROUP: 0.4,
     QueueReason.RESTRICTED: 0.85,
+    QueueReason.LICENSE_REVIEW: 0.95,
 }
 
 
@@ -94,8 +96,18 @@ def _conditions(
         QueueReason.INVALID_OUTPUT: _flagged(ReviewReason.INVALID_OUTPUT),
         QueueReason.LOW_CONFIDENCE: _flagged(ReviewReason.LOW_CONFIDENCE),
         QueueReason.UNCLASSIFIED: func.coalesce(
-            and_(Classification.category_id == unclassified_id, _unlocked("category")), false()
+            and_(
+                Classification.category_id == unclassified_id,
+                _unlocked("category"),
+                # Frozen low-match cases outside the audit sample stay out of review.
+                or_(
+                    Classification.platform_result["reasons"].astext.is_(None),
+                    _flagged(ReviewReason.LOW_CONFIDENCE),
+                ),
+            ),
+            false(),
         ),
+        QueueReason.LICENSE_REVIEW: Thread.license_decision.has(LicenseDecision.status == "review"),
         QueueReason.POSSIBLE_MARKETING: and_(
             _flagged(ReviewReason.POSSIBLE_MARKETING), _unlocked("is_marketing")
         ),
@@ -172,6 +184,7 @@ def review_queue(
         )
         .options(
             selectinload(Thread.classification).selectinload(Classification.category),
+            selectinload(Thread.license_decision),
             _message_options(
                 Message.id,
                 Message.thread_id,

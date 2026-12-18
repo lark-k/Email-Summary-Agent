@@ -1,8 +1,14 @@
 import type { CustomerFilter, Priority } from '@/api/overview';
 import { PRIORITIES } from '@/api/overview';
 import { CATEGORY_CODE } from '@/api/settings';
-import type { SortOrder, ThreadSort, ThreadStatus } from '@/api/threads';
-import { THREAD_STATUSES } from '@/api/threads';
+import type {
+  LicenseIntent,
+  LicenseStatus,
+  SortOrder,
+  ThreadSort,
+  ThreadStatus,
+} from '@/api/threads';
+import { LICENSE_INTENTS, LICENSE_STATUSES, THREAD_STATUSES } from '@/api/threads';
 import { customerOf, dayRangeOf, oneOf, pageSizeOf, positive, writePaging } from '@/app/urlParams';
 
 export const DEFAULT_SORT: ThreadSort = 'last_customer_message_at';
@@ -17,6 +23,8 @@ export interface ListState {
   categories: string[];
   priorities: Priority[];
   statuses: ThreadStatus[];
+  licenseIntent: LicenseIntent | undefined;
+  licenseStatus: LicenseStatus | undefined;
   needsReview: boolean;
   keyCustomers: boolean;
   dateFrom: string | undefined;
@@ -36,6 +44,8 @@ export type Filters = Pick<
   | 'categories'
   | 'priorities'
   | 'statuses'
+  | 'licenseIntent'
+  | 'licenseStatus'
   | 'needsReview'
   | 'keyCustomers'
   | 'dateFrom'
@@ -53,6 +63,8 @@ export function readListState(search: URLSearchParams): ListState {
     categories: [...new Set(search.getAll('category'))].filter((c) => CATEGORY_CODE.test(c)),
     priorities: oneOf(search.getAll('priority'), PRIORITIES),
     statuses: oneOf(search.getAll('status'), THREAD_STATUSES),
+    licenseIntent: oneOf(search.getAll('license_intent'), LICENSE_INTENTS)[0],
+    licenseStatus: oneOf(search.getAll('license_status'), LICENSE_STATUSES)[0],
     needsReview: search.get('review') === '1',
     keyCustomers: search.get('key') === '1',
     dateFrom,
@@ -73,6 +85,8 @@ export function writeListState(state: ListState): URLSearchParams {
   for (const category of state.categories) search.append('category', category);
   for (const priority of state.priorities) search.append('priority', priority);
   for (const status of state.statuses) search.append('status', status);
+  if (state.licenseIntent) search.set('license_intent', state.licenseIntent);
+  if (state.licenseStatus) search.set('license_status', state.licenseStatus);
   if (state.needsReview) search.set('review', '1');
   if (state.keyCustomers) search.set('key', '1');
   if (state.dateFrom) search.set('from', state.dateFrom);
@@ -94,6 +108,8 @@ export function activeFilters(state: Filters): number {
     state.categories.length +
     state.priorities.length +
     state.statuses.length +
+    (state.licenseIntent ? 1 : 0) +
+    (state.licenseStatus ? 1 : 0) +
     (state.needsReview ? 1 : 0) +
     (state.keyCustomers ? 1 : 0) +
     (state.dateFrom || state.dateTo ? 1 : 0) +
@@ -107,6 +123,8 @@ export const NO_FILTERS: Filters = {
   categories: [],
   priorities: [],
   statuses: [],
+  licenseIntent: undefined,
+  licenseStatus: undefined,
   needsReview: false,
   keyCustomers: false,
   dateFrom: undefined,

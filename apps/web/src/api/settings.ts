@@ -163,6 +163,7 @@ export interface FilterInput {
 }
 
 export const settingsKeys = {
+  classification: ['settings', 'classification'] as const,
   general: ['settings', 'general'] as const,
   groups: ['settings', 'groups'] as const,
   priorities: ['settings', 'priorities'] as const,
@@ -179,6 +180,46 @@ export interface MutationOptions {
 function useRefresh(...keys: QueryKey[]) {
   const client = useQueryClient();
   return () => Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
+}
+
+export interface WorkflowModel {
+  provider: 'f94' | 'llm' | 'gliner';
+  version: string;
+  prompt: string;
+  languages: ('zh' | 'en')[];
+}
+export interface Workflow {
+  strategy: 'single' | 'fallback' | 'top3' | 'vote';
+  models: WorkflowModel[];
+  review: string[];
+  thresholds: Record<string, number>;
+  probability_thresholds?: Record<string, number>;
+  fit_threshold?: number;
+  sample_rate?: number;
+}
+export type Workflows = Record<'platform' | 'license', Workflow>;
+export interface WorkflowSettings {
+  defaults: Workflows;
+  active: Workflows | null;
+  working: Workflows | null;
+}
+const workflowPath = '/api/settings/classification';
+export function useWorkflows() {
+  return useQuery({
+    queryKey: settingsKeys.classification,
+    queryFn: ({ signal }) => api.get<WorkflowSettings>(workflowPath, { signal }),
+  });
+}
+export function useUpdateWorkflows() {
+  const client = useQueryClient();
+  const refresh = useRefresh(configKeys.all);
+  return useMutation({
+    mutationFn: (workflows: Workflows) => api.put<WorkflowSettings>(workflowPath, { workflows }),
+    onSuccess: (data) => {
+      client.setQueryData(settingsKeys.classification, data);
+      return refresh();
+    },
+  });
 }
 
 export function useGeneralSettings() {

@@ -8,7 +8,7 @@ digests: a thread not classified yet is `unclassified` with the default priority
 from collections.abc import Sequence
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict
@@ -40,6 +40,8 @@ from app.models import (
     Category,
     Classification,
     Customer,
+    EffectiveConfig,
+    LicenseDecision,
     Message,
     MessageGroup,
     Thread,
@@ -54,6 +56,32 @@ from app.models.enums import (
     ThreadStatus,
 )
 from app.pipeline.priority import DEFAULT_PRIORITY
+from app.pipeline.workflow_config import Intent
+
+LicenseStatus = Literal["not_dispatched", "review", "pending", "failed", "dispatched"]
+
+
+class LicenseInfo(BaseModel):
+    intent: Intent | None
+    status: LicenseStatus
+    message_id: int
+    effective_config_id: int
+    task_id: int | None = None
+    provider: str | None = None
+    model: str | None = None
+    reasons: list[str]
+    scores: dict[str, float] | None = None
+    pairs: dict[str, float] | None = None
+    specialists: dict[str, float] | None = None
+    reviewed: bool = False
+
+
+class PlatformInfo(BaseModel):
+    provider: str
+    model: str
+    fit: float
+    automatic: bool
+    reasons: list[str]
 
 
 class ThreadSort(StrEnum):
@@ -140,6 +168,8 @@ class ThreadSummary(BaseModel):
     needs_review: bool
     confidence: float | None
     category_scores: list[CategoryScore]
+    platform: PlatformInfo | None
+    license: LicenseInfo | None
     summary_en: str | None
     summary_zh: str | None
     last_customer_message_at: datetime | None
@@ -264,6 +294,7 @@ def _summary_fields(
     score_codes: set[str] | None,
 ) -> dict[str, Any]:
     row = thread.classification
+    license_row = thread.license_decision
     category = (row.category if row is not None else None) or unclassified
     messages = visible_messages(thread.messages, access)
     allowed = None if access.unrestricted else access.group_ids
@@ -276,6 +307,16 @@ def _summary_fields(
         "groups": message_groups(messages, allowed=allowed),
         "category": category.code,
         "category_name": category.name,
+        "platform": row.platform_result if row is not None else None,
+        "license": LicenseInfo(
+            intent=license_row.intent,
+            status=license_row.status,
+            message_id=license_row.message_id,
+            effective_config_id=license_row.effective_config_id,
+            **license_row.details,
+        )
+        if license_row
+        else None,
         "priority": (row.priority if row is not None else None) or DEFAULT_PRIORITY,
         "status": thread.status,
         "pending": row is None or row.category_id is None,
@@ -330,6 +371,7 @@ def list_threads(
     )
     threads = session.scalars(
         paging.apply(query).options(
+            selectinload(Thread.license_decision),
             selectinload(Thread.classification).selectinload(Classification.category),
             _message_options(
                 Message.id,
@@ -461,6 +503,8 @@ def threads(
     category: Annotated[list[str] | None, Query()] = None,
     priority: Annotated[list[Priority] | None, Query()] = None,
     status: Annotated[list[ThreadStatus] | None, Query()] = None,
+    license_status: LicenseStatus | None = None,
+    license_intent: Intent | None = None,
     needs_review: bool | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -492,6 +536,10 @@ def threads(
         conditions.append(func.coalesce(Classification.priority, DEFAULT_PRIORITY).in_(priority))
     if status:
         conditions.append(Thread.status.in_(status))
+    if license_status:
+        conditions.append(Thread.license_decision.has(LicenseDecision.status == license_status))
+    if license_intent:
+        conditions.append(Thread.license_decision.has(LicenseDecision.intent == license_intent))
     if needs_review is not None:
         conditions.append(func.coalesce(Classification.needs_review, false()) == needs_review)
     reject_customer_clash(customer_id, unassigned)
@@ -542,6 +590,69 @@ def thread(thread_id: int, user: CurrentUser, session: DbSession) -> ThreadDetai
         )
         session.commit()
     return detail
+
+
+class LicenseReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message_id: int
+    intent: Intent
+
+
+@router.put("/threads/{thread_id}/license", response_model=ThreadDetail)
+def review_license(
+    thread_id: int, body: LicenseReview, user: AdminUser, session: DbSession
+) -> ThreadDetail:
+    """Resolve a pending License review. No platform field is touched."""
+    from app.learning.audit import record
+    from app.learning.configs import active_config
+    from app.learning.restrictions import ensure_allowed
+    from app.pipeline.classify import customer_messages
+    from app.pipeline.license import record_decision
+
+    thread = session.get(Thread, thread_id, with_for_update=True)
+    if thread is None:
+        raise AppError(ErrorCode.NOT_FOUND, 404)
+    ensure_allowed(session, thread_id)
+    row = thread.license_decision
+    active = active_config(session)
+    messages = customer_messages(thread.messages)
+    if (
+        row is None
+        or row.status != "review"
+        or row.message_id != body.message_id
+        or not messages
+        or messages[-1].id != body.message_id
+        or active is None
+        or messages[-1].bodies_expired_at is not None
+    ):
+        raise AppError(ErrorCode.CONFLICT, 409, [{"code": "license_review_stale"}])
+    if active.id != row.effective_config_id:
+        # A platform-only change must not strand an independent License review.
+        original = session.get_one(EffectiveConfig, row.effective_config_id)
+        policy = active.snapshot.get("workflows", {}).get("license")
+        if not policy or policy != original.snapshot.get("workflows", {}).get("license"):
+            raise AppError(ErrorCode.CONFLICT, 409, [{"code": "license_review_stale"}])
+    before = {"intent": row.intent, "status": row.status}
+    result = {
+        **row.details,
+        "suggested": row.intent,
+        "code": body.intent,
+        "reviewed": True,
+        "original_reasons": row.details["reasons"],
+        "reasons": [],
+    }
+    record_decision(session, thread, body.message_id, row.effective_config_id, result)
+    record(
+        session,
+        actor_id=user.id,
+        action="license_reviewed",
+        subject_type="thread",
+        subject_id=thread_id,
+        before=before,
+        after={"intent": row.intent, "status": row.status},
+    )
+    session.commit()
+    return thread_detail(session, thread_id, load_access(session, user))
 
 
 @router.put("/threads/{thread_id}/customer", response_model=ThreadAssignment)

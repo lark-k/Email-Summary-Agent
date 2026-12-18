@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import type { ThreadAssignment } from '@/api/customers';
 import type { GroupInfo, Priority } from '@/api/overview';
 import { UNCLASSIFIED } from '@/api/overview';
-import type { ThreadStatus } from '@/api/threads';
+import type { LicenseInfo, ThreadStatus } from '@/api/threads';
 import { useFormat } from '@/i18n/format';
 
 import styles from './ThreadBadges.module.css';
@@ -38,6 +38,39 @@ export function StatusBadge({ status }: { status: ThreadStatus }) {
   );
 }
 
+export function LicenseTag({ info, compact = false }: { info: LicenseInfo; compact?: boolean }) {
+  const { t } = useTranslation();
+  const intent = info.intent && info.intent !== 'unclassified' ? info.intent : null;
+  const status = t(`routing.status.${info.status}`);
+  const shortStatus =
+    info.status === 'review' || info.status === 'failed' || info.status === 'dispatched'
+      ? t(`routing.shortStatus.${info.status}`)
+      : status;
+  const full = ['License', intent && t(`routing.intent.${intent}`), status]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <span
+      className={styles.status}
+      data-license={info.status}
+      data-compact={compact || undefined}
+      title={compact ? full : undefined}
+    >
+      <span className={styles.dot} aria-hidden="true" />
+      {compact ? (
+        <>
+          <span className={styles.routeIntent}>
+            License{intent && ` · ${t(`routing.short.${intent}`)}`}
+          </span>
+          <span className={styles.routeState}>· {shortStatus}</span>
+        </>
+      ) : (
+        <span>{full}</span>
+      )}
+    </span>
+  );
+}
+
 interface CategoryTagProps {
   code: string;
   name: string;
@@ -45,7 +78,7 @@ interface CategoryTagProps {
   pending?: boolean;
 }
 
-/** A category in its original English name. */
+/** Use the display name supplied by the surrounding view. */
 export function CategoryTag({ code, name, pending }: CategoryTagProps) {
   const { t } = useTranslation();
   if (pending) {
@@ -56,9 +89,11 @@ export function CategoryTag({ code, name, pending }: CategoryTagProps) {
     );
   }
   return (
-    <span className={styles.category} data-unclassified={code === UNCLASSIFIED || undefined}>
-      {name}
-    </span>
+    <Tooltip title={name}>
+      <span className={styles.category} data-unclassified={code === UNCLASSIFIED || undefined}>
+        {name}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -142,7 +177,7 @@ export function GroupTags({ groups, max = 2 }: GroupTagsProps) {
   return (
     <span className={styles.groups}>
       {shown.map((group) => (
-        <Tooltip key={group.address} title={group.address}>
+        <Tooltip key={group.address} title={`${group.name} · ${group.address}`}>
           <span className={styles.group}>{group.name}</span>
         </Tooltip>
       ))}

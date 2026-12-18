@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type { Page } from './client';
 import { api } from './client';
@@ -22,6 +22,32 @@ export type SenderKind = 'customer' | 'internal';
 export type ExclusionKind = 'marketing' | 'system_notification';
 export type ResultSource = 'live' | 'reprocess' | 'annotation_override';
 
+export const LICENSE_INTENTS = ['activation', 'reset', 'trial', 'renew', 'unclassified'] as const;
+export const LICENSE_STATUSES = [
+  'review',
+  'pending',
+  'dispatched',
+  'not_dispatched',
+  'failed',
+] as const;
+export type LicenseIntent = (typeof LICENSE_INTENTS)[number];
+export type LicenseStatus = (typeof LICENSE_STATUSES)[number];
+
+export interface LicenseInfo {
+  intent: LicenseIntent | null;
+  status: LicenseStatus;
+  message_id: number;
+  effective_config_id: number;
+  provider: string | null;
+  model: string | null;
+  scores: Record<LicenseIntent, number> | null;
+  pairs: Record<string, number> | null;
+  specialists: Record<string, number> | null;
+  reasons: string[];
+  task_id: number | null;
+  reviewed: boolean;
+}
+
 export interface ThreadSummary {
   id: number;
   subject: string | null;
@@ -42,6 +68,14 @@ export interface ThreadSummary {
   confidence: number | null;
   /** Visible classifier choices, highest probability first. */
   category_scores: CategoryScore[];
+  platform?: {
+    fit: number;
+    provider: string;
+    model: string;
+    automatic: boolean;
+    reasons: string[];
+  } | null;
+  license?: LicenseInfo | null;
   summary_en: string | null;
   summary_zh: string | null;
   last_customer_message_at: string | null;
@@ -125,6 +159,8 @@ export interface ThreadListParams {
   categories?: readonly string[];
   priorities?: readonly Priority[];
   statuses?: readonly ThreadStatus[];
+  licenseStatus?: LicenseStatus;
+  licenseIntent?: LicenseIntent;
   needsReview?: boolean;
   keyCustomers?: boolean;
   /** Local business days, both included. */
@@ -156,6 +192,8 @@ export function useThreads(params: ThreadListParams) {
           category: params.categories,
           priority: params.priorities,
           status: params.statuses,
+          license_status: params.licenseStatus,
+          license_intent: params.licenseIntent,
           needs_review: params.needsReview || undefined,
           key_customers: params.keyCustomers || undefined,
           date_from: params.dateFrom,
@@ -177,5 +215,15 @@ export function useThread(id: number | undefined) {
     queryKey: threadKeys.detail(id ?? 0),
     queryFn: ({ signal }) => api.get<ThreadDetail>(`/api/threads/${id}`, { signal }),
     enabled: id !== undefined,
+  });
+}
+
+export function useLicenseReview(id: number, messageId: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (intent: LicenseIntent) =>
+      api.put<ThreadDetail>(`/api/threads/${id}/license`, { message_id: messageId, intent }),
+    onSuccess: (detail) => client.setQueryData(threadKeys.detail(id), detail),
+    onSettled: () => client.invalidateQueries({ queryKey: threadKeys.all }),
   });
 }
