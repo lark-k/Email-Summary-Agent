@@ -22,6 +22,7 @@ LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 LogFormat = Literal["json", "console"]
 
 MAX_RETENTION_DAYS = 3650
+DEFAULT_SESSION_COOKIE = "email_digest_session"
 # Gmail refuses a message larger than this. Oversized mail is still classified,
 # but its raw bytes are not kept and a forward fails instead of sending a summary.
 DEFAULT_FORWARD_MAX_BYTES = 25 * 1024 * 1024
@@ -45,6 +46,9 @@ class Settings(BaseSettings):
     # A local installation with the trained bundles uses both workflows by default.
     # Keep the offline demo usable without the optional inference service.
     classification_url: str = ""
+    # The isolated License lab opts in explicitly. Gmail never uses this transport.
+    license_agent_url: str = ""
+    license_agent_token: SecretStr | None = None
     email_sender: EmailSenderKind = "file"
     auth_mode: AuthModeKind = "dev"
 
@@ -197,6 +201,10 @@ class Settings(BaseSettings):
 
     # Admin console sessions. Send the cookie over HTTPS only outside local development.
     session_ttl_hours: int = Field(default=12, ge=1, le=720)
+    # Browsers share cookies across ports, including independent local deployments.
+    session_cookie_name: str = Field(
+        default=DEFAULT_SESSION_COOKIE, pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+    )
     session_cookie_secure: bool = False
 
     log_level: LogLevel = "INFO"

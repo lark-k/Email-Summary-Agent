@@ -16,6 +16,7 @@ from app.llm import (
     TokenUsage,
     classify,
 )
+from app.pipeline.coordination import category_code, coordinate
 from app.pipeline.inference import OTHER, infer, ranked
 from app.pipeline.workflow_config import License, Platform, Workflow, Workflows
 
@@ -144,8 +145,10 @@ def platform_scores(prediction: Prediction) -> list[dict[str, Any]]:
 
 
 def decision(prediction: Prediction) -> tuple[str, float, bool]:
+    # The summary contract requires a number. Use only the original platform
+    # probability for this class, never a License logit or another class's score.
     scores = prediction["scores"]
-    code = prediction["code"]
+    code = category_code(prediction)
     return code, scores.get(code, max(scores.values())), False
 
 
@@ -157,6 +160,7 @@ def preview(
     """Run both models for an evaluation or proposal, without any queue or session."""
     platform, first = platform_prediction(workflows.platform, request, client)
     license_result, second = license_prediction(workflows.license, request, client)
+    platform = coordinate(platform, license_result, request, workflows.platform)
     limit = (request.processing_config or {}).get("classification", {}).get("max_messages", 10)
     summary = request.model_copy(update={"messages": request.messages[-limit:]})
     result = classify(client, summary, decided=decision(platform))

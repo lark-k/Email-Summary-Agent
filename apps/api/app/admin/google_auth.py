@@ -19,7 +19,6 @@ from google.oauth2 import id_token
 from sqlalchemy import select
 
 from app.admin.auth import (
-    SESSION_COOKIE,
     AppSettings,
     DbSession,
     end_session,
@@ -251,7 +250,7 @@ def google_callback(
         return failure
     if user is None:
         return failure
-    previous = request.cookies.get(SESSION_COOKIE)
+    previous = request.cookies.get(settings.session_cookie_name)
     if previous:
         end_session(session, previous)
     ttl = timedelta(hours=settings.session_ttl_hours)
@@ -261,5 +260,7 @@ def google_callback(
     response = RedirectResponse(target, status_code=302)
     _clear(response, STATE_COOKIE, settings)
     _clear(response, NEXT_COOKIE, settings)
-    _cookie(response, SESSION_COOKIE, token, settings, max_age=int(ttl.total_seconds()))
+    _cookie(
+        response, settings.session_cookie_name, token, settings, max_age=int(ttl.total_seconds())
+    )
     return response

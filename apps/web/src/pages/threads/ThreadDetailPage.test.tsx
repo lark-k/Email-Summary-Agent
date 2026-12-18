@@ -1,6 +1,6 @@
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { ThreadAssignment } from '@/api/customers';
 import type { ThreadDetail } from '@/api/threads';
@@ -38,6 +38,45 @@ const messageCard = (sender: string) =>
   screen.getAllByRole('article', { name: `Message from ${sender}` })[0]!;
 
 describe('thread detail page', () => {
+  it('links a read-only receipt to the separate Agent console only when configured', async () => {
+    vi.stubEnv('VITE_LICENSE_AGENT_CONSOLE_URL', 'http://127.0.0.1:18182/');
+    try {
+      api(() =>
+        jsonResponse(
+          threadDetail({
+            license: {
+              intent: 'trial',
+              status: 'dispatched',
+              message_id: 7,
+              effective_config_id: 4,
+              model: null,
+              provider: null,
+              reviewed: false,
+              task_id: 44,
+              scores: null,
+              pairs: null,
+              specialists: null,
+              reasons: [],
+              agent: { ticket: 'LA-ABCDEF123456', state: 'staged' },
+            },
+          }),
+        ),
+      );
+      renderApp('/threads/7');
+      const panel = within(await screen.findByRole('region', { name: 'License routing' }));
+      expect(panel.getByText('LA-ABCDEF123456')).toBeInTheDocument();
+      expect(panel.getByText('Awaiting approval')).toBeInTheDocument();
+      expect(panel.getByRole('link', { name: 'View details' })).toHaveAttribute(
+        'href',
+        `http://${window.location.hostname}:18182/#LA-ABCDEF123456`,
+      );
+      expect(panel.queryByRole('button')).not.toBeInTheDocument();
+      expect(panel.queryByText('Task #44')).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('keeps routing scores separate from the category and hides review actions from viewers', async () => {
     api(() =>
       jsonResponse(
@@ -79,6 +118,39 @@ describe('thread detail page', () => {
     expect(within(region('Model output')).getByText('0.8123')).toBeInTheDocument();
     expect(within(region('Model output')).getByText('Quote( Extend)')).toBeInTheDocument();
   });
+  it('explains a License category without relabeling the platform probabilities', async () => {
+    api(() =>
+      jsonResponse(
+        threadDetail({
+          category: 'tech_support_reset',
+          category_name: 'Tech support(reset)',
+          confidence: null,
+          category_scores: WIDE_CATEGORY_SCORES,
+          platform: {
+            model: 'platform-bundle',
+            provider: 'f94',
+            fit: 0.92,
+            automatic: false,
+            reasons: ['insufficient_evidence'],
+            coordinated: true,
+            original_code: 'quote_extend',
+          },
+        }),
+      ),
+    );
+    renderApp('/threads/7');
+    const model = within(await screen.findByRole('region', { name: 'Model output' }));
+    expect(model.getByText('Tech support(reset)')).toBeInTheDocument();
+    expect(model.getByText('License requests')).toBeInTheDocument();
+    expect(
+      model.getByText(/category based on License intent still needs review/i),
+    ).toBeInTheDocument();
+    expect(await model.findByText('Quote( Extend)')).toBeInTheDocument();
+    const chart = within(screen.getByRole('group', { name: 'Platform probabilities' }));
+    expect(chart.getByText('35%')).toBeInTheDocument();
+    expect(chart.queryByText('Tech support(reset)')).not.toBeInTheDocument();
+  });
+
   it('shows the model output, configuration and timeline', async () => {
     api();
     renderApp('/threads/7');

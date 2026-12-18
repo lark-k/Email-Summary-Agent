@@ -87,6 +87,14 @@ function ModelOutput({
         </Row>
         {thread.platform && (
           <>
+            {thread.platform.coordinated && (
+              <Row label={t('routing.categoryBasis')}>{t('workflow.license')}</Row>
+            )}
+            {thread.platform.original_code && (
+              <Row label={t('routing.originalCategory')}>
+                {categoryName(thread.platform.original_code)}
+              </Row>
+            )}
             <Row label={t('routing.fit')}>{thread.platform.fit.toFixed(4)}</Row>
             <Row label={t('routing.model')}>
               <Tooltip title={thread.platform.model}>
@@ -125,7 +133,10 @@ function ModelOutput({
         {row && <Row label={t('threadDetail.model.source')}>{t(`sources.${row.source}`)}</Row>}
       </dl>
       {thread.platform && !row?.locked_fields.includes('category') && (
-        <DecisionReasons reasons={thread.platform.reasons} />
+        <DecisionReasons
+          reasons={thread.platform.reasons}
+          coordinated={thread.platform.coordinated}
+        />
       )}
       {row && row.review_reasons.some((r) => r !== 'low_confidence' || !thread.platform) && (
         <div className={styles.review}>

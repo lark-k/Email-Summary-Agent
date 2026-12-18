@@ -1,0 +1,19 @@
+# Compose must request hardware before it starts a container. Only classifiers see the GPU.
+services:
+  cuda:
+    build:
+      args:
+        WITH_CUDA: "1"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+  cpu:
+    build:
+      args:
+        WITH_CUDA: "0"
+    environment:
+      F94_DEVICE: cpu

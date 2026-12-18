@@ -37,6 +37,7 @@ import { paginationOf } from '@/components/pagination';
 import { StatusScreen } from '@/components/StatusScreen';
 import { CategoryTag, GroupTags } from '@/components/ThreadBadges';
 import { useFormat } from '@/i18n/format';
+import { useCategoryName } from '@/i18n/useCategoryName';
 import { useCurrentLanguage } from '@/i18n/useLanguage';
 import { hueOf, initials, summaryIn } from '@/pages/threads/text';
 import type { DetailState } from '@/pages/threads/ThreadDetailPage';
@@ -222,6 +223,7 @@ function ReviewTable({
 }: ReviewTableProps) {
   const { t } = useTranslation();
   const format = useFormat();
+  const categoryName = useCategoryName();
   const language = useCurrentLanguage();
   const navigate = useNavigate();
   const location = useLocation();
@@ -323,8 +325,17 @@ function ReviewTable({
       width: 225,
       render: (_, item) => (
         <div className={styles.categoryCell}>
-          <CategoryTag code={item.category} name={item.category_name} pending={item.pending} />
-          {!!item.category_scores?.length && <CategoryScoreChart scores={item.category_scores} />}
+          <CategoryTag
+            code={item.category}
+            name={categoryName(item.category, item.category_name)}
+            pending={item.pending}
+          />
+          {!!item.category_scores?.length && (
+            <CategoryScoreChart
+              scores={item.category_scores}
+              coordinated={item.platform?.coordinated}
+            />
+          )}
         </div>
       ),
     },

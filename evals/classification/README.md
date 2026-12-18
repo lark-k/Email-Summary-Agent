@@ -7,6 +7,23 @@
 | `license` | 主题、首封和当时可见的回复 | 激活故障、通用重置、免费试用、续期、未分类，以及派发建议 |
 | `platform` | 非 License 会话中按时间排列的客户发言 | 首封分类、每次追信后的判定、是否自动处理和是否待审 |
 
+## 平台在线推理
+
+平台的 [运行镜像](Dockerfile.runtime) 复用原检查点和参数包，默认在分类容器中使用 NVIDIA GPU。离线训练和复验命令继续使用下面的 CPU 环境。切换设备不会重训模型、改写历史评估文件或修改分类门槛。
+
+在仓库根目录准备好 `f94-cpu:20261217` 和 `F94_BUNDLE_DIR` 后，可只刷新分类服务。
+
+```sh
+python evals/classification/compose.py --profile classification up -d --build --no-deps classifiers
+docker compose logs --tail 15 classifiers
+```
+
+启动脚本先用基础镜像检查 Docker 能否分配 GPU。主机没有 NVIDIA 容器运行时，脚本会在创建容器前选用 CPU 构建。直接运行 `docker compose` 默认申请一块 GPU，无驱动的 Docker 引擎可能在启动容器前拒绝该请求。需要固定使用 CPU 时可设置 `F94_DOCKER_DEVICE=cpu`。
+
+服务启动后执行一次 CUDA 运算检查。Laya 使用单精度。量化 E5 先尝试把原始 ONNX 计算图完整放到 GPU。如果需要混用 CPU 和 GPU 才能运行，就将 E5 整体回退到 CPU，避免跨设备拷贝和量化分数偏移。Laya 仍可独立使用 GPU。设备出错时，对应任务用相同模型在 CPU 上重试，重启服务时重新探测。首次请求后的日志分别显示两条线的实际设备。
+
+在 RTX 5060 Laptop GPU 上实测，原版量化 E5 有不支持 CUDA 的算子，日志中会看到 `platform laya cuda e5 CPUExecutionProvider` 和 `license e5 CPUExecutionProvider`。不同设备下分数可能有差异，联调环境提供[只读对照脚本](../../integrations/license-lab/README.md)。
+
 ## 在新电脑上运行
 
 需要支持 Linux 容器的 Docker。以下命令按 Linux x86-64、CPU、Python 3.13.6 验证。用 `evals/classification` 作为构建目录，构建所需的源文件由 [白名单](.dockerignore) 控制。

@@ -1,0 +1,194 @@
+name: email-license-lab
+
+x-mail: &mail
+  image: email-license-lab-api:local
+  build:
+    context: ../../apps/api
+    args:
+      PYTHON_IMAGE: public.ecr.aws/docker/library/python:3.12-slim
+  environment: &mail-env
+    DATABASE_URL: postgresql+psycopg://lab:${LAB_PG_PASSWORD:?run prepare.py}@postgres:5432/license_lab
+    AUTH_MODE: dev
+    SESSION_COOKIE_NAME: email_license_lab_session
+    MAIL_SOURCE: file
+    EMAIL_SENDER: file
+    LLM_PROVIDER: fake
+    CLASSIFIER_PROVIDER: fake
+    COMPANY_DOMAINS: doublebridge.com
+    CLASSIFICATION_URL: http://classifiers:8090
+    CONSOLE_BASE_URL: http://127.0.0.1:18180
+    BODY_RETENTION_DAYS: "3650"
+    LICENSE_AGENT_URL: http://agent:8091
+    LICENSE_AGENT_TOKEN: ${BRIDGE_TOKEN:?run prepare.py}
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+
+services:
+  oracle:
+    image: gvenzl/oracle-xe:21-faststart
+    shm_size: 1gb
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD:?run prepare.py}
+    volumes:
+      - oradata:/opt/oracle/oradata
+      - ./.lab/init:/container-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 8s
+      start_period: 90s
+      retries: 15
+
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    image: email-license-lab-server:local
+    environment:
+      SCHEMA_PASSWORD: ${SCHEMA_PASSWORD:?run prepare.py}
+      LAB_DES: ${LAB_DES:?run prepare.py}
+      LAB_RESET: ${LAB_RESET:?run prepare.py}
+    volumes: [server-data:/app/data]
+    depends_on:
+      oracle: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8180/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    image: email-license-lab-agent:local
+    environment:
+      LICENSE_SERVER_BASE_URL: http://server:8180
+      LICENSE_AGENT_PRODUCT_MAP: '{"Lab Desktop":"lab-product"}'
+      LICENSE_AGENT_DEFAULT_TRIAL_PRODUCT: Lab Desktop
+      LICENSE_SERVER_API_KEY: ${AGENT_KEY:?run prepare.py}
+      BRIDGE_TOKEN: ${BRIDGE_TOKEN:?run prepare.py}
+      LAB_REVIEW_PASSWORD: ${LAB_REVIEW_PASSWORD:?run prepare.py}
+      LICENSE_AGENT_DEDUPE_DB: /state/agent.sqlite
+      LICENSE_AGENT_SEND_FORWARD_READY_NOTICE: "false"
+    volumes: [agent-data:/state]
+    depends_on:
+      server: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment:
+      POSTGRES_DB: license_lab
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: ${LAB_PG_PASSWORD:?run prepare.py}
+    volumes: [mail-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "lab", "-d", "license_lab"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *mail
+    command: [alembic, upgrade, head]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  classifiers:
+    extends:
+      file: ../../evals/classification/accelerator.yaml
+      service: ${F94_DOCKER_DEVICE:-cuda}
+    image: email-license-lab-classifiers:local
+    build:
+      context: ../../evals/classification
+      dockerfile: Dockerfile.runtime
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - type: bind
+        source: ${F94_BUNDLE_DIR:-../../evals/samples/demo/mail/poc-review/F94-deployment/models}
+        target: /trained
+        read_only: true
+        bind: {create_host_path: false}
+
+  api:
+    <<: *mail
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+
+  worker:
+    <<: *mail
+    environment:
+      <<: *mail-env
+      PYTHONPATH: /app
+    command: [python, /lab/dispatcher.py]
+    volumes:
+      - ./dispatcher.py:/lab/dispatcher.py:ro
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      classifiers: {condition: service_started}
+      agent: {condition: service_healthy}
+
+  web:
+    image: email-license-lab-web:local
+    build:
+      context: ../../apps/web
+      args:
+        NODE_IMAGE: public.ecr.aws/docker/library/node:22-alpine
+        NGINX_IMAGE: public.ecr.aws/docker/library/nginx:1.27-alpine
+        VITE_LICENSE_AGENT_CONSOLE_URL: http://127.0.0.1:18182/
+    depends_on:
+      api: {condition: service_healthy}
+    # Only the static console + fixed reverse proxy can reach the host.
+    networks: [default, ingress]
+    ports: ["127.0.0.1:18180:80", "127.0.0.1:18181:81", "127.0.0.1:18182:82"]
+    volumes:
+      - ./license.conf:/etc/nginx/conf.d/license.conf:ro
+      - ./console:/srv/agent:ro
+
+  archive:
+    <<: *mail
+    profiles: [import]
+    environment:
+      <<: *mail-env
+      PYTHONPATH: /app
+    command: [python, /lab/archive.py, receive]
+    volumes:
+      - ./archive.py:/lab/archive.py:ro
+
+  replay:
+    <<: *mail
+    profiles: [import]
+    command: [email-digest, run]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      classifiers: {condition: service_started}
+
+  fixtures:
+    <<: *mail
+    profiles: [import]
+    environment:
+      <<: *mail-env
+      PYTHONPATH: /app
+    command: [python, /lab/fixtures.py]
+    volumes:
+      - ./fixtures.py:/lab/fixtures.py:ro
+
+networks:
+  default:
+    internal: true
+  ingress: {}
+
+volumes:
+  mail-data:
+  agent-data:
+  oradata:
+  server-data:

@@ -44,6 +44,7 @@ import {
 const JOB_ICONS: Record<JobName, LucideIcon> = {
   sync: RefreshCw,
   classify: Sparkles,
+  license_dispatch: Send,
   send: Send,
   daily_digest: CalendarDays,
   weekly_digest: CalendarRange,

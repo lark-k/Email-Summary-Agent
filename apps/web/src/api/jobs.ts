@@ -11,6 +11,7 @@ export const JOB_STATUSES: readonly JobStatus[] = ['running', 'succeeded', 'fail
 export const JOB_NAMES = [
   'sync',
   'classify',
+  'license_dispatch',
   'send',
   'daily_digest',
   'weekly_digest',

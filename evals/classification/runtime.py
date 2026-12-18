@@ -1,7 +1,8 @@
-"""Private, CPU-only inference. No mail is logged or written to disk."""
+"""Private local inference. No mail is logged or written to disk."""
 
 import hashlib
 import json
+import os
 import re
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,6 +15,33 @@ from .common.data import dataset
 MODELS = Path("/opt/models")
 TRAINED = Path("/trained")
 LOCKS = {name: Lock() for name in ("license", "platform", "gliner")}
+FALLBACK = set()
+
+
+@lru_cache(maxsize=1)
+def preferred_device():
+    """Only the live runtime selects hardware. Offline reference runs stay reproducible."""
+    import torch
+
+    if os.environ.get("F94_DEVICE", "auto") == "cpu":
+        print("inference device=cpu reason=explicit", flush=True)
+        return "cpu"
+    try:
+        if torch.cuda.is_available():
+            # An enumerated GPU may still lack a usable driver or a compatible kernel.
+            torch.zeros(1, device="cuda").add_(1).item()
+            torch.backends.fp32_precision = "ieee"
+            os.environ["LAYA_CUDA_AMP"] = "fp32"
+            print("inference device=cuda", torch.cuda.get_device_name(), flush=True)
+            return "cuda"
+    except (OSError, RuntimeError) as error:
+        print("CUDA probe failed", type(error).__name__, flush=True)
+    print("inference device=cpu reason=cuda_unavailable", flush=True)
+    return "cpu"
+
+
+def device_for(task):
+    return "cpu" if task in FALLBACK else preferred_device()
 
 
 @lru_cache(maxsize=2)
@@ -33,7 +61,9 @@ def parameters(task, digest):
 def platform_encoder():
     from .platform.encoding import Encoder
 
-    return Encoder(MODELS)
+    encoder = Encoder(MODELS, device=device_for("platform"))
+    print("platform", "laya", encoder.model.device, "e5", encoder.e5.provider, flush=True)
+    return encoder
 
 
 @lru_cache(maxsize=1)
@@ -41,7 +71,9 @@ def license_encoder():
     from .checkpoints import E5
     from .common.encoding import LocalE5
 
-    return LocalE5(MODELS / E5)
+    encoder = LocalE5(MODELS / E5, device=device_for("license"))
+    print("license", "e5", encoder.provider, flush=True)
+    return encoder
 
 
 def platform(doc, fitted):
@@ -88,7 +120,9 @@ def extractor(version):
 
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", version):
         raise ValueError("invalid checkpoint")
-    return AutoExtractor.from_pretrained(str(TRAINED / version), local_files_only=True)
+    return AutoExtractor.from_pretrained(str(TRAINED / version), local_files_only=True).to(
+        device_for("gliner")
+    )
 
 
 def gliner(body):
@@ -98,6 +132,31 @@ def gliner(body):
     )
     result = model.extract(body["text"], schema, include_confidence=True)
     return {"scores": {v["label"]: float(v["confidence"]) for v in result["email_category"]}}
+
+
+def predict(task, body):
+    """Retry a device failure once on the same model. Never switch labels or checkpoints."""
+
+    def run():
+        if task == "gliner":
+            return gliner(body)
+        inference = platform if task == "platform" else license_request
+        return inference(body["input"], parameters(task, body["version"]))
+
+    try:
+        return run()
+    except Exception as error:
+        is_device_error = any(
+            name in str(error).lower() for name in ("cuda", "cudnn", "cublas", "cufft")
+        )
+        if device_for(task) != "cuda" or not is_device_error:
+            raise
+        print("inference fallback", task, "cpu", type(error).__name__, flush=True)
+        FALLBACK.add(task)
+        {"platform": platform_encoder, "license": license_encoder, "gliner": extractor}[
+            task
+        ].cache_clear()
+    return run()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -117,11 +176,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             # Bound peak memory, while allowing both independent models to work at once.
             with LOCKS[task]:
-                if task == "gliner":
-                    result = gliner(body)
-                else:
-                    predict = platform if task == "platform" else license_request
-                    result = predict(body["input"], parameters(task, body["version"]))
+                result = predict(task, body)
             payload = json.dumps(dict(**result, version=body["version"]), allow_nan=False).encode()
         except Exception as error:
             print("inference failed", task, type(error).__name__, flush=True)
@@ -135,4 +190,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    preferred_device()
     ThreadingHTTPServer(("0.0.0.0", 8090), Handler).serve_forever()
