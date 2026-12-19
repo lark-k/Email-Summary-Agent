@@ -77,8 +77,11 @@ describe('review queue page', () => {
       within(row('Question about invoices')).getByRole('group', { name: '类别概率' }),
     );
     expect(await unclassified.findByText('报价新单')).toBeInTheDocument();
-    expect(unclassified.getByText('46%')).toBeInTheDocument();
-    expect(unclassified.getAllByRole('listitem')).toHaveLength(3);
+    expect(unclassified.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '报价新单46%',
+      '报价续期41%',
+      'Demo13%',
+    ]);
 
     const wide = within(
       within(row('Renewal quote for 50 seats')).getByRole('group', { name: '类别概率' }),
@@ -87,6 +90,71 @@ describe('review queue page', () => {
     expect(wide.getByText('20%')).toBeInTheDocument();
     expect(wide.getAllByRole('listitem')).toHaveLength(3);
     expect(wide.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('separates the assigned category and License status from the raw platform ranking', async () => {
+    const subject = 'Reset a license on a replacement computer '.repeat(8).trim();
+    api({
+      queue: () =>
+        jsonResponse(
+          reviewPage([
+            reviewItem({
+              subject,
+              category: 'reset',
+              category_name: 'Tech support(reset)',
+              category_scores: WIDE_CATEGORY_SCORES,
+              platform: {
+                provider: 'f94',
+                model: 'platform',
+                fit: 0.7,
+                automatic: false,
+                reasons: [],
+                coordinated: true,
+                original_code: 'quote_extend',
+              },
+              license: {
+                intent: 'reset',
+                status: 'dispatched',
+                message_id: 7,
+                effective_config_id: 4,
+                provider: 'f94',
+                model: 'license',
+                reviewed: false,
+                task_id: 44,
+                scores: null,
+                pairs: null,
+                specialists: null,
+                reasons: [],
+              },
+            }),
+          ]),
+        ),
+    });
+    renderApp('/review');
+
+    expect(await screen.findByTitle(subject)).toBeInTheDocument();
+    const thread = within(row(subject));
+    const category = thread.getByText('Tech support(reset)').closest('td')!;
+    expect(within(category).getByTitle('License · License reset · Dispatched')).toBeInTheDocument();
+    const scores = thread.getByRole('group', { name: 'Platform probabilities' });
+    expect(category).not.toContainElement(scores);
+    expect(
+      within(scores)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Quote( Extend)35%', 'Quote( New)20%', 'Demo15%']);
+  });
+
+  it('targets the selected reason when the same thread also needs a category correction', async () => {
+    api({
+      queue: () =>
+        jsonResponse(reviewPage([reviewItem({ reasons: ['low_confidence', 'license_review'] })])),
+    });
+    const { router } = renderApp('/review?reason=license_review');
+    await userEvent.click(await screen.findByRole('button', { name: 'Review' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/threads/7'));
+    await screen.findByRole('heading', { name: 'Renewal quote for 50 seats' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('ranks threads by risk, with their reasons and the count of each reason', async () => {
