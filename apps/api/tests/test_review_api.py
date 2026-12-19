@@ -175,6 +175,31 @@ class TestQueue:
         assert [t["subject"] for t in second["items"]] == ["Demo", "Inquiry"]
         assert (second["total"], second["page"], second["page_size"]) == (5, 2, 2)
 
+    @pytest.mark.parametrize(
+        ("rfc_id", "category", "subject"),
+        [("<d@x>", "demo", "Demo"), ("<o@x>", "unclassified", "Old quote")],
+    )
+    def test_accept_and_revoke_category(
+        self, admin: TestClient, db_session: Session, rfc_id: str, category: str, subject: str
+    ) -> None:
+        thread_id = thread_of(db_session, rfc_id)
+        before = queue(admin)
+        response = admin.post(
+            f"/api/threads/{thread_id}/annotations",
+            json={
+                "stage": "classification",
+                "field": "category",
+                "value": category,
+                "action": "accept",
+            },
+        )
+        assert response.status_code == 201, response.text
+        assert subject not in subjects(admin)
+        assert queue(admin)["total"] == before["total"] - 1
+        assert admin.post(f"/api/annotations/{response.json()['id']}/revoke").status_code == 200
+        assert queue(admin)["counts"] == before["counts"]
+        assert subject in subjects(admin)
+
     def test_annotations_settle_threads(
         self, admin: TestClient, db_session: Session, groups: dict[str, MailGroup]
     ) -> None:

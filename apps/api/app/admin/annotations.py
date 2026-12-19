@@ -14,6 +14,7 @@ from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import Page, PageQuery, count_rows
 from app.core.errors import AppError, ErrorCode
 from app.learning.annotations import (
+    AnnotationAction,
     AnnotationRequest,
     Stage,
     conflict,
@@ -38,6 +39,7 @@ class AnnotationInfo(BaseModel):
     message_id: int | None
     stage: str
     field: str
+    action: AnnotationAction
     old_value: Any
     new_value: Any
     reason: str
@@ -200,6 +202,7 @@ def annotate(
         annotation_id=annotation.id,
         thread_id=thread_id,
         field=annotation.field,
+        action=annotation.action,
     )
     return AnnotationInfo.model_validate(annotation)
 

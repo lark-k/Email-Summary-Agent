@@ -216,6 +216,7 @@ function AnnotationRow({
   const date = (value: string) => dayjs(value).format(t('threads.formats.dateTime'));
   const isActive = item.status === 'active';
   const isConfirmed = isActive && item.confirmation_status === 'confirmed';
+  const accepted = item.action === 'accept';
   const Arrow = long ? ArrowDown : ArrowRight;
 
   return (
@@ -241,21 +242,29 @@ function AnnotationRow({
             <PurposeChip purpose={item.purpose} />
           ) : (
             <span className={styles.state} data-status="pending">
-              {t('annotations.pending')}
+              {t(accepted ? 'annotations.pendingPurpose' : 'annotations.pending')}
             </span>
           ))}
       </div>
 
       <div className={styles.change} data-long={long || undefined}>
-        <span className={styles.oldValue}>
-          <span className={styles.visuallyHidden}>{t('annotations.before')}</span>
-          {label(item.field, item.old_value)}
-        </span>
-        <Arrow size={14} className={styles.arrow} aria-hidden="true" />
-        <span className={styles.newValue}>
-          <span className={styles.visuallyHidden}>{t('annotations.after')}</span>
-          {label(item.field, item.new_value)}
-        </span>
+        {accepted ? (
+          <span className={styles.newValue}>
+            {t('annotations.categoryAccepted', { category: label(item.field, item.new_value) })}
+          </span>
+        ) : (
+          <>
+            <span className={styles.oldValue}>
+              <span className={styles.visuallyHidden}>{t('annotations.before')}</span>
+              {label(item.field, item.old_value)}
+            </span>
+            <Arrow size={14} className={styles.arrow} aria-hidden="true" />
+            <span className={styles.newValue}>
+              <span className={styles.visuallyHidden}>{t('annotations.after')}</span>
+              {label(item.field, item.new_value)}
+            </span>
+          </>
+        )}
       </div>
 
       {item.reason && (
@@ -306,7 +315,9 @@ function AnnotationRow({
               title={t('annotations.revoke.title')}
               description={
                 <span className={styles.popText}>
-                  {t('annotations.revoke.description')}
+                  {t(
+                    accepted ? 'annotations.revoke.acceptEffect' : 'annotations.revoke.description',
+                  )}
                   {confirmedCount > 0 &&
                     ` ${t('annotations.resetsConfirmations', { count: confirmedCount })}`}
                 </span>
@@ -318,7 +329,12 @@ function AnnotationRow({
                 revoke
                   .mutateAsync(item.id)
                   .then(
-                    () => void toast.success(t('annotations.revoke.done', { field: fieldName })),
+                    () =>
+                      void toast.success(
+                        accepted
+                          ? t('annotations.revoke.acceptDone')
+                          : t('annotations.revoke.done', { field: fieldName }),
+                      ),
                   )
               }
             >

@@ -301,11 +301,8 @@ def _summary_fields(
     license_row = thread.license_decision
     category = (row.category if row is not None else None) or unclassified
     platform = row.platform_result if row is not None else None
-    if (
-        platform
-        and platform.get("coordinated_code") == category.code
-        and "category" not in (row.locked_fields or ())
-    ):
+    # Accepting a coordinated result locks the category but keeps its original evidence.
+    if platform and platform.get("coordinated_code") == category.code:
         # The original category has the same visibility rules as the original scores.
         original = platform["code"]
         platform = {

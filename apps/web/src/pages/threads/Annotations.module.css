@@ -372,6 +372,12 @@
   margin: -12px 0 18px;
 }
 
+.reasonHint {
+  /* The textarea counter sits on the first line below the input. */
+  display: block;
+  padding-inline-end: 6.5em;
+}
+
 .effects {
   display: flex;
   flex-direction: column;

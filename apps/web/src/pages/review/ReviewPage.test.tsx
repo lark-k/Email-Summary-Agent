@@ -236,7 +236,7 @@ describe('review queue page', () => {
       within(row('Renewal quote for 50 seats')).getByRole('button', { name: /Annotate/ }),
     );
 
-    const modal = await screen.findByRole('dialog', { name: 'Correct Category' });
+    const modal = await screen.findByRole('dialog', { name: 'Review category' });
     expect(router.state.location.pathname).toBe('/threads/7');
     await waitFor(() =>
       expect(router.state.location.state).toEqual({ from: '/review?reason=low_confidence' }),
@@ -275,6 +275,40 @@ describe('review queue page', () => {
     expect(within(modal).getByText(/Message from Nina Buyer ·/)).toBeInTheDocument();
   });
 
+  it('accepts the displayed category directly from the queue without editing it', async () => {
+    await act(() => i18n.changeLanguage('zh-CN'));
+    let submitted: unknown;
+    api({
+      language: 'zh-CN',
+      queue: () => jsonResponse(submitted ? reviewPage([], {}) : reviewPage([QUEUE[1]!])),
+      annotate: (url, init) => {
+        submitted = JSON.parse(String(init.body));
+        return created(url, init);
+      },
+    });
+    const { router } = renderApp('/review?reason=low_confidence');
+    await screen.findByText('Renewal quote for 50 seats');
+    await userEvent.click(screen.getByRole('button', { name: /标注/ }));
+    const modal = await screen.findByRole('dialog', { name: '复核类别' });
+    expect(within(modal).getAllByText('报价续期')).toHaveLength(2);
+    await userEvent.click(within(modal).getByRole('button', { name: '确认分类正确' }));
+    expect(await screen.findByText('已确认分类正确。')).toBeInTheDocument();
+    expect(submitted).toEqual({
+      stage: 'classification',
+      field: 'category',
+      value: 'quote_extend',
+      action: 'accept',
+      expected_updated_at: '2026-11-12T02:31:00Z',
+      reason: '',
+    });
+    await userEvent.click(
+      screen.getAllByRole('link', { name: '复核队列' }).find((link) => !link.closest('nav'))!,
+    );
+    await waitFor(() => expect(router.state.location.search).toBe('?reason=low_confidence'));
+    expect(await screen.findByText('这里没有待复核的会话')).toBeInTheDocument();
+    expect(screen.queryByText('Renewal quote for 50 seats')).not.toBeInTheDocument();
+  });
+
   it('settles a thread: annotate from the queue, then it leaves the queue', async () => {
     let annotated = false;
     api({
@@ -288,8 +322,8 @@ describe('review queue page', () => {
     await screen.findByText('Renewal quote for 50 seats');
 
     await userEvent.click(screen.getByRole('button', { name: /Annotate/ }));
-    const modal = await screen.findByRole('dialog', { name: 'Correct Category' });
-    await userEvent.click(within(modal).getByRole('combobox', { name: 'Corrected value' }));
+    const modal = await screen.findByRole('dialog', { name: 'Review category' });
+    await userEvent.click(within(modal).getByRole('combobox', { name: 'Reviewed category' }));
     await userEvent.click(await screen.findByTitle('Quote( New)'));
     await userEvent.click(within(modal).getByRole('button', { name: 'Save correction' }));
     expect(await screen.findByText('Category was corrected.')).toBeInTheDocument();

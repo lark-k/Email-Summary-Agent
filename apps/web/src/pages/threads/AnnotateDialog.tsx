@@ -2,6 +2,7 @@ import type { FormRule } from 'antd';
 import { App, Button, Form, Input, Modal, Radio, Select } from 'antd';
 import dayjs from 'dayjs';
 import { FileText, Lock } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { AnnotationField } from '@/api/annotations';
@@ -9,6 +10,7 @@ import { MAX_REASON, useAnnotate } from '@/api/annotations';
 import { PRIORITIES } from '@/api/overview';
 import { useGroups, useOfficialCategories } from '@/api/settings';
 import type { ThreadDetail } from '@/api/threads';
+import { useCategoryName } from '@/i18n/useCategoryName';
 import { useSaveErrors } from '@/pages/settings/useSaveErrors';
 
 import type { AnnotationTarget } from './annotationFields';
@@ -53,7 +55,11 @@ export function AnnotateDialog({
   return (
     <Modal
       open={target !== null}
-      title={field ? t('annotations.dialog.title', { field: t(`fields.${field}`) }) : null}
+      title={
+        field === 'category'
+          ? t('annotations.dialog.reviewCategory')
+          : field && t('annotations.dialog.title', { field: t(`fields.${field}`) })
+      }
       onCancel={onClose}
       footer={null}
       width={field === 'cleaned_body' ? 760 : 560}
@@ -84,25 +90,47 @@ function AnnotateForm({
   const label = useValueLabel();
   const [form] = Form.useForm<AnnotateForm>();
   const annotate = useAnnotate(thread.id);
-  const onSaveError = useSaveErrors(form, FORM_FIELDS);
+  const onSaveError = useSaveErrors(form, FORM_FIELDS, {
+    category_review_stale: 'value',
+    category_inactive: 'value',
+  });
   const { field } = target;
   const message = 'message' in target ? target.message : undefined;
-  const current = currentValue(target, thread);
+  const isCategory = field === 'category';
+  // Keep the reviewed value and version together even if a background refetch completes.
+  const [initial] = useState(() => ({
+    current: currentValue(target, thread),
+    updatedAt: thread.classification?.updated_at,
+  }));
+  const current = isCategory ? initial.current : currentValue(target, thread);
   const value = Form.useWatch('value', form) as unknown;
-  const unchanged = sameValue(field, value, current);
+  const unchanged = sameValue(field, isCategory ? (value ?? current) : value, current);
+  const categoryLocked =
+    isCategory && (replaces || thread.classification?.locked_fields.includes('category'));
+  const canAccept = isCategory && current != null && !categoryLocked;
+  const accepting = unchanged && canAccept;
 
-  const submit = ({ value, reason }: AnnotateForm) =>
-    annotate
+  const submit = ({ value, reason }: AnnotateForm) => {
+    const same = sameValue(field, value, current);
+    if (same && !canAccept) return;
+    return annotate
       .mutateAsync({
         field,
         value: normalizeValue(field, value),
+        action: isCategory ? (same ? 'accept' : 'correct') : undefined,
+        expectedUpdatedAt: isCategory ? initial.updatedAt : undefined,
         messageId: message?.id,
         reason: reason.trim(),
       })
-      .then(() => {
-        void toast.success(t('annotations.dialog.saved', { field: t(`fields.${field}`) }));
+      .then((result) => {
+        void toast.success(
+          result.action === 'accept'
+            ? t('annotations.dialog.accepted')
+            : t('annotations.dialog.saved', { field: t(`fields.${field}`) }),
+        );
         onClose();
       }, onSaveError);
+  };
 
   return (
     <Form<AnnotateForm>
@@ -124,7 +152,9 @@ function AnnotateForm({
 
       {field !== 'cleaned_body' && (
         <div className={styles.current}>
-          <span className={styles.currentLabel}>{t('annotations.dialog.current')}</span>
+          <span className={styles.currentLabel}>
+            {t(isCategory ? 'annotations.dialog.currentCategory' : 'annotations.dialog.current')}
+          </span>
           <span className={styles.currentValue} data-long={isLongText(field) || undefined}>
             {label(field, current)}
           </span>
@@ -133,7 +163,7 @@ function AnnotateForm({
 
       <Form.Item
         name="value"
-        label={t('annotations.dialog.value')}
+        label={t(isCategory ? 'annotations.dialog.reviewedCategory' : 'annotations.dialog.value')}
         rules={valueRules(field, {
           required: t('annotations.dialog.required'),
           tooLong: t('errors.details.string_too_long'),
@@ -156,21 +186,29 @@ function AnnotateForm({
       <Form.Item
         name="reason"
         label={t('annotations.dialog.reason')}
-        extra={t('annotations.dialog.reasonHint')}
+        extra={<span className={styles.reasonHint}>{t('annotations.dialog.reasonHint')}</span>}
         rules={[{ max: MAX_REASON, message: t('errors.details.string_too_long') }]}
       >
         <Input.TextArea
           maxLength={MAX_REASON}
           showCount
           autoSize={{ minRows: 2, maxRows: 4 }}
-          placeholder={t('annotations.dialog.reasonPlaceholder')}
+          placeholder={t(
+            accepting
+              ? 'annotations.dialog.acceptPlaceholder'
+              : 'annotations.dialog.reasonPlaceholder',
+          )}
         />
       </Form.Item>
 
       <ul className={styles.effects}>
         <li>
           <Lock size={13} aria-hidden="true" />
-          {t('annotations.dialog.effect')}
+          {accepting
+            ? t('annotations.dialog.acceptEffect')
+            : categoryLocked && unchanged
+              ? t('annotations.dialog.alreadyReviewed')
+              : t('annotations.dialog.effect')}
         </li>
         {replaces && <li>{t('annotations.dialog.replaces')}</li>}
         {confirmed > 0 && (
@@ -180,8 +218,13 @@ function AnnotateForm({
 
       <div className={styles.dialogFooter}>
         <Button onClick={onClose}>{t('list.cancel')}</Button>
-        <Button type="primary" htmlType="submit" loading={annotate.isPending} disabled={unchanged}>
-          {t('annotations.dialog.submit')}
+        <Button
+          type="primary"
+          htmlType="submit"
+          loading={annotate.isPending}
+          disabled={unchanged && !accepting}
+        >
+          {t(accepting ? 'annotations.dialog.accept' : 'annotations.dialog.submit')}
         </Button>
       </div>
     </Form>
@@ -222,6 +265,7 @@ function ValueEditor({
 }) {
   const { t } = useTranslation();
   const categories = useOfficialCategories();
+  const categoryName = useCategoryName();
   const groups = useGroups();
   const { id, value, onChange } = props;
   const radio = (options: { value: unknown; label: string }[]) => (
@@ -249,7 +293,10 @@ function ValueEditor({
           onChange={onChange}
           loading={categories.isPending}
           showSearch={{ optionFilterProp: 'label' }}
-          options={(categories.data ?? []).map((row) => ({ value: row.code, label: row.name }))}
+          options={(categories.data ?? []).map((row) => ({
+            value: row.code,
+            label: categoryName(row.code, row.name),
+          }))}
         />
       );
     case 'priority':

@@ -24,6 +24,7 @@ export const THREAD_FIELDS = [
 export type MessageField = (typeof MESSAGE_FIELDS)[number];
 export type ThreadField = (typeof THREAD_FIELDS)[number];
 export type AnnotationField = MessageField | ThreadField;
+export type AnnotationAction = 'accept' | 'correct';
 
 export const ANNOTATION_STAGES: Record<AnnotationField, AnnotationStage> = {
   group_ids: 'parsing',
@@ -52,6 +53,7 @@ export interface AnnotationItem {
   message_id: number | null;
   stage: AnnotationStage;
   field: AnnotationField;
+  action: AnnotationAction;
   old_value: unknown;
   new_value: unknown;
   reason: string;
@@ -81,7 +83,7 @@ export interface ConfirmationItem {
   invalidated_reason: string | null;
 }
 
-/** A correction in effect that waits for an admin to confirm its purpose. */
+/** An active annotation that waits for an admin to confirm its purpose. */
 export interface PendingAnnotation extends AnnotationItem {
   thread_subject: string | null;
   /** A confirmation joins the purpose the thread's confirmed annotations already serve. */
@@ -97,6 +99,8 @@ export interface PendingParams {
 export interface AnnotationInput {
   field: AnnotationField;
   value: unknown;
+  action?: AnnotationAction;
+  expectedUpdatedAt?: string;
   messageId?: number;
   reason: string;
 }
@@ -130,7 +134,9 @@ function useRefreshResults(threadId: number) {
     Promise.all(
       [
         annotationKeys.thread(threadId),
+        [...annotationKeys.all, 'pending'],
         threadKeys.all,
+        ['metrics'],
         ['overview'],
         digestKeys.all,
         exclusionKeys.all,
@@ -138,19 +144,26 @@ function useRefreshResults(threadId: number) {
     );
 }
 
-/** Overrides the field at once and locks it; the previous active annotation is superseded. */
+/** A review locks the field. Only a correction replaces the current value. */
 export function useAnnotate(threadId: number) {
   const refresh = useRefreshResults(threadId);
   return useMutation({
-    mutationFn: ({ field, value, messageId, reason }: AnnotationInput) =>
+    mutationFn: ({ field, value, action, expectedUpdatedAt, messageId, reason }: AnnotationInput) =>
       api.post<AnnotationItem>(`/api/threads/${threadId}/annotations`, {
         stage: ANNOTATION_STAGES[field],
         field,
         value,
+        action,
+        expected_updated_at: expectedUpdatedAt,
         message_id: messageId,
         reason,
       }),
     onSuccess: refresh,
+    onError: (error) => {
+      if (isApiError(error) && error.details.some((d) => d.code === 'category_review_stale')) {
+        return refresh();
+      }
+    },
     meta: { silent: true },
   });
 }
@@ -213,7 +226,7 @@ export function duplicateConflictOf(error: unknown): DuplicateConflict | null {
   return detail ? (detail as unknown as DuplicateConflict) : null;
 }
 
-/** Unconfirmed corrections of every thread, newest first. */
+/** Annotations awaiting a purpose across all threads, newest first. */
 export function usePendingAnnotations(params: PendingParams) {
   return useQuery({
     queryKey: annotationKeys.pending(params),

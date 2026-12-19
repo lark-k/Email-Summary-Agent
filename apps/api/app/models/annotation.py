@@ -1,4 +1,4 @@
-"""Per-field corrections; history stays after withdrawal or replacement."""
+"""Per-field reviews with a history of withdrawals and replacements."""
 
 from datetime import datetime
 from typing import Any
@@ -18,6 +18,11 @@ class Annotation(TimestampMixin, Base):
             name="stage",
         ),
         CheckConstraint("status IN ('active', 'revoked', 'superseded')", name="status"),
+        CheckConstraint(
+            "action = 'correct' OR (action = 'accept' AND field = 'category' "
+            "AND old_value = new_value)",
+            name="action",
+        ),
         CheckConstraint(
             "(confirmation_status = 'pending' AND purpose IS NULL) OR "
             "(confirmation_status = 'confirmed' AND purpose IN ('example', 'eval_case') "
@@ -46,6 +51,7 @@ class Annotation(TimestampMixin, Base):
     message_id: Mapped[int | None] = mapped_column(ForeignKey("message.id", ondelete="CASCADE"))
     stage: Mapped[str] = mapped_column(String(32))
     field: Mapped[str] = mapped_column(String(32))
+    action: Mapped[str] = mapped_column(String(16), default="correct", server_default="correct")
     old_value: Mapped[Any] = mapped_column(JSONB, nullable=False)
     new_value: Mapped[Any] = mapped_column(JSONB, nullable=False)
     # Baseline of this field before the first override, including coupled metadata.

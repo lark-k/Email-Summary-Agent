@@ -9,6 +9,7 @@ export function annotation(overrides: Partial<AnnotationItem> = {}): AnnotationI
     message_id: null,
     stage: 'classification',
     field: 'category',
+    action: 'correct',
     old_value: 'quote_extend',
     new_value: 'quote_new',
     reason: 'They add seats to a new team; this is not a renewal.',

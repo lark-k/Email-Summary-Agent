@@ -33,7 +33,8 @@ export function currentValue(target: AnnotationTarget, thread: ThreadDetail): un
   }
   switch (target.field) {
     case 'category':
-      return thread.category;
+      // A pending thread shows a fallback label before a category is actually assigned.
+      return thread.pending ? null : thread.category;
     case 'priority':
       return thread.priority;
     case 'needs_reply':

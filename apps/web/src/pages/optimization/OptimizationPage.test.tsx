@@ -100,6 +100,17 @@ const row = (text: string) => screen.getByText(text).closest('tr')!;
 const segment = (name: string) => screen.getByRole('radio', { name }).closest('label')!;
 
 describe('improvement center', () => {
+  it('shows accepted categories without a before and after comparison', async () => {
+    api({
+      pending: [
+        { ...PENDING[0]!, action: 'accept', old_value: 'quote_new', new_value: 'quote_new' },
+      ],
+    });
+    renderApp('/optimization');
+    expect(await screen.findByText('Category confirmed · Quote( New)')).toBeInTheDocument();
+    expect(screen.queryByText('Quote( New)')).not.toBeInTheDocument();
+  });
+
   it('opens on annotation purposes and moves between sections through the URL', async () => {
     api();
     const { router } = renderApp('/optimization');

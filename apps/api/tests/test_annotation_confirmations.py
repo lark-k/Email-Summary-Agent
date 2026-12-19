@@ -433,12 +433,21 @@ def test_downgrade_keeps_manual_correction_but_clears_confirmation(
     connection = db_session.connection()
     try:
         command.downgrade(alembic_config(connection), "f45a1b2c3d4e")
-        db_session.expire_all()
-        row = db_session.get_one(Annotation, annotation["id"])
+        # Read just the columns that existed at this revision.
+        row = connection.execute(
+            select(
+                Annotation.new_value,
+                Annotation.status,
+                Annotation.confirmation_status,
+                Annotation.purpose,
+            ).where(Annotation.id == annotation["id"])
+        ).one()
         assert row.new_value == "demo" and row.status == "active"
         assert (row.confirmation_status, row.purpose) == ("pending", None)
     finally:
         command.upgrade(alembic_config(connection), "head")
+        db_session.expire_all()
+    assert db_session.get_one(Annotation, annotation["id"]).action == "correct"
     assert detail(admin, {"thread": annotation["thread_id"]})["category"] == "demo"
     assert history(admin, annotation) == []
 
