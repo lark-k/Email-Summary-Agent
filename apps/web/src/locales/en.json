@@ -999,7 +999,7 @@
     "total_one": "thread to review",
     "total_other": "threads to review",
     "hints": {
-      "all": "Most likely wrong first. Correcting the flagged field settles a thread and takes it off the queue.",
+      "all": "A thread can have several review reasons. Filter by reason to correct the relevant field or review a License request.",
       "low_confidence": "The model was unsure of the category. Confirm or correct the category to settle them.",
       "unclassified": "The model found no category. Pick the right one to settle them.",
       "invalid_output": "The model output failed validation twice. Set the category by hand to settle them.",

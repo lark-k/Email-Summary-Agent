@@ -21,6 +21,7 @@ import {
   UserX,
 } from 'lucide-react';
 import type { CSSProperties, MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 
@@ -35,7 +36,7 @@ import listStyles from '@/components/ListPanel.module.css';
 import { PageHeader } from '@/components/PageHeader';
 import { paginationOf } from '@/components/pagination';
 import { StatusScreen } from '@/components/StatusScreen';
-import { CategoryTag, GroupTags } from '@/components/ThreadBadges';
+import { CategoryTag, GroupTags, LicenseTag } from '@/components/ThreadBadges';
 import { useFormat } from '@/i18n/format';
 import { useCategoryName } from '@/i18n/useCategoryName';
 import { useCurrentLanguage } from '@/i18n/useLanguage';
@@ -53,7 +54,7 @@ import {
 } from './reviewState';
 
 const ALL_GROUPS = 0;
-const ALL_REASONS = 'all';
+const REASON_OPTIONS = ['all', ...QUEUE_REASONS] as const;
 
 const REASON_ICONS: Record<QueueReason, LucideIcon> = {
   low_confidence: Gauge,
@@ -66,9 +67,62 @@ const REASON_ICONS: Record<QueueReason, LucideIcon> = {
   license_review: KeyRound,
 };
 
+type Layout = 'full' | 'compact' | 'narrow' | 'stacked';
+
+const COLUMN_WIDTHS = {
+  'zh-CN': {
+    risk: 94,
+    thread: 248,
+    reasons: 148,
+    category: 184,
+    scores: 228,
+    groups: 100,
+    received: 110,
+    actions: 124,
+  },
+  en: {
+    risk: 94,
+    thread: 248,
+    reasons: 202,
+    category: 236,
+    scores: 280,
+    groups: 100,
+    received: 180,
+    actions: 136,
+  },
+};
+
+// The sidebar can collapse independently of the viewport. Reserve space for the
+// category and the three candidates before giving the subject the remaining width.
+function useQueueLayout() {
+  const columns = COLUMN_WIDTHS[useCurrentLanguage()];
+  const container = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState<Layout>('full');
+  useLayoutEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const narrow =
+      columns.risk + columns.thread + columns.category + columns.scores + columns.actions;
+    const compact = narrow + columns.reasons;
+    const full = compact + columns.groups + columns.received;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width } = entry.contentRect;
+      if (width < narrow) setLayout('stacked');
+      else if (width < compact) setLayout('narrow');
+      else if (width < full) setLayout('compact');
+      else setLayout('full');
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [columns]);
+  return { container, layout };
+}
+
 /** Threads most likely to be wrong; an admin opens one straight into the correction it needs. */
 export function ReviewPage() {
   const { t } = useTranslation();
+  const { container, layout } = useQueueLayout();
   const [search, setSearch] = useSearchParams();
   const state = readReviewState(search);
   const list = useReviewQueue(state);
@@ -83,103 +137,113 @@ export function ReviewPage() {
     setSearch(writeReviewState({ ...state, ...changes, page }), { replace: true });
   };
   const clear = () => update(NO_REVIEW_FILTERS);
+  const reasonFilter = {
+    value: state.reason ?? 'all',
+    onChange: (value: (typeof REASON_OPTIONS)[number]) =>
+      update({ reason: value === 'all' ? undefined : value }),
+    'aria-label': t('review.filters.reason'),
+    options: REASON_OPTIONS.map((reason) => ({
+      value: reason,
+      label:
+        reason === 'all' ? (
+          <ReasonOption icon={Layers} label={t('review.allReasons')} count={allTotal} />
+        ) : (
+          <ReasonOption
+            icon={REASON_ICONS[reason]}
+            label={t(`review.reasons.${reason}`)}
+            count={counts?.[reason]}
+          />
+        ),
+    })),
+  } as const;
 
   return (
     <>
       <PageHeader title={t('pages.review.title')} description={t('pages.review.description')} />
       <ListPanel id="review-heading">
-        <ListHead
-          id="review-heading"
-          total={list.data?.total}
-          unit={t('review.total', { count: list.data?.total ?? 0 })}
-          title={t('pages.review.title')}
-          hint={t(state.reason ? `review.hints.${state.reason}` : 'review.hints.all')}
-          fetching={list.isFetching}
-          onRefresh={() => {
-            void list.refetch();
-            if (state.reason) void all.refetch();
-          }}
-        />
-        <ListFilters
-          label={t('review.filters.label')}
-          active={activeReviewFilters(state)}
-          onClear={clear}
-        >
-          <div className={styles.reasonScroller}>
-            <Segmented<QueueReason | typeof ALL_REASONS>
-              className={styles.reasons}
-              value={state.reason ?? ALL_REASONS}
-              onChange={(value) => update({ reason: value === ALL_REASONS ? undefined : value })}
-              aria-label={t('review.filters.reason')}
+        <div ref={container} className={styles.queue}>
+          <ListHead
+            id="review-heading"
+            total={list.data?.total}
+            unit={t('review.total', { count: list.data?.total ?? 0 })}
+            title={t('pages.review.title')}
+            hint={t(state.reason ? `review.hints.${state.reason}` : 'review.hints.all')}
+            fetching={list.isFetching}
+            onRefresh={() => {
+              void list.refetch();
+              if (state.reason) void all.refetch();
+            }}
+          />
+          <ListFilters
+            label={t('review.filters.label')}
+            active={activeReviewFilters(state)}
+            onClear={clear}
+          >
+            {layout === 'narrow' || layout === 'stacked' ? (
+              <Select className={styles.reasonSelect} virtual={false} {...reasonFilter} />
+            ) : (
+              <div className={styles.reasonScroller}>
+                <Segmented
+                  className={layout === 'compact' ? styles.compactFilters : styles.reasons}
+                  {...reasonFilter}
+                />
+              </div>
+            )}
+            <Select
+              className={styles.groupSelect}
+              value={state.groupId ?? ALL_GROUPS}
               options={[
-                {
-                  value: ALL_REASONS,
-                  label: (
-                    <ReasonOption icon={Layers} label={t('review.allReasons')} count={allTotal} />
-                  ),
-                },
-                ...QUEUE_REASONS.map((reason) => ({
-                  value: reason,
-                  label: (
-                    <ReasonOption
-                      icon={REASON_ICONS[reason]}
-                      label={t(`review.reasons.${reason}`)}
-                      count={counts?.[reason]}
-                    />
-                  ),
+                { value: ALL_GROUPS, label: t('overview.filters.allGroups') },
+                ...(groups.data ?? []).map((group) => ({
+                  value: group.id,
+                  label: group.enabled
+                    ? group.name
+                    : t('overview.filters.disabledGroup', { name: group.name }),
                 })),
               ]}
+              onChange={(id: number) => update({ groupId: id === ALL_GROUPS ? undefined : id })}
+              loading={groups.isPending}
+              showSearch={{ optionFilterProp: 'label' }}
+              prefix={<Users size={15} className={styles.selectIcon} aria-hidden="true" />}
+              aria-label={t('overview.filters.group')}
+              popupMatchSelectWidth={false}
             />
-          </div>
-          <Select
-            className={styles.groupSelect}
-            value={state.groupId ?? ALL_GROUPS}
-            options={[
-              { value: ALL_GROUPS, label: t('overview.filters.allGroups') },
-              ...(groups.data ?? []).map((group) => ({
-                value: group.id,
-                label: group.enabled
-                  ? group.name
-                  : t('overview.filters.disabledGroup', { name: group.name }),
-              })),
-            ]}
-            onChange={(id: number) => update({ groupId: id === ALL_GROUPS ? undefined : id })}
-            loading={groups.isPending}
-            showSearch={{ optionFilterProp: 'label' }}
-            prefix={<Users size={15} className={styles.selectIcon} aria-hidden="true" />}
-            aria-label={t('overview.filters.group')}
-            popupMatchSelectWidth={false}
-          />
-        </ListFilters>
+          </ListFilters>
 
-        {list.error && !list.data ? (
-          <StatusScreen
-            icon={CloudOff}
-            tone="danger"
-            title={t('review.error')}
-            description={describeError(list.error, t)}
-            actions={
-              <Button type="primary" loading={list.isFetching} onClick={() => void list.refetch()}>
-                {t('list.retry')}
-              </Button>
-            }
-          />
-        ) : (
-          <div
-            className={listStyles.tableWrap}
-            data-refreshing={list.isPlaceholderData || undefined}
-          >
-            <ReviewTable
-              state={state}
-              items={list.data?.items}
-              total={list.data?.total ?? 0}
-              loading={list.isPending}
-              filtered={filtered}
-              onChange={update}
-              onClear={clear}
+          {list.error && !list.data ? (
+            <StatusScreen
+              icon={CloudOff}
+              tone="danger"
+              title={t('review.error')}
+              description={describeError(list.error, t)}
+              actions={
+                <Button
+                  type="primary"
+                  loading={list.isFetching}
+                  onClick={() => void list.refetch()}
+                >
+                  {t('list.retry')}
+                </Button>
+              }
             />
-          </div>
-        )}
+          ) : (
+            <div
+              className={listStyles.tableWrap}
+              data-refreshing={list.isPlaceholderData || undefined}
+            >
+              <ReviewTable
+                layout={layout}
+                state={state}
+                items={list.data?.items}
+                total={list.data?.total ?? 0}
+                loading={list.isPending}
+                filtered={filtered}
+                onChange={update}
+                onClear={clear}
+              />
+            </div>
+          )}
+        </div>
       </ListPanel>
     </>
   );
@@ -202,7 +266,33 @@ function ReasonOption({ icon: Icon, label, count }: ReasonOptionProps) {
   );
 }
 
+function ReviewReasons({ item }: { item: ReviewItem }) {
+  const { t } = useTranslation();
+  const format = useFormat();
+  return (
+    <ul className={styles.chips} aria-label={t('review.columns.reasons')}>
+      {item.reasons.map((reason) => {
+        const Icon = REASON_ICONS[reason];
+        return (
+          <Tooltip key={reason} title={t(`review.settle.${reason}`)}>
+            <li className={styles.chip} data-reason={reason}>
+              <Icon size={12} aria-hidden="true" />
+              {t(`review.reasons.${reason}`)}
+              {reason === 'low_confidence' &&
+                !item.category_scores?.length &&
+                item.confidence !== null && (
+                  <span className={styles.chipValue}>{format.percent(item.confidence)}</span>
+                )}
+            </li>
+          </Tooltip>
+        );
+      })}
+    </ul>
+  );
+}
+
 interface ReviewTableProps {
+  layout: Layout;
   state: ReviewListState;
   items: ReviewItem[] | undefined;
   total: number;
@@ -213,6 +303,7 @@ interface ReviewTableProps {
 }
 
 function ReviewTable({
+  layout,
   state,
   items,
   total,
@@ -225,6 +316,9 @@ function ReviewTable({
   const format = useFormat();
   const categoryName = useCategoryName();
   const language = useCurrentLanguage();
+  const widths = COLUMN_WIDTHS[language];
+  const compact = layout !== 'full';
+  const stacked = layout === 'stacked';
   const navigate = useNavigate();
   const location = useLocation();
   const admin = useIsAdmin();
@@ -237,11 +331,25 @@ function ReviewTable({
     open(item);
   };
 
+  const received = (item: ReviewItem) => {
+    if (!item.last_customer_message_at) return <span className={styles.muted}>–</span>;
+    const at = dayjs(item.last_customer_message_at);
+    return (
+      <Tooltip title={at.format(t('threads.formats.full'))}>
+        <span className={styles.when}>
+          <span>{at.format(t('threads.formats.day'))}</span>
+          <span className={styles.muted}>{at.format('HH:mm')}</span>
+        </span>
+      </Tooltip>
+    );
+  };
+
   const columns: TableColumnsType<ReviewItem> = [
     {
       key: 'risk',
+      className: styles.riskColumn,
       title: t('review.columns.risk'),
-      width: 112,
+      width: widths.risk,
       render: (_, item) => {
         const level = riskLevel(item.risk);
         return (
@@ -259,6 +367,7 @@ function ReviewTable({
     },
     {
       key: 'thread',
+      className: styles.threadColumn,
       title: t('review.columns.thread'),
       render: (_, item) => {
         const summary = summaryIn(item, language);
@@ -276,11 +385,12 @@ function ReviewTable({
                 to={`/threads/${item.id}`}
                 state={{ from } satisfies DetailState}
                 className={styles.subject}
+                title={item.subject ?? undefined}
               >
                 {item.subject || t('threads.noSubject')}
               </Link>
               <span className={styles.threadMeta}>
-                <span className={styles.customer}>
+                <span className={styles.customer} title={item.customer ?? undefined}>
                   {item.customer ?? t('threads.unknownCustomer')}
                 </span>
                 <span className={styles.count}>
@@ -288,7 +398,17 @@ function ReviewTable({
                   {t('threads.messageCount', { count: item.message_count })}
                 </span>
               </span>
-              {summary && <span className={styles.summary}>{summary}</span>}
+              {summary && (
+                <span className={styles.summary} title={summary}>
+                  {summary}
+                </span>
+              )}
+              {compact && (
+                <span className={styles.threadDetails}>
+                  <GroupTags groups={item.groups} max={1} />
+                  {received(item)}
+                </span>
+              )}
             </span>
           </div>
         );
@@ -296,33 +416,17 @@ function ReviewTable({
     },
     {
       key: 'reasons',
+      className: styles.reasonsColumn,
       title: t('review.columns.reasons'),
-      width: 230,
-      render: (_, item) => (
-        <ul className={styles.chips} aria-label={t('review.columns.reasons')}>
-          {item.reasons.map((reason) => {
-            const Icon = REASON_ICONS[reason];
-            return (
-              <Tooltip key={reason} title={t(`review.settle.${reason}`)}>
-                <li className={styles.chip} data-reason={reason}>
-                  <Icon size={12} aria-hidden="true" />
-                  {t(`review.reasons.${reason}`)}
-                  {reason === 'low_confidence' &&
-                    !item.category_scores?.length &&
-                    item.confidence !== null && (
-                      <span className={styles.chipValue}>{format.percent(item.confidence)}</span>
-                    )}
-                </li>
-              </Tooltip>
-            );
-          })}
-        </ul>
-      ),
+      width: widths.reasons,
+      hidden: layout === 'narrow',
+      render: (_, item) => <ReviewReasons item={item} />,
     },
     {
       key: 'category',
+      className: styles.categoryColumn,
       title: t('review.columns.category'),
-      width: 225,
+      width: widths.category,
       render: (_, item) => (
         <div className={styles.categoryCell}>
           <CategoryTag
@@ -330,52 +434,56 @@ function ReviewTable({
             name={categoryName(item.category, item.category_name)}
             pending={item.pending}
           />
-          {!!item.category_scores?.length && (
-            <CategoryScoreChart
-              scores={item.category_scores}
-              coordinated={item.platform?.coordinated}
-            />
-          )}
+          {item.license && <LicenseTag info={item.license} compact />}
+          {layout === 'narrow' && <ReviewReasons item={item} />}
         </div>
       ),
     },
     {
+      key: 'scores',
+      className: styles.scoresColumn,
+      title: t('routing.platformScores'),
+      width: widths.scores,
+      render: (_, item) =>
+        item.category_scores?.length ? (
+          <>
+            {stacked && <div className={styles.scoresTitle}>{t('routing.platformScores')}</div>}
+            <CategoryScoreChart
+              scores={item.category_scores}
+              coordinated={item.platform?.coordinated}
+            />
+          </>
+        ) : (
+          !stacked && <span className={styles.muted}>–</span>
+        ),
+    },
+    {
       key: 'groups',
       title: t('review.columns.groups'),
-      width: 150,
-      render: (_, item) => <GroupTags groups={item.groups} />,
+      hidden: compact,
+      width: widths.groups,
+      render: (_, item) => <GroupTags groups={item.groups} max={1} />,
     },
     {
       key: 'received',
       title: t('review.columns.lastCustomerMail'),
-      width: 120,
-      render: (_, item) => {
-        if (!item.last_customer_message_at) return <span className={styles.muted}>–</span>;
-        const at = dayjs(item.last_customer_message_at);
-        return (
-          <Tooltip title={at.format(t('threads.formats.full'))}>
-            <span className={styles.when}>
-              <span>{at.format(t('threads.formats.day'))}</span>
-              <span className={styles.muted}>{at.format('HH:mm')}</span>
-            </span>
-          </Tooltip>
-        );
-      },
+      hidden: compact,
+      width: widths.received,
+      render: (_, item) => received(item),
     },
     {
       key: 'actions',
+      className: styles.actionsColumn,
       title: t('review.columns.actions'),
-      width: 116,
+      width: widths.actions,
       align: 'end',
-      render: (_, item) =>
-        admin ? (
-          <Tooltip title={t(`review.settle.${item.reasons[0]!}`)}>
-            <Button
-              size="small"
-              icon={<PenLine size={14} />}
-              onClick={() => open(item, item.reasons[0])}
-            >
-              {item.reasons[0] === 'license_review' ? t('routing.review') : t('review.annotate')}
+      render: (_, item) => {
+        const reason =
+          state.reason && item.reasons.includes(state.reason) ? state.reason : item.reasons[0]!;
+        return admin ? (
+          <Tooltip title={t(`review.settle.${reason}`)}>
+            <Button size="small" icon={<PenLine size={14} />} onClick={() => open(item, reason)}>
+              {reason === 'license_review' ? t('routing.review') : t('review.annotate')}
             </Button>
           </Tooltip>
         ) : (
@@ -387,18 +495,20 @@ function ReviewTable({
           >
             {t('review.view')}
           </Button>
-        ),
+        );
+      },
     },
   ];
 
   return (
     <Table<ReviewItem>
-      className={listStyles.table}
+      className={`${listStyles.table} ${stacked ? styles.stacked : ''}`}
       rowKey="id"
       columns={columns}
       dataSource={items}
       loading={loading}
-      scroll={{ x: 1175 }}
+      tableLayout="fixed"
+      showHeader={!stacked}
       onRow={(item) => ({
         onClick: (event) => openRow(event, item),
         className: `${styles.row} ${styles[riskLevel(item.risk)]}`,

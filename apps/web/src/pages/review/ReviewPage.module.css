@@ -1,23 +1,42 @@
 /* Filters */
-.reasonScroller {
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
+.queue {
+  container-type: inline-size;
 }
 
-.reasonScroller::-webkit-scrollbar {
-  display: none;
+.reasonSelect {
+  width: 240px;
+}
+
+.reasonScroller {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .reasons {
   padding: 3px;
 }
 
+.reasons :global(.ant-segmented-item-label) {
+  padding-inline: 8px;
+}
+
+.compactFilters .reasonOption {
+  font-size: 13px;
+}
+
+.compactFilters .reasonOption svg {
+  display: none;
+}
+
+.compactFilters :global(.ant-segmented-item-label) {
+  padding-inline: 6px;
+}
+
 .reasonOption {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 2px;
+  gap: 6px;
   white-space: nowrap;
 }
 
@@ -43,6 +62,15 @@
 }
 
 /* Rows */
+.queue :global(.ant-table-thead > tr > th) {
+  white-space: nowrap;
+}
+
+.queue :global(.ant-table-thead > tr > th),
+.queue :global(.ant-table-tbody > tr > td) {
+  padding-inline: 12px;
+}
+
 .row {
   cursor: pointer;
 }
@@ -51,16 +79,21 @@
   transition: background-color 0.18s ease;
 }
 
-.high > td:first-child {
-  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--color-danger) 70%, #fff);
+.high {
+  --stripe: color-mix(in srgb, var(--color-danger) 70%, #fff);
 }
 
-.medium > td:first-child {
-  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--color-warning) 70%, #fff);
+.medium {
+  --stripe: color-mix(in srgb, var(--color-warning) 70%, #fff);
 }
 
-.low > td:first-child {
-  box-shadow: inset 3px 0 0 #cbd5e1;
+.low {
+  --stripe: #cbd5e1;
+}
+
+.row > td:first-child,
+.stacked .row {
+  box-shadow: inset 3px 0 0 var(--stripe);
 }
 
 .risk {
@@ -68,7 +101,7 @@
   display: inline-flex;
   flex-direction: column;
   gap: 5px;
-  min-width: 64px;
+  min-width: 56px;
 }
 
 .risk[data-level='high'] {
@@ -111,7 +144,7 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  min-width: 260px;
+  min-width: 0;
 }
 
 .avatar {
@@ -173,14 +206,35 @@
 }
 
 .summary {
-  display: -webkit-box;
-  max-width: 520px;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--color-text);
+}
+
+.threadDetails {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.threadDetails > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.threadDetails .when {
+  flex: none;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--color-muted);
 }
 
 /* Reason chips */
@@ -237,6 +291,7 @@
 .when {
   display: inline-flex;
   flex-direction: column;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 550;
   line-height: 1.4;
@@ -259,17 +314,124 @@
 }
 
 .categoryCell {
-  display: grid;
-  justify-items: start;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 7px;
 }
 
-.categoryCell > div {
-  width: 100%;
+.categoryCell > span:first-child {
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-@media (max-width: 768px) {
+/* Keep the same cells in a wrapped row when the table no longer fits. */
+.stacked colgroup {
+  display: none;
+}
+
+.stacked .row {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) minmax(180px, 26%) auto;
+  grid-template-areas:
+    'risk thread scores scores'
+    'risk category reasons actions';
+  align-items: center;
+  gap: 12px 16px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+.queue .stacked .row > td:global(.ant-table-cell) {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.stacked .row:hover {
+  background: #fafafa;
+}
+
+.riskColumn {
+  grid-area: risk;
+}
+
+.threadColumn {
+  grid-area: thread;
+}
+
+.categoryColumn {
+  grid-area: category;
+}
+
+.scoresColumn {
+  grid-area: scores;
+}
+
+.reasonsColumn {
+  grid-area: reasons;
+}
+
+.actionsColumn {
+  grid-area: actions;
+}
+
+.scoresTitle {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+@container (max-width: 630px) {
+  .stacked .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'thread thread'
+      'risk actions'
+      'reasons reasons'
+      'category category'
+      'scores scores';
+    gap: 10px;
+    padding: 16px;
+  }
+
+  .risk {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .categoryCell {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 6px 12px;
+  }
+
+  .threadDetails {
+    flex-wrap: wrap;
+  }
+
+  .reasonSelect,
   .groupSelect {
-    width: auto;
+    width: 100%;
+  }
+}
+
+@container (max-width: 310px) {
+  .avatar,
+  .riskMeter {
+    display: none;
+  }
+
+  .stacked .row {
+    padding-inline: 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  section:has(> .queue) {
+    padding: 0;
   }
 }
