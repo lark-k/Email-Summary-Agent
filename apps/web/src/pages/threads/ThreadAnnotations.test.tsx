@@ -61,13 +61,14 @@ describe('thread annotations', () => {
     renderApp('/threads/7');
 
     await userEvent.click(await screen.findByRole('button', { name: 'Correct Category' }));
-    const modal = await screen.findByRole('dialog', { name: 'Correct Category' });
+    const modal = await screen.findByRole('dialog', { name: 'Review category' });
+    expect(within(modal).getByText(/locks the current category/)).toBeInTheDocument();
+    expect(within(modal).getByRole('button', { name: 'Confirm category' })).toBeEnabled();
+
+    await userEvent.click(within(modal).getByRole('combobox', { name: 'Reviewed category' }));
+    await userEvent.click(await screen.findByTitle('Quote( New)'));
     expect(within(modal).getByText(/locks the field/)).toBeInTheDocument();
     const save = within(modal).getByRole('button', { name: 'Save correction' });
-    expect(save).toBeDisabled();
-
-    await userEvent.click(within(modal).getByRole('combobox', { name: 'Corrected value' }));
-    await userEvent.click(await screen.findByTitle('Quote( New)'));
     await userEvent.type(
       within(modal).getByRole('textbox', { name: 'Reason (optional)' }),
       '  More seats for a new team  ',
@@ -80,12 +81,71 @@ describe('thread annotations', () => {
         stage: 'classification',
         field: 'category',
         value: 'quote_new',
+        action: 'correct',
+        expected_updated_at: '2026-11-12T02:31:00Z',
         reason: 'More seats for a new team',
       },
     ]);
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Correct Category' })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('dialog', { name: 'Review category' })).not.toBeInTheDocument(),
     );
+  });
+
+  it('switches back to accepting the original choice and surfaces a stale review', async () => {
+    const fetchMock = api({
+      routes: {
+        '/api/threads/7/annotations': (_url, init) =>
+          init.method === 'POST'
+            ? refused(409, 'conflict', [{ code: 'category_review_stale' }])
+            : jsonResponse(annotationPage([])),
+      },
+    });
+    renderApp('/threads/7');
+    await userEvent.click(await screen.findByRole('button', { name: 'Correct Category' }));
+    const modal = await dialog();
+    const selector = within(modal).getByRole('combobox', { name: 'Reviewed category' });
+    await userEvent.click(selector);
+    await userEvent.click(await screen.findByTitle('Quote( New)'));
+    expect(within(modal).getByRole('button', { name: 'Save correction' })).toBeEnabled();
+    await userEvent.click(selector);
+    await userEvent.click(await screen.findByTitle('Quote( Extend)'));
+    await userEvent.click(within(modal).getByRole('button', { name: 'Confirm category' }));
+    expect(await within(modal).findByText(/The classification changed/)).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/threads/7/annotations', 'POST')).toEqual([
+      expect.objectContaining({ value: 'quote_extend', action: 'accept' }),
+    ]);
+  });
+
+  it('does not offer to confirm a pending placeholder', async () => {
+    api({
+      routes: {
+        '/api/threads/7': () =>
+          jsonResponse(
+            threadDetail({ category: 'unclassified', pending: true, classification: null }),
+          ),
+      },
+    });
+    renderApp('/threads/7');
+    await userEvent.click(await screen.findByRole('button', { name: 'Correct Category' }));
+    const modal = await dialog();
+    expect(within(modal).getByRole('button', { name: 'Save correction' })).toBeDisabled();
+    expect(within(modal).queryByRole('button', { name: 'Confirm category' })).toBeNull();
+    await userEvent.click(within(modal).getByRole('combobox'));
+    await userEvent.click(await screen.findByTitle('Quote( New)'));
+    expect(within(modal).getByRole('button', { name: 'Save correction' })).toBeEnabled();
+  });
+
+  it('shows a confirmed category once and keeps the sample purpose separate', async () => {
+    api({ annotations: [annotation({ action: 'accept', new_value: 'quote_extend' })] });
+    renderApp('/threads/7');
+    const item = await screen.findByRole('article', { name: 'Annotation of Category' });
+    expect(within(item).getByText('Category confirmed · Quote( Extend)')).toBeInTheDocument();
+    expect(within(item).getByText('Awaiting purpose')).toBeInTheDocument();
+    expect(within(item).queryByText(/Before:/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Correct Category' }));
+    const modal = await dialog();
+    expect(within(modal).getByRole('button', { name: 'Save correction' })).toBeDisabled();
+    expect(within(modal).queryByRole('button', { name: 'Confirm category' })).toBeNull();
   });
 
   it('corrects a field of one message', async () => {
@@ -393,7 +453,7 @@ describe('thread annotations', () => {
     api({ role: 'viewer' });
     renderApp('/threads/7');
 
-    expect(await screen.findByText(/Admins can correct the results/)).toBeInTheDocument();
+    expect(await screen.findByText(/Admins can review or correct the results/)).toBeInTheDocument();
   });
 
   it('speaks Chinese', async () => {
@@ -410,7 +470,9 @@ describe('thread annotations', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '修正类别' }));
     const modal = await dialog();
-    expect(within(modal).getByText('修正类别')).toBeInTheDocument();
+    expect(within(modal).getByText('复核类别')).toBeInTheDocument();
+    expect(within(modal).getByText('当前类别')).toBeInTheDocument();
+    expect(within(modal).getByRole('combobox', { name: '复核后的类别' })).toBeInTheDocument();
     expect(within(modal).getByText(/不会发送给模型/)).toBeInTheDocument();
   });
 });

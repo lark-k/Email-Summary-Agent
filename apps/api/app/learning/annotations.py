@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -53,6 +54,7 @@ from app.pipeline.priority import BoostRules, prioritize_threads
 from app.pipeline.threads import refresh_threads
 
 Stage = Literal["parsing", "filtering", "classification", "summary", "priority"]
+AnnotationAction = Literal["accept", "correct"]
 PositiveId = Annotated[StrictInt, Field(gt=0)]
 TextValue = Annotated[StrictStr, Field(max_length=50000)]
 FIELDS: dict[str, tuple[str, Any]] = {
@@ -81,6 +83,8 @@ class AnnotationRequest(BaseModel):
     stage: Stage
     field: str
     value: JsonValue
+    action: AnnotationAction | None = None
+    expected_updated_at: AwareDatetime | None = None
     message_id: PositiveId | None = None
     reason: Annotated[str, Field(max_length=1000)] = ""
 
@@ -99,6 +103,8 @@ class AnnotationRequest(BaseModel):
         spec = FIELDS.get(self.field)
         if spec is None or spec[0] != self.stage:
             raise ValueError("invalid annotation field or stage")
+        if self.field != "category" and (self.action == "accept" or self.expected_updated_at):
+            raise ValueError("only a category can be accepted or checked for freshness")
         if (self.field in MESSAGE_FIELDS) != (self.message_id is not None):
             raise ValueError("message_id is required only for message fields")
         try:
@@ -210,6 +216,7 @@ def _write(
     field: str,
     value: Any,
     *,
+    action: AnnotationAction = "correct",
     baseline: dict[str, Any] | None = None,
 ) -> None:
     if field == "group_ids":
@@ -264,7 +271,8 @@ def _write(
             target.category_id = (
                 session.scalar(select(Category.id).where(Category.code == value)) if value else None
             )
-        target.confidence = baseline["confidence"] if baseline else None
+        if action == "correct":
+            target.confidence = baseline["confidence"] if baseline else None
         reasons = [
             r
             for r in target.review_reasons
@@ -291,12 +299,16 @@ def _write(
 
 def _refresh(
     session: Session,
-    thread_id: int,
     target: Message | Classification,
-    field: str,
+    annotation: Annotation,
     settings: Settings,
 ) -> None:
     session.flush()
+    if annotation.action == "accept":
+        # Locking or releasing the same category doesn't change the thread's priority.
+        return
+    field = annotation.field
+    thread_id = annotation.thread_id
     if isinstance(target, Message):
         if field == "exclusion" and target.exclusion is None:
             from app.learning.configs import active_config, cleaning_rules
@@ -344,6 +356,17 @@ def create_annotation(
         )
     )
     snapshot = _snapshot(session, target, body.field)
+    # Legacy clients omit the action, including when revising a correction's reason.
+    action: AnnotationAction = body.action or "correct"
+    if body.field == "category":
+        # Compare under the row lock before replacing any annotation or its sample purpose.
+        if body.expected_updated_at is not None and body.expected_updated_at != target.updated_at:
+            raise conflict("category_review_stale")
+        same = body.value == snapshot["value"]
+        if action == "accept" and (not same or snapshot["locked"]):
+            raise conflict("category_review_stale")
+        if body.action == "correct" and same:
+            raise conflict("category_review_stale")
     original = previous.original_state if previous else snapshot
     if original["source"] == ResultSource.ANNOTATION_OVERRIDE:
         # Another field already owns the target's source; restore its underlying source.
@@ -363,6 +386,7 @@ def create_annotation(
         message_id=body.message_id,
         stage=body.stage,
         field=body.field,
+        action=action,
         old_value=snapshot["value"],
         new_value=body.value,
         original_state=original,
@@ -380,10 +404,10 @@ def create_annotation(
     else:
         invalidate_confirmations(session, [thread_id], reason="annotation_changed", user_id=user_id)
     session.add(annotation)
-    _write(session, target, body.field, body.value)
+    _write(session, target, body.field, body.value, action=action)
     target.locked_fields = sorted(set(target.locked_fields) | {body.field})
     _set_source(target, ResultSource.ANNOTATION_OVERRIDE)
-    _refresh(session, thread_id, target, body.field, settings)
+    _refresh(session, target, annotation, settings)
     return annotation
 
 
@@ -413,5 +437,5 @@ def revoke_annotation(
     annotation.status = "revoked"
     annotation.revoked_by_id = user_id
     annotation.revoked_at = datetime.now(UTC)
-    _refresh(session, annotation.thread_id, target, annotation.field, settings)
+    _refresh(session, target, annotation, settings)
     return annotation

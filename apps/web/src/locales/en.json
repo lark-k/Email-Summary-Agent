@@ -559,7 +559,7 @@
       "no": "No",
       "source": "Produced by",
       "locked": "Locked",
-      "lockedHint": "Corrected by annotation; reprocessing keeps this value.",
+      "lockedHint": "An annotation locks this value during reprocessing.",
       "lockedFields": "Locked by annotation: {{fields}}"
     },
     "config": {
@@ -612,7 +612,7 @@
   },
   "annotations": {
     "title": "Annotations",
-    "subtitle": "Human corrections override the model and lock the field; confirmed ones teach or measure the model",
+    "subtitle": "Reviewing or correcting a field locks it. Confirm the annotation's purpose separately to use it as an example or evaluation case.",
     "loading": "Loading annotations…",
     "menu": "Correct",
     "menuOf": "Correct {{part}}",
@@ -622,6 +622,8 @@
     "before": "Before: ",
     "after": "After: ",
     "pending": "Awaiting confirmation",
+    "pendingPurpose": "Awaiting purpose",
+    "categoryAccepted": "Category confirmed · {{category}}",
     "usedAs": "Used as {{purpose}}",
     "purposes": {
       "example": "example",
@@ -646,8 +648,8 @@
       "all": "All ({{count}})"
     },
     "empty": {
-      "admin": "No corrections yet. Use the pencil next to a model result, or the Correct menu on the summary and on each expanded message.",
-      "viewer": "No corrections yet. Admins can correct the results of this thread."
+      "admin": "No annotations yet. Use the pencil next to a model result, or the Correct menu on the summary and on each expanded message.",
+      "viewer": "No annotations yet. Admins can review or correct the results of this thread."
     },
     "values": {
       "none": "None",
@@ -656,6 +658,14 @@
     },
     "dialog": {
       "title": "Correct {{field}}",
+      "reviewCategory": "Review category",
+      "currentCategory": "Current category",
+      "reviewedCategory": "Reviewed category",
+      "accept": "Confirm category",
+      "acceptEffect": "Confirming locks the current category during reprocessing. It does not count as a correction.",
+      "acceptPlaceholder": "e.g. I checked the original email and the category matches the request.",
+      "alreadyReviewed": "A reviewer already locked this category. Choose a different category to correct it.",
+      "accepted": "Category confirmed.",
       "message": "Message from {{sender}} · {{date}}",
       "current": "Current value",
       "value": "Corrected value",
@@ -708,13 +718,15 @@
     "withdraw": {
       "action": "Withdraw confirmation",
       "title": "Withdraw this confirmation?",
-      "description": "The correction stays in effect but is no longer used as {{purpose}}.",
+      "description": "The annotation stays in effect but is no longer used as {{purpose}}.",
       "ok": "Withdraw",
       "done": "The confirmation was withdrawn."
     },
     "revoke": {
       "action": "Revoke",
       "title": "Revoke this annotation?",
+      "acceptEffect": "Revoking unlocks the category and restores its previous review status.",
+      "acceptDone": "Category confirmation revoked.",
       "description": "The result it replaced comes back and the field unlocks.",
       "ok": "Revoke",
       "done": "The correction of {{field}} was revoked."
@@ -1004,7 +1016,7 @@
       "unclassified": "The model found no category. Pick the right one to settle them.",
       "invalid_output": "The model output failed validation twice. Set the category by hand to settle them.",
       "possible_marketing": "The model calls these ads although the filter rules kept them. Say whether they are ads to settle them.",
-      "example_disagreement": "The category disagrees with a similar confirmed example that was not shown to the model. Correct the category to settle them.",
+      "example_disagreement": "The category disagrees with a similar confirmed example that was not shown to the model. Confirm or correct the current category.",
       "unknown_group": "Customer mail that reached no registered group. Assign its groups to settle them.",
       "restricted": "This mail is kept out of the model. A person classifies it.",
       "license_review": "Check the customer request and choose a License action on the thread."
@@ -1025,11 +1037,11 @@
       "license_review": "License review"
     },
     "settle": {
-      "low_confidence": "Correct the category to settle it",
+      "low_confidence": "Confirm or correct the current category",
       "unclassified": "Pick a category to settle it",
       "invalid_output": "Set the category to settle it",
       "possible_marketing": "Mark whether it is an ad to settle it",
-      "example_disagreement": "Correct the category to settle it",
+      "example_disagreement": "Confirm or correct the current category",
       "unknown_group": "Assign groups to the message to settle it",
       "restricted": "Set the category by hand to settle it",
       "license_review": "Review the License request"
@@ -1054,7 +1066,7 @@
     "error": "The review queue could not be loaded",
     "empty": {
       "title": "Nothing to review",
-      "hint": "Every classified thread is confident and in a known group. New flags appear after the next classification run.",
+      "hint": "All reviews are complete. Threads that need your attention will appear here.",
       "action": "Browse all threads",
       "filtered": "No threads to review here",
       "filteredHint": "Try another reason or group."
@@ -1066,7 +1078,7 @@
     "sections": {
       "confirmations": {
         "title": "Annotation purposes",
-        "hint": "Confirm corrections as examples or evaluation cases"
+        "hint": "Confirm annotations as examples or evaluation cases"
       },
       "suggestions": {
         "title": "Suggestions",
@@ -1121,7 +1133,7 @@
     "confirmations": {
       "title_one": "{{count}} annotation awaiting confirmation",
       "title_other": "{{count}} annotations awaiting confirmation",
-      "hint": "A confirmed correction becomes a reference example for the model or a held-out evaluation case, never both. All confirmed corrections of a thread serve the same purpose.",
+      "hint": "Choose whether to use an annotation as a reference example or a held-out evaluation case. All confirmed annotations of a thread serve the same purpose.",
       "stage": "Stage",
       "allStages": "All stages",
       "stages": {
@@ -1146,7 +1158,7 @@
       "viewerHint": "Only admins can confirm annotations.",
       "columns": {
         "thread": "Thread",
-        "correction": "Correction",
+        "correction": "Annotation",
         "reason": "Reason",
         "created": "Annotated"
       },
@@ -1470,7 +1482,7 @@
         "changes": "Changes"
       },
       "noChanges": "No differences",
-      "locked": "Corrected by an annotation; applying keeps the current value.",
+      "locked": "An annotation locks this value. Applying changes will keep it.",
       "fields": {
         "category": "Category",
         "confidence": "Confidence",
@@ -1996,6 +2008,7 @@
       "category_archived": "This category is already archived.",
       "category_order": "The category list changed meanwhile. Refresh and try again.",
       "category_inactive": "This category is not in the active configuration, so it cannot be used here.",
+      "category_review_stale": "The classification changed or someone already reviewed it. Close the dialog and check the latest result.",
       "category_unknown": "This category does not exist.",
       "name_taken": "Another customer already uses this name.",
       "domain_taken": "A domain here already belongs to another customer.",

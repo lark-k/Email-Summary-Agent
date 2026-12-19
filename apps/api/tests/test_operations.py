@@ -203,6 +203,34 @@ def test_weekly_rates_use_threads_that_became_visible(
     assert refused.json()["error"]["details"][0]["code"] == "week_not_monday"
 
 
+def test_category_acceptance_is_exported_but_not_counted_as_a_correction(
+    admin: TestClient, db_session: Session
+) -> None:
+    tid = _classified(
+        db_session,
+        "<accepted@x>",
+        confidence=0.3,
+        review_reasons=["low_confidence"],
+        needs_review=True,
+    )
+    created = admin.post(
+        f"/api/threads/{tid}/annotations",
+        json={
+            "stage": "classification",
+            "field": "category",
+            "value": "inquiry",
+            "action": "accept",
+        },
+    )
+    assert created.status_code == 201, created.text
+    db_session.get_one(Annotation, created.json()["id"]).created_at = IN_WEEK
+    db_session.flush()
+    metrics = admin.get("/api/metrics/operations", params={"week": WEEK.isoformat()}).json()
+    assert metrics["visible"] == 1
+    assert metrics["corrected"] == metrics["in_review"] == metrics["correction_rate"] == 0
+    assert json.loads(admin.get("/api/annotations/export").text)["action"] == "accept"
+
+
 def test_annotations_export_as_jsonl_for_an_admin(admin: TestClient, db_session: Session) -> None:
     thread_id = _classified(db_session, "<export@x>")
     created = admin.post(

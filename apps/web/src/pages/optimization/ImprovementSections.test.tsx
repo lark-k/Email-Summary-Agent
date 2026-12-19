@@ -393,7 +393,7 @@ describe('reprocess', () => {
 
     const item = (await screen.findByRole('link', { name: 'Quote request' })).closest('tr')!;
     expect(
-      within(item).getByLabelText('Corrected by an annotation; applying keeps the current value.'),
+      within(item).getByLabelText('An annotation locks this value. Applying changes will keep it.'),
     ).toBeInTheDocument();
     expect(within(item).getByText('Wants a new quote.')).toBeInTheDocument();
     await userEvent.click(within(item).getByRole('checkbox'));

@@ -217,9 +217,17 @@ function PendingTable({
         <span className={styles.correction}>
           <strong>{t(`fields.${item.field}`)}</strong>
           <span className={styles.change}>
-            <span className={styles.before}>{label(item.field, item.old_value)}</span>
-            <ArrowRight size={13} aria-hidden="true" className={styles.arrow} />
-            <span className={styles.after}>{label(item.field, item.new_value)}</span>
+            {item.action === 'accept' ? (
+              <span className={styles.after}>
+                {t('annotations.categoryAccepted', { category: label(item.field, item.new_value) })}
+              </span>
+            ) : (
+              <>
+                <span className={styles.before}>{label(item.field, item.old_value)}</span>
+                <ArrowRight size={13} aria-hidden="true" className={styles.arrow} />
+                <span className={styles.after}>{label(item.field, item.new_value)}</span>
+              </>
+            )}
           </span>
         </span>
       ),

@@ -103,6 +103,7 @@ def operation_metrics(
                 Annotation.created_at >= start,
                 Annotation.created_at < end,
                 Annotation.status != "revoked",
+                Annotation.action == "correct",
                 Annotation.thread_id.in_(classified),
             )
             .distinct()
@@ -247,6 +248,7 @@ def _export_row(row: Annotation, thread: Thread | None) -> dict[str, object]:
         "message_id": row.message_id,
         "stage": row.stage,
         "field": row.field,
+        "action": row.action,
         "old_value": row.old_value,
         "new_value": row.new_value,
         "reason": row.reason,

@@ -91,6 +91,7 @@ def test_category_updates_detail_priority_and_audit(
     assert result["classification"]["source"] == "annotation_override"
     assert annotation["old_value"] == "quote_new"
     assert annotation["new_value"] == "demo"
+    assert annotation["action"] == "correct"
     assert annotation["effective_config_id"] == current.id
     assert annotation["created_by_id"] > 0
     assert (annotation["status"], annotation["confirmation_status"], annotation["purpose"]) == (
@@ -110,6 +111,99 @@ def test_category_updates_detail_priority_and_audit(
         "low_confidence",
         "possible_marketing",
     }
+
+
+def test_accept_category_preserves_evidence_and_can_be_revoked(
+    admin: TestClient, db_session: Session, data: dict
+) -> None:
+    row = db_session.scalars(
+        select(Classification).where(Classification.thread_id == data["thread"])
+    ).one()
+    row.confidence = 0.46
+    row.category_scores = [
+        {"code": "quote_new", "probability": 0.46},
+        {"code": "quote_extend", "probability": 0.41},
+        {"code": "demo", "probability": 0.13},
+    ]
+    row.review_reasons = ["low_confidence", "possible_marketing"]
+    row.needs_review = True
+    db_session.flush()
+    before = detail(admin, data)
+    annotation = annotate(
+        admin,
+        data,
+        "category",
+        "quote_new",
+        action="accept",
+        expected_updated_at=before["classification"]["updated_at"],
+        reason="Checked the original request",
+    )
+    assert annotation["action"] == "accept"
+    assert annotation["old_value"] == annotation["new_value"] == "quote_new"
+    assert annotation["confirmation_status"] == "pending" and annotation["purpose"] is None
+    result = detail(admin, data)
+    for field in ("category", "confidence", "category_scores", "priority"):
+        assert result[field] == before[field]
+    assert result["classification"]["review_reasons"] == ["possible_marketing"]
+    assert result["needs_review"] and result["classification"]["locked_fields"] == ["category"]
+    path = f"/api/threads/{data['thread']}/annotations"
+    duplicate = admin.post(
+        path,
+        json={
+            "stage": "classification",
+            "field": "category",
+            "value": "quote_new",
+            "action": "accept",
+        },
+    )
+    assert duplicate.status_code == 409
+    assert admin.get(path).json()["items"] == [annotation]
+    revoke(admin, annotation)
+    restored = detail(admin, data)
+    assert restored["classification"]["locked_fields"] == []
+    assert set(restored["classification"]["review_reasons"]) == {
+        "low_confidence",
+        "possible_marketing",
+    }
+    assert restored["classification"]["source"] == before["classification"]["source"]
+    assert restored["confidence"] == 0.46
+
+
+@pytest.mark.parametrize(
+    "review",
+    [
+        {"value": "demo", "action": "accept"},
+        {"value": "quote_new", "action": "correct"},
+        {"value": "quote_new", "action": "accept", "expected_updated_at": "2001-01-01T00:00:00Z"},
+        {"value": "demo", "action": "correct", "expected_updated_at": "2001-01-01T00:00:00Z"},
+    ],
+)
+def test_stale_review_cannot_overwrite_or_confirm_a_different_result(
+    admin: TestClient, data: dict, review: dict
+) -> None:
+    path = f"/api/threads/{data['thread']}/annotations"
+    response = admin.post(path, json={"stage": "classification", "field": "category", **review})
+    assert response.status_code == 409
+    assert response.json()["error"]["details"][0]["code"] == "category_review_stale"
+    assert admin.get(path).json()["total"] == 0
+    result = detail(admin, data)
+    assert result["category"] == "quote_new" and result["classification"]["locked_fields"] == []
+
+
+def test_correcting_an_accepted_category_keeps_the_original_baseline(
+    admin: TestClient, data: dict
+) -> None:
+    before = detail(admin, data)
+    accepted = annotate(admin, data, "category", before["category"], action="accept")
+    corrected = annotate(admin, data, "category", "demo", action="correct")
+    assert corrected["supersedes_id"] == accepted["id"]
+    assert corrected["action"] == "correct"
+    assert detail(admin, data)["confidence"] is None
+    revoke(admin, corrected)
+    restored = detail(admin, data)
+    assert restored["category"] == before["category"]
+    assert restored["confidence"] == before["confidence"]
+    assert restored["classification"]["locked_fields"] == []
 
 
 def test_replacements_and_field_scoped_revoke(admin: TestClient, data: dict) -> None:
@@ -314,6 +408,7 @@ def test_reason_sanitized_and_never_logged_or_sent_to_model(
         {"stage": "priority", "field": "priority", "value": "high", "message_id": 1},
         {"stage": "summary", "field": "ask", "value": "text", "reason": "x" * 1001},
         {"stage": "summary", "field": "ask", "value": "text", "purpose": "example"},
+        {"stage": "priority", "field": "priority", "value": "high", "action": "accept"},
     ],
 )
 def test_invalid_requests_leave_no_audit(

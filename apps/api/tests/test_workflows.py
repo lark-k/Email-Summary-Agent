@@ -404,6 +404,42 @@ def test_low_match_sampling(db_session, active, models, sample, queued):
     assert (tid in queued_thread_ids(db_session)) is queued
 
 
+@pytest.mark.parametrize(
+    ("intent", "request_text", "category", "remaining"),
+    [
+        ("reset", "Please transfer my license.", "tech_support_reset", []),
+        ("renew", "Please send my renewal invoice.", "inquiry", ["license_review"]),
+    ],
+)
+def test_confirming_category_preserves_license_workflow(
+    api, db_session, active, models, intent, request_text, category, remaining
+):
+    sign_in(api, db_session)
+    models.platform, models.license, models.automatic = "inquiry", intent, False
+    (tid,) = prepare(db_session, quote(body_text=request_text))
+    run(db_session, active)
+    before = thread_detail(db_session, tid)
+    assert before.category == category and before.needs_review
+    task_ids = [task.id for task in tasks(db_session)]
+    response = api.post(
+        f"/api/threads/{tid}/annotations",
+        json={
+            "stage": "classification",
+            "field": "category",
+            "action": "accept",
+            "value": category,
+        },
+    )
+    assert response.status_code == 201, response.text
+    after = thread_detail(db_session, tid)
+    assert after.category == before.category and after.platform == before.platform
+    assert after.category_scores == before.category_scores and after.confidence == before.confidence
+    assert after.license == before.license
+    assert [task.id for task in tasks(db_session)] == task_ids
+    items = api.get("/api/review").json()["items"]
+    assert [reason for item in items for reason in item["reasons"]] == remaining
+
+
 def test_independent_review_and_filters(api, db_session, active, models):
     sign_in(api, db_session)
     models.license = "renew"

@@ -559,7 +559,7 @@
       "no": "否",
       "source": "结果来源",
       "locked": "已锁定",
-      "lockedHint": "已通过标注修正，重跑时保留该值。",
+      "lockedHint": "已通过人工标注锁定，重跑时保留该值。",
       "lockedFields": "已被标注锁定：{{fields}}"
     },
     "config": {
@@ -612,7 +612,7 @@
   },
   "annotations": {
     "title": "标注",
-    "subtitle": "人工修正会覆盖模型结果并锁定字段；确认后用作示例或评测",
+    "subtitle": "复核或修正后会锁定字段。另行确认用途后，标注可用作示例或评测用例。",
     "loading": "正在加载标注…",
     "menu": "修正",
     "menuOf": "修正{{part}}",
@@ -622,6 +622,8 @@
     "before": "修正前：",
     "after": "修正后：",
     "pending": "待确认",
+    "pendingPurpose": "待确认用途",
+    "categoryAccepted": "已确认分类正确 · {{category}}",
     "usedAs": "用作{{purpose}}",
     "purposes": {
       "example": "示例",
@@ -646,8 +648,8 @@
       "all": "全部（{{count}}）"
     },
     "empty": {
-      "admin": "还没有修正。点击模型结果旁的铅笔，或摘要和展开邮件上的「修正」菜单即可修正。",
-      "viewer": "还没有修正。管理员可以修正这个会话的结果。"
+      "admin": "还没有标注。点击模型结果旁的铅笔可复核类别或修正字段，也可以使用摘要和邮件上的「修正」菜单。",
+      "viewer": "还没有标注。管理员可以复核或修正这个会话的结果。"
     },
     "values": {
       "none": "无",
@@ -656,6 +658,14 @@
     },
     "dialog": {
       "title": "修正{{field}}",
+      "reviewCategory": "复核类别",
+      "currentCategory": "当前类别",
+      "reviewedCategory": "复核后的类别",
+      "accept": "确认分类正确",
+      "acceptEffect": "确认后将锁定当前类别，重新处理时仍会保留。本次确认不计入修正率。",
+      "acceptPlaceholder": "例如，已核对邮件，分类与客户诉求一致",
+      "alreadyReviewed": "当前类别已经过人工复核并锁定。如需修正，请选择其他类别。",
+      "accepted": "已确认分类正确。",
       "message": "来自 {{sender}} 的邮件 · {{date}}",
       "current": "当前值",
       "value": "修正后的值",
@@ -708,13 +718,15 @@
     "withdraw": {
       "action": "撤回确认",
       "title": "撤回这条确认？",
-      "description": "修正仍然生效，但不再用作{{purpose}}。",
+      "description": "标注仍然生效，但不再用作{{purpose}}。",
       "ok": "撤回",
       "done": "已撤回确认。"
     },
     "revoke": {
       "action": "撤销",
       "title": "撤销这条标注？",
+      "acceptEffect": "撤销后会解除类别锁定，恢复之前的复核状态。",
+      "acceptDone": "已撤销分类确认。",
       "description": "被它覆盖的结果会恢复，字段解除锁定。",
       "ok": "撤销",
       "done": "已撤销对{{field}}的修正。"
@@ -1004,7 +1016,7 @@
       "unclassified": "模型没有给出类别。选择正确的类别即可完成复核。",
       "invalid_output": "模型输出两次都没通过校验。手动设置类别即可完成复核。",
       "possible_marketing": "过滤规则保留了这些邮件，但模型认为是广告。标注是否为广告即可完成复核。",
-      "example_disagreement": "类别与一条未提供给模型的相似已确认样例不一致。修正类别即可完成复核。",
+      "example_disagreement": "类别与未提供给模型的相似已确认样例不一致。请确认或修正当前类别。",
       "unknown_group": "客户邮件没有到达任何已登记的 Group。为邮件指定 Group 即可完成复核。",
       "restricted": "这些邮件不进入模型，由人工分类。",
       "license_review": "核对原始来信，在会话详情里选择 License 处理方式。"
@@ -1025,11 +1037,11 @@
       "license_review": "License 待核实"
     },
     "settle": {
-      "low_confidence": "修正类别即可完成复核",
+      "low_confidence": "确认或修正当前类别",
       "unclassified": "选择类别即可完成复核",
       "invalid_output": "设置类别即可完成复核",
       "possible_marketing": "标注是否为广告即可完成复核",
-      "example_disagreement": "修正类别即可完成复核",
+      "example_disagreement": "确认或修正当前类别",
       "unknown_group": "为邮件指定 Group 即可完成复核",
       "restricted": "手动设置类别即可完成复核",
       "license_review": "核实 License 请求"
@@ -1054,7 +1066,7 @@
     "error": "复核队列加载失败",
     "empty": {
       "title": "暂无待复核的会话",
-      "hint": "所有已分类会话的置信度都足够，且都属于已知 Group。下次分类运行后，新的待复核会话会出现在这里。",
+      "hint": "当前没有待处理的复核项。后续需要人工核对的会话会出现在这里。",
       "action": "浏览全部会话",
       "filtered": "这里没有待复核的会话",
       "filteredHint": "可以换一个原因或 Group。"
@@ -1146,7 +1158,7 @@
       "viewerHint": "只有管理员可以确认标注。",
       "columns": {
         "thread": "会话",
-        "correction": "修正",
+        "correction": "标注内容",
         "reason": "原因",
         "created": "标注时间"
       },
@@ -1470,7 +1482,7 @@
         "changes": "变更"
       },
       "noChanges": "没有差异",
-      "locked": "已被标注修正，应用时保留当前值。",
+      "locked": "已通过标注锁定，应用时保留当前值。",
       "fields": {
         "category": "类别",
         "confidence": "置信度",
@@ -1996,6 +2008,7 @@
       "category_archived": "该类别已经归档。",
       "category_order": "类别列表已发生变化，请刷新后重试。",
       "category_inactive": "该类别不在当前激活的配置中，不能在这里使用。",
+      "category_review_stale": "分类结果已更新或已被复核，请关闭弹窗后重新核对。",
       "category_unknown": "该类别不存在。",
       "name_taken": "已有客户使用这个名称。",
       "domain_taken": "其中有域名已属于其他客户。",

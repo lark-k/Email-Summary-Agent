@@ -193,12 +193,23 @@ future syncs keep using the active snapshot until a gated activation.
 ### Field annotations
 
 Both roles can read the paged history at `GET /api/threads/{id}/annotations`. Only admins
-can create a correction with `POST /api/threads/{id}/annotations`, or withdraw the active
-correction with `POST /api/annotations/{id}/revoke`.
+can create an annotation with `POST /api/threads/{id}/annotations` or withdraw an active
+annotation with `POST /api/annotations/{id}/revoke`.
 
 ```json
-{"stage": "classification", "field": "category", "value": "quote_extend", "reason": "Customer requests renewal"}
+{"stage": "classification", "field": "category", "action": "accept", "value": "quote_extend", "expected_updated_at": "2026-11-12T02:31:00Z"}
 ```
+
+For category reviews, send the displayed category code with `action: "accept"` to
+confirm it or a different code with `action: "correct"`. Copy `classification.updated_at`
+from the thread detail into `expected_updated_at`. A version mismatch, a conflicting
+decision or a repeated acceptance returns `409 category_review_stale`. Clients that
+omit the action retain the existing correction behavior.
+
+Accepting a category locks it and resolves its review flags while preserving confidence,
+model scores, priority and independent License decisions. Other review reasons stay open.
+History and JSONL exports include the action. Acceptances do not increase the weekly
+correction rate. Both actions require separate confirmation for example or evaluation use.
 
 | Stage | Fields |
 | --- | --- |
