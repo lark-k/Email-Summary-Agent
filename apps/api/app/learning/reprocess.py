@@ -40,6 +40,7 @@ from app.llm import (
 from app.models import Category, Classification, EffectiveConfig, Message, ReprocessProposal, Thread
 from app.models.enums import CategoryCode, Signal
 from app.pipeline.classify import ClassificationPolicy, customer_messages
+from app.pipeline.coordination import category_code, category_confidence, platform_review_flags
 
 logger = structlog.get_logger(__name__)
 
@@ -245,11 +246,11 @@ def apply_proposal(session: Session, proposal_id: int) -> Classification:
     if "category" not in (row.locked_fields or ()):
         row.platform_result = (proposal.proposed.get("predictions") or {}).get("platform")
         if row.platform_result is not None:
-            reasons = [r for r in (row.review_reasons or []) if r != "low_confidence"]
-            if row.platform_result["reasons"]:
-                reasons.append("low_confidence")
-            row.review_reasons = reasons
-            row.needs_review = bool(reasons)
+            displayed = next((c for c, cid in categories.items() if cid == row.category_id), None)
+            row.review_reasons = platform_review_flags(
+                row.platform_result, displayed, row.review_reasons or []
+            )
+            row.needs_review = bool(row.review_reasons)
     if proposal.effective_config_id is not None:
         config = session.get(EffectiveConfig, proposal.effective_config_id)
         row.effective_config_id = proposal.effective_config_id
@@ -336,7 +337,6 @@ def _save_proposal(
     proposal.classified_message_id = _latest_customer_id(thread)
     proposal.proposed = _proposed(result)
     if result.predictions:
-        from app.pipeline.coordination import category_code, category_confidence
         from app.pipeline.workflows import platform_scores
 
         proposal.proposed["predictions"] = result.predictions

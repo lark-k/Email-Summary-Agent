@@ -1,6 +1,8 @@
 """Exercise both workflows through the existing ingestion, API and snapshot boundaries."""
 
 from collections import Counter
+from importlib import import_module
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -13,6 +15,7 @@ from app.learning.configs import active_config, ensure_active, save_snapshot, wo
 from app.learning.reprocess import apply_proposal, reprocess_range
 from app.llm import ClassifierError, FakeLLM, LLMError
 from app.models import (
+    Annotation,
     ConfigAudit,
     ConfigState,
     EffectiveConfig,
@@ -144,7 +147,7 @@ def test_independent_results(db_session, active, models, platform, intent, categ
     assert detail.platform.fit == 0.85
     assert [c.probability for c in detail.category_scores[:3]] == [0.8, 0.1, 0.1]
     assert [c.code for c in detail.category_scores[1:3]] == ["quote_extend", "quote_new"]
-    assert detail.needs_review == (platform == "unclassified")
+    assert detail.needs_review == (category == "unclassified")
     assert run(db_session, active).cached == 1
     assert len(tasks(db_session)) == expected
 
@@ -172,9 +175,134 @@ def test_tentative_category_checks_separate_requests(
     detail = thread_detail(db_session, tid)
     assert detail.category == expected
     assert detail.platform.reasons == ["insufficient_evidence"]
-    assert detail.needs_review and tid in queued_thread_ids(db_session)
+    assert detail.needs_review == (expected == platform)
+    assert (tid in queued_thread_ids(db_session)) == detail.needs_review
     assert detail.category_scores[0].code == platform
     assert detail.license.intent == "reset" and len(tasks(db_session)) == 1
+
+
+@pytest.mark.parametrize(
+    ("intent", "category"),
+    [
+        ("activation", "tech_support_activation"),
+        ("reset", "tech_support_reset"),
+        ("trial", "free_trial_new"),
+    ],
+)
+def test_coordination_settles_only_the_platform_category(
+    api, db_session, active, models, intent, category
+):
+    sign_in(api, db_session)
+    models.platform, models.license, models.automatic = "inquiry", intent, False
+    (tid,) = prepare(
+        db_session, quote(subject="License request", body_text="Please help with my license.")
+    )
+    report = run(db_session, active)
+    assert report.needs_review == 0 and not report.by_review_reason
+    assert db_session.scalar(select(Annotation)) is None
+    detail = api.get(f"/api/threads/{tid}").json()
+    assert detail["category"] == category
+    assert detail["platform"]["original_code"] == "inquiry"
+    assert detail["platform"]["reasons"] == ["insufficient_evidence"]
+    assert not detail["platform"]["automatic"] and detail["platform"]["coordinated"]
+    assert detail["confidence"] is None
+    assert detail["category_scores"][0] == {"code": "inquiry", "probability": 0.8}
+    assert detail["classification"]["locked_fields"] == []
+    assert detail["classification"]["review_reasons"] == []
+    assert not detail["needs_review"]
+    assert api.get("/api/threads?needs_review=true").json()["total"] == 0
+    assert api.get("/api/threads").json()["items"][0]["id"] == tid
+    queue = api.get("/api/review").json()
+    assert queue["total"] == queue["counts"]["low_confidence"] == 0
+    assert detail["license"]["status"] == "pending" and len(tasks(db_session)) == 1
+
+
+def test_new_request_after_coordination_can_need_review_again(db_session, active, models):
+    models.platform, models.license, models.automatic = "inquiry", "reset", False
+    (tid,) = prepare(db_session, quote(body_text="Please reset my license."))
+    run(db_session, active)
+    assert tid not in queued_thread_ids(db_session)
+    models.platform, models.license = "quote_extend", "renew"
+    prepare(db_session, reply("<new@x>", at(3, 12), "<q@x>", body_text="Please quote renewal."))
+    run(db_session, active)
+    detail = thread_detail(db_session, tid)
+    assert detail.license.status == "pending" and not detail.platform.coordinated
+    assert detail.needs_review and tid in queued_thread_ids(db_session)
+
+
+def test_coordinated_sample_still_needs_audit(db_session, active, models):
+    models.platform, models.license = "unclassified", "trial"
+    models.low, models.sample = True, 0.01
+    (tid,) = prepare(db_session, quote(body_text="Trial license"))
+    run(db_session, active)
+    detail = thread_detail(db_session, tid)
+    assert detail.platform.coordinated and detail.platform.reasons == ["low_match_sample"]
+    assert detail.needs_review and tid in queued_thread_ids(db_session)
+
+
+@pytest.fixture
+def lab_reconcile(monkeypatch):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[3] / "integrations/license-lab")
+    )
+    return import_module("reconcile").reconcile
+
+
+@pytest.mark.parametrize("remaining", [[], ["invalid_output", "restricted"]])
+def test_refresh_existing_coordination_only_changes_flags(
+    db_session, active, models, lab_reconcile, remaining
+):
+    models.platform, models.automatic = "inquiry", False
+    (tid,) = prepare(db_session, quote(source_ref="/fixtures/trial.eml"))
+    run(db_session, active)
+    row = classification(db_session, tid)
+    row.review_reasons, row.needs_review = ["low_confidence", *remaining], True
+    db_session.flush()
+    before = thread_detail(db_session, tid)
+    evidence = row.platform_result.copy()
+    assert lab_reconcile(db_session, review_only=True)["fixture"]["review_changes"] == 1
+    assert row.review_reasons == ["low_confidence", *remaining]
+    refresh = lab_reconcile(db_session, apply=True, review_only=True)
+    assert refresh["fixture"]["review_changes"] == 1
+    db_session.flush()
+    db_session.expire_all()
+    after = thread_detail(db_session, tid)
+    assert after.classification.review_reasons == remaining
+    assert after.needs_review == bool(remaining) == (tid in queued_thread_ids(db_session))
+    assert row.platform_result == evidence
+    assert after.category == before.category and after.summary_zh == before.summary_zh
+    assert after.license == before.license and len(tasks(db_session)) == 1
+    assert db_session.scalar(select(Annotation)) is None
+    assert lab_reconcile(db_session, apply=True, review_only=True)["fixture"]["changes"] == 0
+    assert models.calls == {"license": 1, "platform": 1}
+
+
+@pytest.mark.parametrize("change", ["category", "lock", "config", "message", "license"])
+def test_refresh_skips_stale_or_locked_coordination(
+    db_session, active, models, lab_reconcile, change
+):
+    models.platform, models.automatic = "inquiry", False
+    (tid,) = prepare(db_session, quote(source_ref="/fixtures/trial.eml"))
+    run(db_session, active)
+    row = classification(db_session, tid)
+    row.review_reasons, row.needs_review = ["low_confidence"], True
+    if change == "category":
+        row.category_id = None
+    elif change == "lock":
+        row.locked_fields = ["category"]
+    elif change == "config":
+        other = save_snapshot(db_session, working_snapshot(db_session, SETTINGS))
+        assert other.id != active.id
+        db_session.get_one(LicenseDecision, tid).effective_config_id = other.id
+    elif change == "message":
+        prepare(db_session, reply("<new@x>", at(3, 12), "<q@x>", source_ref="/fixtures/new.eml"))
+    else:
+        decision = db_session.get_one(LicenseDecision, tid)
+        decision.details = {**decision.details, "reviewed": True}
+    db_session.flush()
+    refresh = lab_reconcile(db_session, apply=True, review_only=True)
+    assert refresh["fixture"]["changes"] == 0
+    assert row.needs_review and row.review_reasons == ["low_confidence"]
 
 
 @pytest.mark.parametrize("score", [-1.1, -1.4])
@@ -237,14 +365,16 @@ def test_coordination_respects_platform_category_policy(db_session, models, poli
 
 @pytest.mark.parametrize("failed", ["platform", "license"])
 def test_transient_failure_coordinates_same_message_on_retry(db_session, active, models, failed):
-    models.platform, models.license = "inquiry", "reset"
+    models.platform, models.license, models.automatic = "inquiry", "reset", False
     models.fail = {failed}
     (tid,) = prepare(db_session, quote(body_text="Transfer my license to this device."))
     run(db_session, active)
+    assert (tid in queued_thread_ids(db_session)) == (failed == "license")
     models.fail.clear()
     run(db_session, active)
     detail = thread_detail(db_session, tid)
     assert detail.category == "tech_support_reset"
+    assert not detail.needs_review and tid not in queued_thread_ids(db_session)
     assert detail.summary_zh.startswith("技术支持（重置）")
     assert detail.platform.original_code == "inquiry"
     assert models.calls == {
@@ -419,7 +549,7 @@ def test_confirming_category_preserves_license_workflow(
     (tid,) = prepare(db_session, quote(body_text=request_text))
     run(db_session, active)
     before = thread_detail(db_session, tid)
-    assert before.category == category and before.needs_review
+    assert before.category == category and before.needs_review == (intent == "renew")
     task_ids = [task.id for task in tasks(db_session)]
     response = api.post(
         f"/api/threads/{tid}/annotations",
@@ -438,6 +568,12 @@ def test_confirming_category_preserves_license_workflow(
     assert [task.id for task in tasks(db_session)] == task_ids
     items = api.get("/api/review").json()["items"]
     assert [reason for item in items for reason in item["reasons"]] == remaining
+    revoke = api.post(f"/api/annotations/{response.json()['id']}/revoke")
+    assert revoke.status_code == 200
+    restored = api.get(f"/api/threads/{tid}").json()
+    assert restored["needs_review"] == before.needs_review
+    assert restored["classification"]["locked_fields"] == []
+    assert [task.id for task in tasks(db_session)] == task_ids
 
 
 def test_independent_review_and_filters(api, db_session, active, models):
@@ -574,7 +710,7 @@ def test_viewer_cannot_change_routing(api, db_session):
 
 
 def test_rerun_never_dispatches_even_when_applied(db_session, active, models):
-    models.platform = "inquiry"
+    models.platform, models.automatic = "inquiry", False
     (tid,) = prepare(db_session, quote())
     (proposal,) = reprocess_range(
         db_session,
@@ -590,6 +726,8 @@ def test_rerun_never_dispatches_even_when_applied(db_session, active, models):
     assert proposal.proposed["confidence"] is None
     apply_proposal(db_session, proposal.id)
     assert thread_detail(db_session, tid).platform.original_code == "inquiry"
+    assert not thread_detail(db_session, tid).needs_review
+    assert tid not in queued_thread_ids(db_session)
     assert classification(db_session, tid).platform_result["model"] == Platform().models[0].version
     assert db_session.get(LicenseDecision, tid) is None
     assert tasks(db_session) == []

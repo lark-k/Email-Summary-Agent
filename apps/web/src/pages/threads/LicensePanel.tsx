@@ -23,27 +23,18 @@ function agentDetailsUrl(base: string, ticket: string) {
   return url.href;
 }
 
-export function DecisionReasons({
-  reasons,
-  coordinated = false,
-}: {
-  reasons: string[];
-  coordinated?: boolean;
-}) {
+export function DecisionReasons({ reasons }: { reasons: string[] }) {
   const { t } = useTranslation();
   if (!reasons.length) return null;
   return (
     <div className={styles.review}>
-      {reasons.map((reason) => {
-        const key = coordinated && reason === 'insufficient_evidence' ? 'category_review' : reason;
-        return (
-          <div key={reason}>
-            {Object.hasOwn(en.routing.reasons, key)
-              ? t(`routing.reasons.${key as Reason}`)
-              : reason}
-          </div>
-        );
-      })}
+      {reasons.map((reason) => (
+        <div key={reason}>
+          {Object.hasOwn(en.routing.reasons, reason)
+            ? t(`routing.reasons.${reason as Reason}`)
+            : reason}
+        </div>
+      ))}
     </div>
   );
 }

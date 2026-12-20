@@ -132,12 +132,12 @@ function ModelOutput({
         )}
         {row && <Row label={t('threadDetail.model.source')}>{t(`sources.${row.source}`)}</Row>}
       </dl>
-      {thread.platform && !row?.locked_fields.includes('category') && (
-        <DecisionReasons
-          reasons={thread.platform.reasons}
-          coordinated={thread.platform.coordinated}
-        />
-      )}
+      {/* Original platform evidence can outlive the actionable category review. */}
+      {thread.platform &&
+        row?.review_reasons.includes('low_confidence') &&
+        !row.locked_fields.includes('category') && (
+          <DecisionReasons reasons={thread.platform.reasons} />
+        )}
       {row && row.review_reasons.some((r) => r !== 'low_confidence' || !thread.platform) && (
         <div className={styles.review}>
           <strong>{t('threads.needsReview')}</strong>

@@ -142,13 +142,46 @@ describe('thread detail page', () => {
     const model = within(await screen.findByRole('region', { name: 'Model output' }));
     expect(model.getByText('Tech support(reset)')).toBeInTheDocument();
     expect(model.getByText('License requests')).toBeInTheDocument();
-    expect(
-      model.getByText(/category based on License intent still needs review/i),
-    ).toBeInTheDocument();
+    expect(model.queryByText(/still needs review|automatic classification rules/i)).toBeNull();
+    expect(screen.queryByText('Needs review')).toBeNull();
     expect(await model.findByText('Quote( Extend)')).toBeInTheDocument();
     const chart = within(screen.getByRole('group', { name: 'Platform probabilities' }));
     expect(chart.getByText('35%')).toBeInTheDocument();
     expect(chart.queryByText('Tech support(reset)')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['invalid_output', 'insufficient_evidence', 'The model output was invalid'],
+    ['low_confidence', 'low_match_sample', 'This low-match conversation was sampled for review.'],
+  ])('keeps %s visible after License coordination', async (flag, reason, message) => {
+    api(() =>
+      jsonResponse(
+        threadDetail({
+          needs_review: true,
+          category: 'tech_support_reset',
+          category_name: 'Tech support(reset)',
+          confidence: null,
+          classification: {
+            ...threadDetail().classification!,
+            confidence: null,
+            review_reasons: [flag],
+          },
+          platform: {
+            model: 'platform-bundle',
+            provider: 'f94',
+            fit: 0.92,
+            automatic: false,
+            reasons: [reason],
+            coordinated: true,
+            original_code: 'inquiry',
+          },
+        }),
+      ),
+    );
+    renderApp('/threads/7');
+    const model = within(await screen.findByRole('region', { name: 'Model output' }));
+    expect(model.getByText(message)).toBeInTheDocument();
+    expect(model.queryByText(/still needs review|automatic classification rules/i)).toBeNull();
   });
 
   it('shows the model output, configuration and timeline', async () => {
