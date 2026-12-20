@@ -21,13 +21,14 @@ from app.pipeline.coordination import (
     category_code,
     category_confidence,
     coordinate,
+    platform_review_flags,
 )
 from app.pipeline.priority import BoostRules, prioritize_threads
 from app.pipeline.workflow_config import Workflows
 from app.pipeline.workflows import decision
 
 
-def reconcile(session, *, apply=False):
+def reconcile(session, *, apply=False, review_only=False):
     effective = active_config(session)
     if not effective or effective.snapshot["model"]["llm_provider"] != "fake":
         raise RuntimeError("Expected the offline lab configuration")
@@ -50,9 +51,16 @@ def reconcile(session, *, apply=False):
             selectinload(Thread.messages).selectinload(Message.group_links),
         )
         .order_by(Thread.id)
+        .execution_options(populate_existing=True)
     )
+    if review_only:
+        query = query.where(
+            Classification.platform_result["coordinated_code"].astext.is_not(None),
+            Classification.platform_result["reasons"] == ["insufficient_evidence"],
+            Classification.review_reasons.contains(["low_confidence"]),
+        )
     if apply:
-        query = query.with_for_update(of=Thread)
+        query = query.with_for_update(of=(Thread, Classification))
 
     changed = []
     counts = {"archive": Counter(), "fixture": Counter()}
@@ -78,11 +86,12 @@ def reconcile(session, *, apply=False):
             or license_row.message_id != posts[-1].id
             or row.effective_config_id != effective.id
             or license_row.effective_config_id != effective.id
+            or license_row.intent != license_row.details.get("code")
             or any(m.cleaned_body is None or m.bodies_expired_at for m in posts)
         ):
             stats["skipped"] += 1
             continue
-        if row.category_id != categories[category_code(raw)]:
+        if row.category_id != categories.get(category_code(raw)):
             stats["skipped"] += 1
             continue
         request = ClassificationRequest(
@@ -92,13 +101,26 @@ def reconcile(session, *, apply=False):
             processing_config=effective.snapshot,
         )
         result = coordinate(raw, license_row.details, request, workflows.platform)
-        if category_code(result) == category_code(raw):
+        code = category_code(result)
+        category_changed = code != category_code(raw)
+        if review_only and (category_changed or "coordinated_code" not in result):
+            stats["skipped"] += 1
+            continue
+        flags = platform_review_flags(result, code, row.review_reasons)
+        review_changed = flags != row.review_reasons
+        if not category_changed and not review_changed:
             stats["already_applied" if "coordinated_code" in raw else "preserved"] += 1
             continue
-        code = category_code(result)
         stats[code] += 1
         stats["changes"] += 1
+        if review_changed:
+            stats["review_changes"] += 1
         if not apply:
+            continue
+        if review_changed:
+            row.review_reasons = flags
+            row.needs_review = bool(flags)
+        if not category_changed:
             continue
 
         # Only refresh a generated title when it still exactly matches the old one.
@@ -123,6 +145,11 @@ def reconcile(session, *, apply=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="Commit the changes to the lab")
+    parser.add_argument(
+        "--review-only",
+        action="store_true",
+        help="Only clear redundant review flags on verified, already coordinated categories",
+    )
     args = parser.parse_args()
     settings = get_settings()
     if (
@@ -137,7 +164,7 @@ def main():
     with factory.begin() as session:
         if not args.apply:
             session.execute(text("SET TRANSACTION READ ONLY"))
-        counts = reconcile(session, apply=args.apply)
+        counts = reconcile(session, apply=args.apply, review_only=args.review_only)
     print(json.dumps({"applied": args.apply, **counts}, sort_keys=True))
 
 

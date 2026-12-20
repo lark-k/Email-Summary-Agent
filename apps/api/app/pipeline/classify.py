@@ -36,6 +36,7 @@ from app.llm import (
 from app.models import Category, Classification, EffectiveConfig, LicenseDecision, Message, Thread
 from app.models.category import UNCLASSIFIED_CODE
 from app.models.enums import ResultSource, ReviewReason, SenderKind, Signal
+from app.pipeline.coordination import category_code, category_confidence, platform_review_flags
 
 # Below this, the yes-or-no "does any business category fit?" answer means unclassified.
 FIT_THRESHOLD = 0.70
@@ -426,8 +427,6 @@ def _store(
         row.platform_result = platform
         if platform is not None:
             # A malformed summary cannot erase a valid independent classification.
-            from app.pipeline.coordination import category_code, category_confidence
-
             values.update(
                 category_id=category_ids[category_code(platform)],
                 confidence=category_confidence(platform),
@@ -442,8 +441,8 @@ def _store(
             setattr(row, name, value)
 
     reasons = [r.value for r in result.review_reasons] if result else []
-    if platform is not None and platform["reasons"]:
-        reasons.append(ReviewReason.LOW_CONFIDENCE.value)
+    if platform is not None and "category" not in locked:
+        reasons = platform_review_flags(platform, category_code(platform), reasons)
     if output is not None:
         if (
             platform is None

@@ -1,7 +1,7 @@
 """Choose a business category from two decisions for the same customer messages.
 
-The platform prediction stays intact, including its review flags and probability
-distribution. Only the category used for the summary, filters and digests can change.
+Keep the platform's original reasons and probabilities for audit. Derive the
+review flag separately for the category actually used in the summary and filters.
 """
 
 import re
@@ -9,7 +9,7 @@ from typing import Any
 
 from app.llm import ClassificationRequest
 from app.models.category import UNCLASSIFIED_CODE
-from app.models.enums import CategoryCode
+from app.models.enums import CategoryCode, ReviewReason
 from app.pipeline.workflow_config import Platform
 
 # Only intents with an exact counterpart in the platform catalog can set the
@@ -127,6 +127,27 @@ def coordinate(
 
 def category_code(platform: dict[str, Any]) -> str:
     return platform.get("coordinated_code", platform["code"])
+
+
+def platform_review_flags(
+    platform: dict[str, Any], category: str | None, existing: list[str]
+) -> list[str]:
+    """Replace only the category flag, keeping the original prediction intact.
+
+    coordinate() sets coordinated_code after checking both predictions for the
+    same request. A dispatch or a matching label alone is insufficient.
+    """
+    reasons = platform["reasons"]
+    resolved = (
+        reasons == ["insufficient_evidence"]
+        and category in LICENSE_CATEGORIES.values()
+        and category == platform.get("coordinated_code")
+        and category != platform["code"]
+    )
+    low = ReviewReason.LOW_CONFIDENCE.value
+    if reasons and not resolved:
+        return existing if low in existing else [*existing, low]
+    return [reason for reason in existing if reason != low]
 
 
 def category_confidence(platform: dict[str, Any]) -> float | None:

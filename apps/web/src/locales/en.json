@@ -2160,7 +2160,6 @@
       "manual_review": "This category requires human review.",
       "low_match_sample": "This low-match conversation was sampled for review.",
       "insufficient_evidence": "The evidence does not meet the automatic classification rules.",
-      "category_review": "The platform prediction was uncertain. The category based on License intent still needs review.",
       "below_threshold": "The score fell below the threshold for this category.",
       "invoice_or_renewal": "Check whether the customer wants to extend a license or only needs an invoice.",
       "reset_target": "Confirm whether the customer wants a device binding reset or a password reset.",

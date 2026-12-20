@@ -60,7 +60,18 @@ docker compose --env-file .lab/env run --rm -T --no-deps replay
 docker compose --env-file .lab/env run --rm -T --no-deps -e PYTHONPATH=/app -v ./reconcile.py:/lab/reconcile.py:ro replay python /lab/reconcile.py
 ```
 
-会话列表、筛选和摘要使用协调后的类别。详情中列出平台原判和类别依据。前三项概率保留平台原始值，跨模型得出的主类别没有校准概率。平台复核标记和 License 审批进度各自保留。
+会话列表、筛选和摘要使用协调后的类别。详情中列出平台原判和类别依据。前三项概率保留平台原始值，跨模型得出的主类别没有校准概率。类别已协调时，单独的原判证据不足不再要求人工标注。极低匹配抽查、其他独立原因和 License 审批进度照常保留。
+
+### 仅刷新已协调会话的复核标记
+
+在本目录使用更新后的 API 镜像，先预览存量数据，再核对 `archive` 与 `fixture` 的 `review_changes` 数量和类别分布。确认后执行第二条命令，再次预览应无待更新记录。
+
+```powershell
+docker compose --env-file .lab/env run --rm -T --no-deps -e PYTHONPATH=/app -v ./reconcile.py:/lab/reconcile.py:ro replay python /lab/reconcile.py --review-only
+docker compose --env-file .lab/env run --rm -T --no-deps -e PYTHONPATH=/app -v ./reconcile.py:/lab/reconcile.py:ro replay python /lab/reconcile.py --review-only --apply
+```
+
+该模式仅处理当前配置、最新有效客户来信和已展示类别都与重新核对的协调结果一致，且原判只有 `insufficient_evidence` 的记录。它移除多余的 `low_confidence` 并根据其余原因更新待复核标记。保留类别、摘要、原始证据、人工锁定和派发任务。刷新复核队列后，可在「会话」中核对已退出队列的会话。
 
 ## 接口和审批
 

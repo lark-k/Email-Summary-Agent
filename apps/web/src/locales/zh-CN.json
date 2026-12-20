@@ -2160,7 +2160,6 @@
       "manual_review": "该类别已设置为人工复核。",
       "low_match_sample": "该会话业务匹配度极低，已被抽中复核。",
       "insufficient_evidence": "证据不足，暂不自动确认类别。",
-      "category_review": "平台原判证据不足，当前类别按 License 请求显示，仍需复核。",
       "below_threshold": "得分低于该类别的门槛。",
       "invoice_or_renewal": "请核实客户是否要求延长授权，还是只需开具发票。",
       "reset_target": "请核实客户要重置授权绑定还是账号密码。",

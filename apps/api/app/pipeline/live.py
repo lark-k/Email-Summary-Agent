@@ -121,13 +121,17 @@ def run_workflows(
             previous = record_decision(session, thread, latest.id, effective.id, result)
 
     if prediction is not None:
+        # Revalidate cached coordination too. A retry may no longer have a
+        # matching, accepted License decision for this message and snapshot.
+        license_result = None
         if (
             previous is not None
             and previous.message_id == latest.id
             and previous.effective_config_id == effective.id
             and previous.status in {"pending", "dispatched"}
         ):
-            prediction = coordinate(prediction, previous.details, request, workflows.platform)
+            license_result = previous.details
+        prediction = coordinate(prediction, license_result, request, workflows.platform)
         if not platform_pending and "coordinated_code" not in prediction:
             return
     elif not (locked and platform_pending):
