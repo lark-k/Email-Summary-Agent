@@ -3,11 +3,49 @@
   container-type: inline-size;
 }
 
+.views {
+  max-width: 100%;
+  padding: 3px;
+}
+
+.views .reasonOption {
+  font-weight: 600;
+}
+
+.views .reasonCount {
+  min-width: 36px;
+}
+
+.views :global(.ant-segmented-item-selected) {
+  color: var(--color-primary);
+}
+
+.views :global(.ant-segmented-item-selected) .reasonCount {
+  background: var(--color-primary-soft);
+}
+
+.breakdown {
+  order: 1;
+  flex-basis: 100%;
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.reasonSelect,
+.reasonScroller {
+  order: 2;
+}
+
 .reasonSelect {
   width: 240px;
 }
 
 .reasonScroller {
+  flex-basis: 100%;
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
@@ -53,6 +91,7 @@
 }
 
 .groupSelect {
+  margin-inline-start: auto;
   width: 190px;
 }
 
@@ -281,6 +320,20 @@
   --accent: #0284c7;
 }
 
+.chip[data-reason='low_match_sample'] {
+  --accent: var(--color-primary);
+  min-height: 23px;
+  height: auto;
+  padding-block: 2px;
+  line-height: 1.4;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+.chip svg {
+  flex-shrink: 0;
+}
+
 .chipValue {
   padding-inline-start: 5px;
   border-inline-start: 1px solid color-mix(in srgb, var(--accent) 25%, #fff);
@@ -385,7 +438,54 @@
   color: var(--color-muted);
 }
 
+@container (max-width: 900px) {
+  /* Keep the breakdown directly under the views when the filters wrap. */
+  .breakdown,
+  .reasonSelect {
+    order: 0;
+  }
+
+  .groupSelect {
+    margin-inline-start: 0;
+  }
+}
+
 @container (max-width: 630px) {
+  .views {
+    width: 100%;
+  }
+
+  .views :global(.ant-segmented-item) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .views :global(.ant-segmented-item-label) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 6px 3px;
+  }
+
+  .views .reasonOption {
+    flex-direction: column;
+    height: 100%;
+    gap: 4px;
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: normal;
+    text-wrap: balance;
+  }
+
+  .views .reasonOption svg {
+    display: none;
+  }
+
+  .views .reasonCount {
+    margin-block-start: auto;
+  }
+
   .stacked .row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:

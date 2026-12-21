@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import ColumnElement, case, exists, false, func, or_, select
+from sqlalchemy import ColumnElement, case, exists, func, or_, select
 from sqlalchemy.orm import Session, load_only, selectinload
 
 from app.access import Access, can_see_thread, limit_threads, load_access, visible_messages
@@ -34,6 +34,7 @@ from app.admin.common import (
     threads_of_customer,
     threads_of_key_customers,
 )
+from app.admin.review_rules import QueueReason, QueueView, ReviewSet
 from app.core.errors import AppError, ErrorCode
 from app.learning.catalog import official_codes
 from app.models import (
@@ -169,6 +170,7 @@ class ThreadSummary(BaseModel):
     status: ThreadStatus
     # Not classified yet.
     pending: bool
+    # Mandatory queue work, including License verification but not a pure quality sample.
     needs_review: bool
     confidence: float | None
     category_scores: list[CategoryScore]
@@ -230,6 +232,8 @@ class ClassificationDetail(BaseModel):
 
 
 class ThreadDetail(ThreadSummary):
+    # True while the sampled category still needs confirmation, even alongside other work.
+    quality_sample: bool
     claimed_at: datetime | None
     first_message_at: datetime | None
     # The stored model output; None until the thread is classified.
@@ -296,6 +300,8 @@ def _summary_fields(
     names: dict[int, str],
     access: Access,
     score_codes: set[str] | None,
+    *,
+    needs_review: bool,
 ) -> dict[str, Any]:
     row = thread.classification
     license_row = thread.license_decision
@@ -334,7 +340,7 @@ def _summary_fields(
         "priority": (row.priority if row is not None else None) or DEFAULT_PRIORITY,
         "status": thread.status,
         "pending": row is None or row.category_id is None,
-        "needs_review": row.needs_review if row is not None else False,
+        "needs_review": needs_review,
         "confidence": row.confidence if row is not None else None,
         "category_scores": [
             score
@@ -370,6 +376,7 @@ def list_threads(
     paging: Paging,
     order_by: Sequence[ColumnElement[Any]] = LATEST_FIRST,
     access: Access,
+    needs_review: bool | None = None,
 ) -> Page[ThreadSummary]:
     base = limit_threads(
         select(Thread.id)
@@ -377,6 +384,9 @@ def list_threads(
         .where(Thread.last_customer_message_at.is_not(None), *conditions),
         access,
     )
+    if needs_review is not None:
+        pending = ReviewSet(session, access.unclassified_id, Thread.id.in_(base)).ids()
+        base = base.where(Thread.id.in_(pending) == needs_review)
     query = (
         select(Thread)
         .outerjoin(Classification, Classification.thread_id == Thread.id)
@@ -400,9 +410,23 @@ def list_threads(
     unclassified = _unclassified(session)
     names = _customer_names(session, threads)
     score_codes = _score_codes(session, access)
+    # On the unfiltered list, evaluate example disagreements only for this page.
+    pending_ids = set()
+    if needs_review is None and threads:
+        reviews = ReviewSet(session, unclassified.id, Thread.id.in_([t.id for t in threads]))
+        pending_ids = set(session.scalars(reviews.ids()))
     return paging.wrap(
         [
-            ThreadSummary(**_summary_fields(t, unclassified, names, access, score_codes))
+            ThreadSummary(
+                **_summary_fields(
+                    t,
+                    unclassified,
+                    names,
+                    access,
+                    score_codes,
+                    needs_review=needs_review if needs_review is not None else t.id in pending_ids,
+                )
+            )
             for t in threads
         ],
         count_rows(session, base),
@@ -430,8 +454,20 @@ def thread_detail(session: Session, thread_id: int, access: Access | None = None
     messages = visible_messages(thread.messages, access)
     allowed = None if access.unrestricted else access.group_ids
     score_codes = _score_codes(session, access)
+    reviews = ReviewSet(session, access.unclassified_id, Thread.id == thread_id)
+    flags = session.execute(
+        select(reviews.views[QueueView.PENDING], reviews.reasons[QueueReason.LOW_MATCH_SAMPLE])
+    ).one_or_none()
     return ThreadDetail(
-        **_summary_fields(thread, _unclassified(session), names, access, score_codes),
+        **_summary_fields(
+            thread,
+            _unclassified(session),
+            names,
+            access,
+            score_codes,
+            needs_review=flags[0] if flags else False,
+        ),
+        quality_sample=flags[1] if flags else False,
         claimed_at=thread.claimed_at,
         first_message_at=thread.first_message_at,
         classification=ClassificationDetail.model_validate(row) if row is not None else None,
@@ -554,8 +590,6 @@ def threads(
         conditions.append(Thread.license_decision.has(LicenseDecision.status == license_status))
     if license_intent:
         conditions.append(Thread.license_decision.has(LicenseDecision.intent == license_intent))
-    if needs_review is not None:
-        conditions.append(func.coalesce(Classification.needs_review, false()) == needs_review)
     reject_customer_clash(customer_id, unassigned)
     if customer_id is not None:
         get_customer(session, customer_id)
@@ -586,6 +620,7 @@ def threads(
         paging=paging,
         order_by=thread_order(sort, order),
         access=access,
+        needs_review=needs_review,
     )
 
 

@@ -1,14 +1,20 @@
-import type { QueueReason } from '@/api/review';
-import { QUEUE_REASONS } from '@/api/review';
+import type { QueueView } from '@/api/review';
+import { QUEUE_REASONS, QUEUE_VIEWS } from '@/api/review';
 import { oneOf, pageSizeOf, positive, writePaging } from '@/app/urlParams';
+
+// The two dedicated workflows already have an entry in the view switcher.
+export const FILTER_REASONS = QUEUE_REASONS.filter(
+  (reason) => reason !== 'license_review' && reason !== 'low_match_sample',
+);
 
 export interface ReviewFilters {
   /** Every reason when undefined. */
-  reason: QueueReason | undefined;
+  reason: (typeof FILTER_REASONS)[number] | undefined;
   groupId: number | undefined;
 }
 
 export interface ReviewListState extends ReviewFilters {
+  view: QueueView;
   page: number;
   pageSize: number;
 }
@@ -16,8 +22,13 @@ export interface ReviewListState extends ReviewFilters {
 export const NO_REVIEW_FILTERS: ReviewFilters = { reason: undefined, groupId: undefined };
 
 export function readReviewState(search: URLSearchParams): ReviewListState {
+  const reason = search.get('reason') ?? '';
+  const linkedView =
+    reason === 'license_review' ? 'license' : reason === 'low_match_sample' ? 'quality' : 'pending';
+  const view = oneOf([search.get('view') ?? ''], QUEUE_VIEWS)[0] ?? linkedView;
   return {
-    reason: oneOf([search.get('reason') ?? ''], QUEUE_REASONS)[0],
+    view,
+    reason: view === 'quality' ? undefined : oneOf([reason], FILTER_REASONS)[0],
     groupId: positive(search.get('group')),
     page: positive(search.get('page')) ?? 1,
     pageSize: pageSizeOf(search.get('size')),
@@ -26,7 +37,8 @@ export function readReviewState(search: URLSearchParams): ReviewListState {
 
 export function writeReviewState(state: ReviewListState): URLSearchParams {
   const search = new URLSearchParams();
-  if (state.reason) search.set('reason', state.reason);
+  if (state.view !== 'pending') search.set('view', state.view);
+  if (state.view !== 'quality' && state.reason) search.set('reason', state.reason);
   if (state.groupId) search.set('group', String(state.groupId));
   writePaging(search, state.page, state.pageSize);
   return search;

@@ -203,6 +203,24 @@ def test_weekly_rates_use_threads_that_became_visible(
     assert refused.json()["error"]["details"][0]["code"] == "week_not_monday"
 
 
+def test_samples_do_not_inflate_review_or_low_confidence_rates(
+    admin: TestClient, db_session: Session
+) -> None:
+    for name in ("sample", "mixed", "regular"):
+        tid = _classified(
+            db_session, f"<{name}@x>", needs_review=True, review_reasons=["low_confidence"]
+        )
+        row = classification(db_session, tid)
+        if name != "regular":
+            row.platform_result = {"reasons": ["low_match_sample"]}
+        if name == "mixed":
+            row.review_reasons = ["low_confidence", "possible_marketing"]
+    db_session.flush()
+    body = admin.get("/api/metrics/operations", params={"week": WEEK.isoformat()}).json()
+    assert (body["visible"], body["in_review"], body["low_confidence"]) == (3, 2, 1)
+    assert (body["review_rate"], body["low_confidence_share"]) == (0.6667, 0.3333)
+
+
 def test_category_acceptance_is_exported_but_not_counted_as_a_correction(
     admin: TestClient, db_session: Session
 ) -> None:

@@ -253,7 +253,7 @@
     },
     "review": {
       "title": "Review queue",
-      "description": "Threads most likely to be wrong, ranked for a human check."
+      "description": "Threads are ranked by risk. Pending includes License reviews. Quality samples are listed separately."
     },
     "dailyDigest": {
       "title": "Daily digest",
@@ -1008,8 +1008,27 @@
     }
   },
   "review": {
-    "total_one": "thread to review",
-    "total_other": "threads to review",
+    "views": {
+      "pending": "Pending",
+      "license": "License review",
+      "quality": "Quality sampling"
+    },
+    "breakdown": {
+      "pending": "{{pending}} pending in total · {{reviewOnly}} for {{review}} only · {{licenseOnly}} for License verification only · {{both}} for both checks",
+      "license": "{{license}} awaiting License verification · {{licenseOnly}} for verification only · {{both}} for verification and {{review}}",
+      "quality": "Distinct threads ({{total}}) · {{pending}} pending · {{quality}} for quality sampling only",
+      "category": "category review",
+      "general": "standard review",
+      "beforeFilter": "Before filtering by reason · {{summary}}"
+    },
+    "total": {
+      "pending_one": "thread to review",
+      "pending_other": "threads to review",
+      "license_one": "License request to verify",
+      "license_other": "License requests to verify",
+      "quality_one": "thread to sample",
+      "quality_other": "threads to sample"
+    },
     "hints": {
       "all": "A thread can have several review reasons. Filter by reason to correct the relevant field or review a License request.",
       "low_confidence": "The model was unsure of the category. Confirm or correct the category to settle them.",
@@ -1019,10 +1038,12 @@
       "example_disagreement": "The category disagrees with a similar confirmed example that was not shown to the model. Confirm or correct the current category.",
       "unknown_group": "Customer mail that reached no registered group. Assign its groups to settle them.",
       "restricted": "This mail is kept out of the model. A person classifies it.",
-      "license_review": "Check the customer request and choose a License action on the thread."
+      "license_review": "Check the customer request and choose a License action. Other unresolved reasons stay in Pending.",
+      "low_match_sample": "These threads were sampled for very low business fit. Confirm or correct the category. Samples do not count toward Pending."
     },
     "filters": {
       "label": "Review queue filters",
+      "view": "Review view",
       "reason": "Reason"
     },
     "allReasons": "All",
@@ -1034,7 +1055,8 @@
       "example_disagreement": "Example disagrees",
       "unknown_group": "Unknown group",
       "restricted": "Restricted",
-      "license_review": "License review"
+      "license_review": "License review",
+      "low_match_sample": "Very low business fit sample"
     },
     "settle": {
       "low_confidence": "Confirm or correct the current category",
@@ -1044,7 +1066,8 @@
       "example_disagreement": "Confirm or correct the current category",
       "unknown_group": "Assign groups to the message to settle it",
       "restricted": "Set the category by hand to settle it",
-      "license_review": "Review the License request"
+      "license_review": "Review the License request",
+      "low_match_sample": "Confirm or correct the category to complete the check"
     },
     "risk": {
       "high": "High",
@@ -1065,11 +1088,21 @@
     "view": "View",
     "error": "The review queue could not be loaded",
     "empty": {
-      "title": "Nothing to review",
-      "hint": "All reviews are complete. Threads that need your attention will appear here.",
+      "pending": {
+        "title": "Nothing to review",
+        "hint": "Threads that need your attention will appear here."
+      },
+      "license": {
+        "title": "No License requests to verify",
+        "hint": "License requests flagged by the platform will appear here."
+      },
+      "quality": {
+        "title": "No quality samples to check",
+        "hint": "Very low business fit samples will appear here when no other reviews are pending."
+      },
       "action": "Browse all threads",
       "filtered": "No threads to review here",
-      "filteredHint": "Try another reason or group."
+      "filteredHint": "Clear the filters to see all threads in this view."
     }
   },
   "optimization": {

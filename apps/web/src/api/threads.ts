@@ -161,6 +161,7 @@ export interface ClassificationDetail {
 }
 
 export interface ThreadDetail extends ThreadSummary {
+  quality_sample: boolean;
   claimed_at: string | null;
   first_message_at: string | null;
   /** The stored model output; null until the thread is classified. */
@@ -250,6 +251,10 @@ export function useLicenseReview(id: number, messageId: number) {
     mutationFn: (intent: LicenseIntent) =>
       api.put<ThreadDetail>(`/api/threads/${id}/license`, { message_id: messageId, intent }),
     onSuccess: (detail) => client.setQueryData(threadKeys.detail(id), detail),
-    onSettled: () => client.invalidateQueries({ queryKey: threadKeys.all }),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: threadKeys.all }),
+        client.invalidateQueries({ queryKey: ['metrics'] }),
+      ]),
   });
 }

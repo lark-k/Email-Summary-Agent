@@ -11,6 +11,7 @@ const NO_COUNTS: Record<QueueReason, number> = {
   unknown_group: 0,
   restricted: 0,
   license_review: 0,
+  low_match_sample: 0,
 };
 
 export function reviewItem(overrides: Partial<ReviewItem> = {}): ReviewItem {
@@ -51,6 +52,8 @@ export function reviewPage(
     total: items.length,
     page: 1,
     page_size: 20,
+    view_counts: { pending: items.length, license: counts.license_review ?? 0, quality: 0 },
+    license_with_other_review: 0,
     counts: { ...NO_COUNTS, ...counts },
   };
 }

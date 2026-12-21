@@ -14,7 +14,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.digest.periods import business_date, weekly_window
@@ -33,17 +33,24 @@ def week_containing(moment: datetime, tz: ZoneInfo) -> date:
     return today - timedelta(days=today.weekday())
 
 
-def thread_disagreements(session: Session) -> dict[int, float]:
+def thread_disagreements(session: Session, *scope: ColumnElement[bool]) -> dict[int, float]:
     """Threads whose category differs from an example that was not in the prompt.
 
     The retrieval uses the configuration that classified the thread, and skips the
     example ids stored on `examples_used`. A locked category is already settled.
     """
     active = active_config(session)
+    # Without a fallback example set, only load messages for threads whose own
+    # snapshot has examples. Most installations have no examples at all.
+    if active is None or active.example_set_version_id is None:
+        with_examples = select(EffectiveConfig.id).where(
+            EffectiveConfig.example_set_version_id.is_not(None)
+        )
+        scope = (*scope, Classification.effective_config_id.in_(with_examples))
     threads = session.scalars(
         select(Thread)
         .join(Classification, Classification.thread_id == Thread.id)
-        .where(Classification.category_id.is_not(None))
+        .where(Classification.category_id.is_not(None), *scope)
         .options(
             selectinload(Thread.messages).selectinload(Message.exclusion),
             selectinload(Thread.classification).selectinload(Classification.category),
@@ -82,6 +89,7 @@ def operation_metrics(
     *,
     tz: ZoneInfo,
     review_ids: set[int],
+    low_confidence_ids: set[int],
 ) -> dict[str, object]:
     """Counts and rates for one Monday-start week. Rates are null when nothing became visible."""
     if week.weekday() != 0:
@@ -109,15 +117,7 @@ def operation_metrics(
             .distinct()
         )
     )
-    low = set(
-        session.scalars(
-            select(Classification.thread_id).where(
-                Classification.created_at >= start,
-                Classification.created_at < end,
-                Classification.review_reasons.contains(["low_confidence"]),
-            )
-        )
-    )
+    low = visible & low_confidence_ids
     in_review = visible & review_ids
     total = len(visible)
     return {

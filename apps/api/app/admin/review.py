@@ -1,30 +1,21 @@
-"""The review queue: threads whose results are most likely wrong, for a human check.
+"""Review queue views, ordered by risk within the selected scope."""
 
-A thread is queued for low confidence, an invalid model output, the `unclassified` category,
-mail the model calls marketing although the rules kept it, kept customer mail that reached
-no registered group, or a category that disagrees with a similar example the prompt did not
-use. An annotation of the field in question settles it, so the thread leaves the queue.
-Riskier threads come first.
-"""
-
-from enum import StrEnum
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
-from sqlalchemy import ColumnElement, Float, and_, case, cast, false, func, literal, or_, select
+from sqlalchemy import ColumnElement, Float, and_, case, cast, func, literal, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.access import Access, load_access
+from app.access import Access, load_access, visible_thread_ids
 from app.admin.auth import AdminUser, DbSession
 from app.admin.common import (
     Page,
     PageQuery,
     Paging,
-    count_rows,
     get_group,
-    kept_customer_mail,
     threads_in_group,
 )
+from app.admin.review_rules import QueueReason, QueueView, ReviewSet
 from app.admin.threads import (
     LATEST_FIRST,
     ThreadSummary,
@@ -34,20 +25,8 @@ from app.admin.threads import (
     _summary_fields,
     _unclassified,
 )
-from app.models import Classification, LicenseDecision, Message, Thread, in_unknown_group
-from app.models.enums import ReviewReason
-
-
-class QueueReason(StrEnum):
-    INVALID_OUTPUT = "invalid_output"
-    LOW_CONFIDENCE = "low_confidence"
-    UNCLASSIFIED = "unclassified"
-    EXAMPLE_DISAGREEMENT = "example_disagreement"
-    POSSIBLE_MARKETING = "possible_marketing"
-    UNKNOWN_GROUP = "unknown_group"
-    RESTRICTED = "restricted"
-    LICENSE_REVIEW = "license_review"
-
+from app.core.errors import AppError, ErrorCode
+from app.models import Classification, Message, Thread
 
 # How likely each reason means a wrong result; low confidence scores `1 - confidence`.
 _RISK = {
@@ -68,60 +47,24 @@ class ReviewItem(ThreadSummary):
 
 
 class ReviewPage(Page[ReviewItem]):
-    # Threads per reason in the whole queue, before the reason filter.
+    # View totals ignore reason and paging. Reason totals belong to the selected view.
+    view_counts: dict[QueueView, int]
+    # As with view_counts, count each thread once in the visible group, before filtering.
+    license_with_other_review: int
     counts: dict[QueueReason, int]
 
 
-def _flagged(reason: ReviewReason) -> ColumnElement[bool]:
-    return func.coalesce(Classification.review_reasons.contains([reason.value]), false())
-
-
-def _unlocked(field: str) -> ColumnElement[bool]:
-    return ~func.coalesce(Classification.locked_fields.contains([field]), false())
-
-
-def _conditions(
-    unclassified_id: int, disagreements: dict[int, float]
-) -> dict[QueueReason, ColumnElement[bool]]:
-    in_unknown = (
-        select(Message.thread_id)
-        .where(
-            *kept_customer_mail(None, None),
-            in_unknown_group(),
-            ~Message.locked_fields.contains(["group_ids"]),
-        )
-        .scalar_subquery()
+def _risk(queue: ReviewSet, unclassified_id: int) -> ColumnElement[float]:
+    # Preserve the existing category risk for a pure sample. When mandatory work
+    # also exists, the audit is informational and cannot outrank that work.
+    conditions = queue.reasons.copy()
+    quality = queue.views[QueueView.QUALITY]
+    conditions[QueueReason.LOW_CONFIDENCE] = or_(conditions[QueueReason.LOW_CONFIDENCE], quality)
+    conditions[QueueReason.UNCLASSIFIED] = or_(
+        conditions[QueueReason.UNCLASSIFIED],
+        and_(quality, Classification.category_id == unclassified_id),
     )
-    return {
-        QueueReason.INVALID_OUTPUT: _flagged(ReviewReason.INVALID_OUTPUT),
-        QueueReason.LOW_CONFIDENCE: _flagged(ReviewReason.LOW_CONFIDENCE),
-        QueueReason.UNCLASSIFIED: func.coalesce(
-            and_(
-                Classification.category_id == unclassified_id,
-                _unlocked("category"),
-                # Frozen low-match cases outside the audit sample stay out of review.
-                or_(
-                    Classification.platform_result["reasons"].astext.is_(None),
-                    _flagged(ReviewReason.LOW_CONFIDENCE),
-                ),
-            ),
-            false(),
-        ),
-        QueueReason.LICENSE_REVIEW: Thread.license_decision.has(LicenseDecision.status == "review"),
-        QueueReason.POSSIBLE_MARKETING: and_(
-            _flagged(ReviewReason.POSSIBLE_MARKETING), _unlocked("is_marketing")
-        ),
-        QueueReason.UNKNOWN_GROUP: Thread.id.in_(in_unknown),
-        QueueReason.RESTRICTED: _flagged(ReviewReason.RESTRICTED),
-        QueueReason.EXAMPLE_DISAGREEMENT: (
-            Thread.id.in_(disagreements) if disagreements else false()
-        ),
-    }
-
-
-def _risk(
-    conditions: dict[QueueReason, ColumnElement[bool]], disagreements: dict[int, float]
-) -> ColumnElement[float]:
+    disagreements = queue.disagreements
     low = 1.0 - func.coalesce(Classification.confidence, 0.0)
     scores: list[ColumnElement[Any]] = [
         case((conditions[QueueReason.LOW_CONFIDENCE], low), else_=0.0)
@@ -141,41 +84,41 @@ def review_queue(
     session: Session,
     *,
     paging: Paging,
+    view: QueueView = QueueView.PENDING,
     group_id: int | None = None,
     reasons: list[QueueReason] | None = None,
     access: Access,
 ) -> ReviewPage:
     unclassified = _unclassified(session)
-    disagreements = _disagreements(session)
-    conditions = _conditions(unclassified.id, disagreements)
-    scope: list[ColumnElement[bool]] = [
-        Thread.last_customer_message_at.is_not(None),
-        or_(*conditions.values()),
-    ]
+    scope: list[ColumnElement[bool]] = []
     if group_id is not None:
+        if not access.unrestricted and group_id not in access.group_ids:
+            raise AppError(ErrorCode.NOT_FOUND, 404)
         scope.append(Thread.id.in_(threads_in_group(get_group(session, group_id).id)))
-    if not access.unrestricted:
-        from app.access import visible_thread_ids
+    visible = visible_thread_ids(access)
+    if visible is not None:
+        scope.append(Thread.id.in_(visible))
 
-        scope.append(Thread.id.in_(visible_thread_ids(access)))
-    joined = select(Thread.id).outerjoin(Classification, Classification.thread_id == Thread.id)
-
+    queue = ReviewSet(session, unclassified.id, *scope)
+    conditions = queue.reasons
+    selected = queue.views[view]
+    filtered = and_(selected, or_(*(conditions[r] for r in reasons))) if reasons else selected
     totals = session.execute(
-        select(*[func.count().filter(c).label(reason) for reason, c in conditions.items()])
-        .select_from(Thread)
-        .outerjoin(Classification, Classification.thread_id == Thread.id)
-        .where(*scope)
+        select(
+            *[func.count().filter(c).label(v) for v, c in queue.views.items()],
+            func.count().filter(queue.license_with_other_review).label("license_with_other_review"),
+            *[func.count().filter(selected, c).label(r) for r, c in conditions.items()],
+            func.count().filter(filtered).label("total"),
+        )
     ).one()
 
-    if reasons:
-        scope.append(or_(*[conditions[r] for r in reasons]))
-    base = joined.where(*scope)
-    risk = _risk(conditions, disagreements)
+    risk = _risk(queue, unclassified.id)
     count = sum((case((condition, 1), else_=0) for condition in conditions.values()), literal(0))
     query = (
-        select(Thread, risk.label("risk"), *[c.label(r) for r, c in conditions.items()])
+        select(Thread, risk.label("risk"), *conditions.values())
+        .join_from(Thread, queue.flags, queue.flags.c.id == Thread.id)
         .outerjoin(Classification, Classification.thread_id == Thread.id)
-        .where(Thread.id.in_(base))
+        .where(filtered)
         .order_by(
             risk.desc(),
             count.desc(),
@@ -200,42 +143,36 @@ def review_queue(
     score_codes = _score_codes(session, access)
     items = [
         ReviewItem(
-            **_summary_fields(row.Thread, unclassified, names, access, score_codes),
+            **_summary_fields(
+                row.Thread,
+                unclassified,
+                names,
+                access,
+                score_codes,
+                needs_review=view != QueueView.QUALITY,
+            ),
             reasons=_ordered(
                 [r for r in QueueReason if row._mapping[r]],
                 row.Thread,
-                disagreements.get(row.Thread.id, 0.0),
+                queue.disagreements.get(row.Thread.id, 0.0),
             ),
             risk=round(min(1.0, row.risk), 2),
         )
         for row in rows
     ]
-    page = paging.wrap(items, count_rows(session, base))
+    page = paging.wrap(items, totals.total)
     return ReviewPage(
         **page.model_dump(exclude={"items"}),
         items=page.items,
+        view_counts={v: totals._mapping[v] for v in QueueView},
+        license_with_other_review=totals.license_with_other_review,
         counts={reason: totals._mapping[reason] for reason in QueueReason},
     )
 
 
-def queued_thread_ids(session: Session) -> set[int]:
-    """Every thread currently in the queue, before paging and filters."""
-    unclassified = _unclassified(session)
-    disagreements = _disagreements(session)
-    conditions = _conditions(unclassified.id, disagreements)
-    return set(
-        session.scalars(
-            select(Thread.id)
-            .outerjoin(Classification, Classification.thread_id == Thread.id)
-            .where(Thread.last_customer_message_at.is_not(None), or_(*conditions.values()))
-        )
-    )
-
-
-def _disagreements(session: Session) -> dict[int, float]:
-    from app.learning.operations import thread_disagreements
-
-    return thread_disagreements(session)
+def queued_thread_ids(session: Session, view: QueueView = QueueView.PENDING) -> set[int]:
+    """Thread IDs in a view before paging or filtering."""
+    return set(session.scalars(ReviewSet(session, _unclassified(session).id).ids(view)))
 
 
 def _ordered(reasons: list[QueueReason], thread: Thread, disagreement: float) -> list[QueueReason]:
@@ -244,6 +181,8 @@ def _ordered(reasons: list[QueueReason], thread: Thread, disagreement: float) ->
     low = 1.0 - (confidence or 0.0)
 
     def score(reason: QueueReason) -> float:
+        if reason == QueueReason.LOW_MATCH_SAMPLE:
+            return -1.0  # Always offer any mandatory action first.
         if reason == QueueReason.LOW_CONFIDENCE:
             return low
         if reason == QueueReason.EXAMPLE_DISAGREEMENT:
@@ -261,6 +200,7 @@ def review(
     user: AdminUser,
     session: DbSession,
     paging: PageQuery,
+    view: QueueView = QueueView.PENDING,
     group_id: Annotated[int | None, Query(ge=1)] = None,
     reason: Annotated[list[QueueReason] | None, Query()] = None,
 ) -> ReviewPage:
@@ -268,6 +208,7 @@ def review(
     return review_queue(
         session,
         paging=paging,
+        view=view,
         group_id=group_id,
         reasons=reason,
         access=load_access(session, user),

@@ -253,7 +253,7 @@
     },
     "review": {
       "title": "复核队列",
-      "description": "最可能出错的会话排在前面，等待人工检查。"
+      "description": "按风险从高到低排列会话。待处理已包含 License 待核实，质量抽查单独列出。"
     },
     "dailyDigest": {
       "title": "每日摘要",
@@ -1008,8 +1008,27 @@
     }
   },
   "review": {
-    "total_one": "个会话待复核",
-    "total_other": "个会话待复核",
+    "views": {
+      "pending": "待处理",
+      "license": "License 待核实",
+      "quality": "质量抽查"
+    },
+    "breakdown": {
+      "pending": "共 {{pending}} 个待处理会话，其中仅需{{review}} {{reviewOnly}} 个，仅需 License 核实 {{licenseOnly}} 个，两项均需处理 {{both}} 个。",
+      "license": "共 {{license}} 个会话待核实 License，其中 {{licenseOnly}} 个仅需核实 License，{{both}} 个还需{{review}}。",
+      "quality": "共 {{total}} 个不同会话，其中 {{pending}} 个待处理，另有 {{quality}} 个仅需质量抽查。",
+      "category": "分类复核",
+      "general": "常规复核",
+      "beforeFilter": "按原因筛选前，{{summary}}"
+    },
+    "total": {
+      "pending_one": "个会话待复核",
+      "pending_other": "个会话待复核",
+      "license_one": "个 License 请求待核实",
+      "license_other": "个 License 请求待核实",
+      "quality_one": "个会话待抽查",
+      "quality_other": "个会话待抽查"
+    },
     "hints": {
       "all": "同一会话可能有多个复核原因。按原因筛选后，可直接标注对应字段或核实 License 请求。",
       "low_confidence": "模型对类别把握不足。确认或修正类别即可完成复核。",
@@ -1019,10 +1038,12 @@
       "example_disagreement": "类别与未提供给模型的相似已确认样例不一致。请确认或修正当前类别。",
       "unknown_group": "客户邮件没有到达任何已登记的 Group。为邮件指定 Group 即可完成复核。",
       "restricted": "这些邮件不进入模型，由人工分类。",
-      "license_review": "核对原始来信，在会话详情里选择 License 处理方式。"
+      "license_review": "核对客户来信，选择 License 处理方式。核实后，其他未解决的原因仍会保留在待处理中。",
+      "low_match_sample": "这些会话的业务匹配度极低，已按比例抽中。请确认或修正类别，抽查不计入待处理。"
     },
     "filters": {
       "label": "复核队列筛选",
+      "view": "复核视角",
       "reason": "原因"
     },
     "allReasons": "全部",
@@ -1034,7 +1055,8 @@
       "example_disagreement": "样例不一致",
       "unknown_group": "未知 Group",
       "restricted": "禁止外发",
-      "license_review": "License 待核实"
+      "license_review": "License 待核实",
+      "low_match_sample": "极低业务匹配度抽查"
     },
     "settle": {
       "low_confidence": "确认或修正当前类别",
@@ -1044,7 +1066,8 @@
       "example_disagreement": "确认或修正当前类别",
       "unknown_group": "为邮件指定 Group 即可完成复核",
       "restricted": "手动设置类别即可完成复核",
-      "license_review": "核实 License 请求"
+      "license_review": "核实 License 请求",
+      "low_match_sample": "确认或修正当前类别，完成抽查"
     },
     "risk": {
       "high": "高",
@@ -1065,11 +1088,21 @@
     "view": "查看",
     "error": "复核队列加载失败",
     "empty": {
-      "title": "暂无待复核的会话",
-      "hint": "当前没有待处理的复核项。后续需要人工核对的会话会出现在这里。",
+      "pending": {
+        "title": "暂无待复核的会话",
+        "hint": "后续需要人工处理的会话会出现在这里。"
+      },
+      "license": {
+        "title": "暂无待核实的 License 请求",
+        "hint": "平台需要人工核实的 License 请求会出现在这里。"
+      },
+      "quality": {
+        "title": "暂无待抽查的会话",
+        "hint": "仅需检查类别的极低业务匹配度样本会出现在这里。"
+      },
       "action": "浏览全部会话",
       "filtered": "这里没有待复核的会话",
-      "filteredHint": "可以换一个原因或 Group。"
+      "filteredHint": "可清除筛选条件，查看当前视角的所有会话。"
     }
   },
   "optimization": {

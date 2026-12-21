@@ -1,9 +1,12 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 
 import type { Page } from './client';
 import { api } from './client';
 import type { ThreadSummary } from './threads';
 import { threadKeys } from './threads';
+
+export const QUEUE_VIEWS = ['pending', 'license', 'quality'] as const;
+export type QueueView = (typeof QUEUE_VIEWS)[number];
 
 /** Why a thread is queued; an annotation of the matching field settles it. */
 export const QUEUE_REASONS = [
@@ -15,6 +18,7 @@ export const QUEUE_REASONS = [
   'unknown_group',
   'restricted',
   'license_review',
+  'low_match_sample',
 ] as const;
 export type QueueReason = (typeof QUEUE_REASONS)[number];
 
@@ -30,11 +34,16 @@ export interface ReviewItem extends ThreadSummary {
 }
 
 export interface ReviewPage extends Page<ReviewItem> {
-  /** Threads per reason in the group, whatever reason is filtered. */
+  /** License is a subset of pending. Quality contains only standalone samples. */
+  view_counts: Record<QueueView, number>;
+  /** License and at least one other mandatory review, before reason filtering and paging. */
+  license_with_other_review: number;
+  /** Threads per reason in this view, before the reason filter. */
   counts: Record<QueueReason, number>;
 }
 
 export interface ReviewParams {
+  view: QueueView;
   reason?: QueueReason;
   groupId?: number;
   page?: number;
@@ -47,13 +56,13 @@ export const reviewKeys = {
 };
 
 /** The queue, riskiest first; the previous page stays on screen while the next loads. */
-export function useReviewQueue(params: ReviewParams, enabled = true) {
+export function useReviewQueue(params: ReviewParams) {
   return useQuery({
-    enabled,
     queryKey: reviewKeys.list(params),
     queryFn: ({ signal }) =>
       api.get<ReviewPage>('/api/review', {
         query: {
+          view: params.view === 'pending' ? undefined : params.view,
           reason: params.reason,
           group_id: params.groupId,
           page: params.page,
@@ -61,6 +70,15 @@ export function useReviewQueue(params: ReviewParams, enabled = true) {
         },
         signal,
       }),
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) => {
+      const last = query?.queryKey[2];
+      if (
+        last?.view === params.view &&
+        last.groupId === params.groupId &&
+        last.reason === params.reason
+      ) {
+        return previous;
+      }
+    },
   });
 }
