@@ -39,7 +39,15 @@ export function DecisionReasons({ reasons }: { reasons: string[] }) {
   );
 }
 
-export function LicensePanel({ threadId, info }: { threadId: number; info: LicenseInfo }) {
+export function LicensePanel({
+  threadId,
+  info,
+  focusReview,
+}: {
+  threadId: number;
+  info: LicenseInfo;
+  focusReview?: boolean;
+}) {
   const { t } = useTranslation();
   const admin = useIsAdmin();
   const review = useLicenseReview(threadId, info.message_id);
@@ -94,6 +102,7 @@ export function LicensePanel({ threadId, info }: { threadId: number; info: Licen
       {info.status === 'review' && admin && (
         <div className={styles.licenseActions}>
           <Select
+            autoFocus={focusReview}
             value={choice}
             onChange={setChoice}
             aria-label={t('routing.resolve')}

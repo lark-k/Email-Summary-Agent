@@ -5,9 +5,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.access import Access, ScopeGrant
+from app.admin.common import Paging
+from app.admin.review import review_queue
+from app.admin.review_rules import QueueView
+from app.core.errors import AppError
 from app.models import Category, Classification, MailGroup, Message
 from app.models.enums import UserRole
-from tests.api_utils import SALES, seed_threads, sign_in, thread_of
+from tests.api_utils import SALES, SUPPORT, seed_threads, sign_in, thread_of
 from tests.test_classify import prepare
 from tests.test_threads import at, msg
 
@@ -20,6 +25,7 @@ NONE = {
     "example_disagreement": 0,
     "restricted": 0,
     "license_review": 0,
+    "low_match_sample": 0,
 }
 
 
@@ -143,6 +149,7 @@ class TestQueue:
             "example_disagreement": 0,
             "restricted": 0,
             "license_review": 0,
+            "low_match_sample": 0,
         }
 
     def test_reason_filter_keeps_the_counts(self, admin: TestClient) -> None:
@@ -218,6 +225,133 @@ class TestQueue:
         annotate("<u@x>", "group_ids", "parsing", [groups[SALES].id], message_id=elsewhere.one())
 
         assert subjects(admin) == ["Old quote"]
+
+
+@pytest.fixture
+def sampled(groups: dict[str, MailGroup], db_session: Session) -> None:
+    # Two pure samples in different groups, one with independent mandatory work,
+    # one unsampled low match, and a normal legacy unclassified result.
+    for rfc_id in ("<q@x>", "<d@x>", "<u@x>", "<i@x>"):
+        sample = rfc_id != "<i@x>"
+        classify_as(
+            db_session,
+            rfc_id,
+            category_id=unclassified_id(db_session),
+            platform_result={
+                "provider": "f94",
+                "model": "test",
+                "fit": 0.001,
+                "automatic": False,
+                "reasons": ["low_match_sample"] if sample else [],
+            },
+            review_reasons=["low_confidence"] if sample else [],
+            needs_review=sample,
+        )
+    classify_as(db_session, "<o@x>", category_id=unclassified_id(db_session))
+
+
+@pytest.mark.usefixtures("sampled")
+class TestReviewViews:
+    def test_counts_before_reason_and_paging(self, admin: TestClient) -> None:
+        views = {"pending": 2, "license": 0, "quality": 2}
+        pending = queue(admin, reason="unknown_group")
+        assert pending["view_counts"] == views
+        assert pending["counts"] == NONE | {
+            "unknown_group": 1,
+            "unclassified": 1,
+            "low_match_sample": 1,
+        }
+        assert pending["total"] == 1
+        (item,) = pending["items"]
+        assert item["reasons"] == ["unknown_group", "low_match_sample"]
+        assert item["risk"] == 0.4 and item["needs_review"]
+        assert subjects(admin, reason="unclassified") == ["Old quote"]
+        assert not subjects(admin, reason="low_confidence")
+        assert not subjects(admin, view="license")
+        assert admin.get("/api/review?view=wrong").status_code == 422
+
+        pages = [queue(admin, view="quality", page=p, page_size=1) for p in (1, 2)]
+        assert {p["items"][0]["subject"] for p in pages} == {"Quote", "Demo"}
+        for page in pages:
+            assert page["view_counts"] == views
+            assert page["counts"] == NONE | {"low_match_sample": 2}
+            assert page["total"] == 2
+            (item,) = page["items"]
+            assert item["reasons"] == ["low_match_sample"] and not item["needs_review"]
+        assert admin.get("/api/threads?needs_review=true").json()["total"] == 2
+
+    def test_group_and_scope(
+        self, admin: TestClient, groups: dict[str, MailGroup], db_session: Session
+    ) -> None:
+        sales = groups[SALES].id
+        body = queue(admin, view="quality", group_id=sales)
+        assert body["view_counts"] == {"pending": 1, "license": 0, "quality": 1}
+        assert body["counts"] == NONE | {"low_match_sample": 1}
+        assert [t["subject"] for t in body["items"]] == ["Quote"]
+
+        support = frozenset({groups[SUPPORT].id})
+        access = Access(
+            False,
+            (ScopeGrant(support, None, None),),
+            support,
+            None,
+            None,
+            unclassified_id(db_session),
+        )
+        page = review_queue(db_session, paging=Paging(), access=access, view=QueueView.QUALITY)
+        assert page.view_counts == {"pending": 0, "license": 0, "quality": 1}
+        assert page.counts == NONE | {"low_match_sample": 1}
+        assert [t.subject for t in page.items] == ["Demo"]
+        with pytest.raises(AppError):
+            review_queue(db_session, paging=Paging(), access=access, group_id=sales)
+
+    def test_superseded_locked_and_independent_reasons(
+        self, admin: TestClient, db_session: Session
+    ) -> None:
+        classify_as(db_session, "<d@x>", locked_fields=["category"])
+        assert subjects(admin, view="quality") == ["Quote"]
+        row = db_session.scalar(
+            select(Classification).where(Classification.thread_id == thread_of(db_session, "<q@x>"))
+        )
+        assert row and row.platform_result
+        row.platform_result = {
+            **row.platform_result,
+            "reasons": ["incomplete_history", "low_match_sample"],
+        }
+        db_session.flush()
+        assert not subjects(admin, view="quality")
+        (item,) = queue(admin, reason="low_confidence")["items"]
+        assert set(item["reasons"]) == {"low_confidence", "unclassified", "low_match_sample"}
+        row.platform_result = {**row.platform_result, "reasons": ["insufficient_evidence"]}
+        db_session.flush()
+        (item,) = queue(admin, reason="low_confidence")["items"]
+        assert set(item["reasons"]) == {"low_confidence", "unclassified"}
+        assert queue(admin)["view_counts"] == {"pending": 3, "license": 0, "quality": 0}
+
+    def test_audit_acceptance_and_revocation(self, admin: TestClient, db_session: Session) -> None:
+        tid = thread_of(db_session, "<q@x>")
+        url = f"/api/threads/{tid}"
+        assert admin.get(url).json()["quality_sample"]
+        response = admin.post(
+            f"{url}/annotations",
+            json={
+                "stage": "classification",
+                "field": "category",
+                "value": "unclassified",
+                "action": "accept",
+            },
+        )
+        assert response.status_code == 201, response.text
+        assert subjects(admin, view="quality") == ["Demo"]
+        detail = admin.get(url).json()
+        assert detail["platform"]["reasons"] == ["low_match_sample"]
+        assert not detail["quality_sample"]
+        assert not detail["needs_review"] and detail["classification"]["locked_fields"] == [
+            "category"
+        ]
+        assert admin.post(f"/api/annotations/{response.json()['id']}/revoke").status_code == 200
+        assert set(subjects(admin, view="quality")) == {"Quote", "Demo"}
+        assert admin.get(url).json()["quality_sample"]
 
 
 def test_pending_threads_wait_for_classification(

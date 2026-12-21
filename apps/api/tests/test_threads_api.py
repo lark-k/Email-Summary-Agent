@@ -109,11 +109,12 @@ class TestList:
         db_session.execute(
             update(Classification)
             .where(Classification.thread_id == thread_of(db_session, "<d@x>"))
-            .values(needs_review=True)
+            .values(needs_review=True, review_reasons=["low_confidence"])
         )
 
-        assert subjects(viewer, needs_review="true") == ["Demo"]
-        assert subjects(viewer, needs_review="false") == [s for s in ALL if s != "Demo"]
+        # The unknown group is also mandatory work, even without a classification flag.
+        assert subjects(viewer, needs_review="true") == ["Demo elsewhere", "Demo"]
+        assert subjects(viewer, needs_review="false") == ["Inquiry", "Quote", "Old quote"]
 
     def test_filters_combine(self, viewer: TestClient, groups: dict[str, MailGroup]) -> None:
         assert subjects(viewer, group_id=groups[SUPPORT].id, priority="low") == ["Demo"]
@@ -219,7 +220,12 @@ class TestSort:
 
 class TestPending:
     def test_listed_as_unclassified_medium(self, viewer: TestClient, db_session: Session) -> None:
-        prepare(db_session, msg("<p@x>", at(3, 9), subject="Pending", from_name="Pat Buyer"))
+        db_session.add(MailGroup(address=SALES, name="Sales"))
+        db_session.flush()
+        prepare(
+            db_session,
+            msg("<p@x>", at(3, 9), subject="Pending", from_name="Pat Buyer", to_addresses=[SALES]),
+        )
 
         (item,) = page(viewer)["items"]
 

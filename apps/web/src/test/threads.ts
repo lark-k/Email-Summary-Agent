@@ -185,6 +185,7 @@ export function message(overrides: Partial<MessageDetail> = {}): MessageDetail {
 export function threadDetail(overrides: Partial<ThreadDetail> = {}): ThreadDetail {
   return {
     ...threadSummary(),
+    quality_sample: false,
     claimed_at: null,
     first_message_at: '2026-11-12T02:30:00Z',
     classification: {

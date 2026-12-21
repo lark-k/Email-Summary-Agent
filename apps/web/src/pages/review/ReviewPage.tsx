@@ -4,12 +4,14 @@ import dayjs from 'dayjs';
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowRight,
+  ClipboardCheck,
   CircleHelp,
   CloudOff,
   FileWarning,
   Gauge,
   KeyRound,
   Layers,
+  ListChecks,
   Megaphone,
   MessagesSquare,
   PenLine,
@@ -21,12 +23,12 @@ import {
   UserX,
 } from 'lucide-react';
 import type { CSSProperties, MouseEvent } from 'react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 
-import type { QueueReason, ReviewItem } from '@/api/review';
-import { QUEUE_REASONS, useReviewQueue } from '@/api/review';
+import type { QueueReason, QueueView, ReviewItem, ReviewPage as QueuePage } from '@/api/review';
+import { QUEUE_VIEWS, useReviewQueue } from '@/api/review';
 import { useIsAdmin } from '@/api/session';
 import { useGroups } from '@/api/settings';
 import { describeError } from '@/app/errorMessage';
@@ -47,6 +49,7 @@ import styles from './ReviewPage.module.css';
 import type { ReviewListState } from './reviewState';
 import {
   activeReviewFilters,
+  FILTER_REASONS,
   NO_REVIEW_FILTERS,
   readReviewState,
   riskLevel,
@@ -54,7 +57,8 @@ import {
 } from './reviewState';
 
 const ALL_GROUPS = 0;
-const REASON_OPTIONS = ['all', ...QUEUE_REASONS] as const;
+const REASON_OPTIONS = ['all', ...FILTER_REASONS] as const;
+const VIEW_ICONS = { pending: ListChecks, license: KeyRound, quality: ClipboardCheck };
 
 const REASON_ICONS: Record<QueueReason, LucideIcon> = {
   low_confidence: Gauge,
@@ -65,6 +69,7 @@ const REASON_ICONS: Record<QueueReason, LucideIcon> = {
   unknown_group: UserX,
   restricted: ShieldBan,
   license_review: KeyRound,
+  low_match_sample: ClipboardCheck,
 };
 
 type Layout = 'full' | 'compact' | 'narrow' | 'stacked';
@@ -92,10 +97,16 @@ const COLUMN_WIDTHS = {
   },
 };
 
+// The full sample label is longer than the regular reason chips in both languages.
+const QUALITY_WIDTHS = {
+  'zh-CN': { ...COLUMN_WIDTHS['zh-CN'], reasons: 174 },
+  en: { ...COLUMN_WIDTHS.en, reasons: 238 },
+};
+
 // The sidebar can collapse independently of the viewport. Reserve space for the
 // category and the three candidates before giving the subject the remaining width.
-function useQueueLayout() {
-  const columns = COLUMN_WIDTHS[useCurrentLanguage()];
+function useQueueLayout(view: QueueView) {
+  const columns = (view === 'quality' ? QUALITY_WIDTHS : COLUMN_WIDTHS)[useCurrentLanguage()];
   const container = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<Layout>('full');
   useLayoutEffect(() => {
@@ -116,21 +127,35 @@ function useQueueLayout() {
     observer.observe(element);
     return () => observer.disconnect();
   }, [columns]);
-  return { container, layout };
+  return { container, layout, widths: columns };
 }
 
 /** Threads most likely to be wrong; an admin opens one straight into the correction it needs. */
 export function ReviewPage() {
   const { t } = useTranslation();
-  const { container, layout } = useQueueLayout();
   const [search, setSearch] = useSearchParams();
   const state = readReviewState(search);
+  const { container, layout, widths } = useQueueLayout(state.view);
   const list = useReviewQueue(state);
-  const all = useReviewQueue({ groupId: state.groupId, page: 1, pageSize: 1 }, !!state.reason);
   const groups = useGroups();
   const filtered = activeReviewFilters(state) > 0;
   const counts = list.data?.counts;
-  const allTotal = state.reason ? all.data?.total : list.data?.total;
+  const viewCounts = list.data?.view_counts;
+  const hint =
+    state.view === 'quality'
+      ? 'low_match_sample'
+      : state.view === 'license'
+        ? 'license_review'
+        : (state.reason ?? 'all');
+
+  // A review can remove the final item on the page while its detail is open.
+  useEffect(() => {
+    if (!list.data || list.isFetching || list.isPlaceholderData || list.error) return;
+    const last = Math.max(1, Math.ceil(list.data.total / state.pageSize));
+    if (state.page > last) {
+      setSearch(writeReviewState({ ...state, page: last }), { replace: true });
+    }
+  }, [list.data, list.error, list.isFetching, list.isPlaceholderData, state, setSearch]);
 
   const update = (changes: Partial<ReviewListState>) => {
     const page = 'page' in changes ? (changes.page ?? 1) : 1;
@@ -146,7 +171,11 @@ export function ReviewPage() {
       value: reason,
       label:
         reason === 'all' ? (
-          <ReasonOption icon={Layers} label={t('review.allReasons')} count={allTotal} />
+          <ReasonOption
+            icon={Layers}
+            label={t('review.allReasons')}
+            count={viewCounts?.[state.view]}
+          />
         ) : (
           <ReasonOption
             icon={REASON_ICONS[reason]}
@@ -165,30 +194,38 @@ export function ReviewPage() {
           <ListHead
             id="review-heading"
             total={list.data?.total}
-            unit={t('review.total', { count: list.data?.total ?? 0 })}
+            unit={t(`review.total.${state.view}`, { count: list.data?.total ?? 0 })}
             title={t('pages.review.title')}
-            hint={t(state.reason ? `review.hints.${state.reason}` : 'review.hints.all')}
+            hint={t(`review.hints.${hint}`)}
             fetching={list.isFetching}
-            onRefresh={() => {
-              void list.refetch();
-              if (state.reason) void all.refetch();
-            }}
+            onRefresh={() => void list.refetch()}
           />
           <ListFilters
             label={t('review.filters.label')}
             active={activeReviewFilters(state)}
             onClear={clear}
           >
-            {layout === 'narrow' || layout === 'stacked' ? (
-              <Select className={styles.reasonSelect} virtual={false} {...reasonFilter} />
-            ) : (
-              <div className={styles.reasonScroller}>
-                <Segmented
-                  className={layout === 'compact' ? styles.compactFilters : styles.reasons}
-                  {...reasonFilter}
-                />
-              </div>
-            )}
+            <Segmented<QueueView>
+              className={styles.views}
+              aria-label={t('review.filters.view')}
+              value={state.view}
+              onChange={(view) =>
+                update({ view, reason: view === 'quality' ? undefined : state.reason })
+              }
+              options={QUEUE_VIEWS.map((view) => ({
+                value: view,
+                label: (
+                  <ReasonOption
+                    icon={VIEW_ICONS[view]}
+                    label={t(`review.views.${view}`)}
+                    count={viewCounts?.[view]}
+                  />
+                ),
+              }))}
+            />
+            <p className={styles.breakdown} aria-live="polite">
+              {list.data && <ReviewBreakdown page={list.data} state={state} />}
+            </p>
             <Select
               className={styles.groupSelect}
               value={state.groupId ?? ALL_GROUPS}
@@ -208,6 +245,17 @@ export function ReviewPage() {
               aria-label={t('overview.filters.group')}
               popupMatchSelectWidth={false}
             />
+            {state.view !== 'quality' &&
+              (layout === 'narrow' || layout === 'stacked' ? (
+                <Select className={styles.reasonSelect} virtual={false} {...reasonFilter} />
+              ) : (
+                <div className={styles.reasonScroller}>
+                  <Segmented
+                    className={layout === 'compact' ? styles.compactFilters : styles.reasons}
+                    {...reasonFilter}
+                  />
+                </div>
+              ))}
           </ListFilters>
 
           {list.error && !list.data ? (
@@ -233,6 +281,7 @@ export function ReviewPage() {
             >
               <ReviewTable
                 layout={layout}
+                widths={widths}
                 state={state}
                 items={list.data?.items}
                 total={list.data?.total ?? 0}
@@ -249,6 +298,29 @@ export function ReviewPage() {
   );
 }
 
+function ReviewBreakdown({ page, state }: { page: QueuePage; state: ReviewListState }) {
+  const { t } = useTranslation();
+  const { number } = useFormat();
+  const { pending, license, quality } = page.view_counts;
+  const both = page.license_with_other_review;
+  // Marketing and group checks have their own actions, separate from category review.
+  const review =
+    page.counts.possible_marketing || page.counts.unknown_group
+      ? t('review.breakdown.general')
+      : t('review.breakdown.category');
+  const summary = t(`review.breakdown.${state.view}`, {
+    review,
+    pending: number(pending),
+    license: number(license),
+    quality: number(quality),
+    total: number(pending + quality),
+    reviewOnly: number(pending - license),
+    licenseOnly: number(license - both),
+    both: number(both),
+  });
+  return state.reason ? t('review.breakdown.beforeFilter', { summary }) : summary;
+}
+
 interface ReasonOptionProps {
   icon: LucideIcon;
   label: string;
@@ -261,7 +333,7 @@ function ReasonOption({ icon: Icon, label, count }: ReasonOptionProps) {
     <span className={styles.reasonOption}>
       <Icon size={14} aria-hidden="true" />
       {label}
-      {count !== undefined && <span className={styles.reasonCount}>{format.number(count)}</span>}
+      <span className={styles.reasonCount}>{count === undefined ? '–' : format.number(count)}</span>
     </span>
   );
 }
@@ -293,6 +365,7 @@ function ReviewReasons({ item }: { item: ReviewItem }) {
 
 interface ReviewTableProps {
   layout: Layout;
+  widths: (typeof COLUMN_WIDTHS)[keyof typeof COLUMN_WIDTHS];
   state: ReviewListState;
   items: ReviewItem[] | undefined;
   total: number;
@@ -304,6 +377,7 @@ interface ReviewTableProps {
 
 function ReviewTable({
   layout,
+  widths,
   state,
   items,
   total,
@@ -316,7 +390,6 @@ function ReviewTable({
   const format = useFormat();
   const categoryName = useCategoryName();
   const language = useCurrentLanguage();
-  const widths = COLUMN_WIDTHS[language];
   const compact = layout !== 'full';
   const stacked = layout === 'stacked';
   const navigate = useNavigate();
@@ -479,7 +552,11 @@ function ReviewTable({
       align: 'end',
       render: (_, item) => {
         const reason =
-          state.reason && item.reasons.includes(state.reason) ? state.reason : item.reasons[0]!;
+          state.view === 'license'
+            ? 'license_review'
+            : state.reason && item.reasons.includes(state.reason)
+              ? state.reason
+              : item.reasons[0]!;
         return admin ? (
           <Tooltip title={t(`review.settle.${reason}`)}>
             <Button size="small" icon={<PenLine size={14} />} onClick={() => open(item, reason)}>
@@ -537,8 +614,8 @@ function ReviewTable({
         ) : (
           <ListEmpty
             icon={PartyPopper}
-            title={t('review.empty.title')}
-            hint={t('review.empty.hint')}
+            title={t(`review.empty.${state.view}.title`)}
+            hint={t(`review.empty.${state.view}.hint`)}
             action={
               <Link to="/threads" className={styles.emptyLink}>
                 <MessagesSquare size={14} aria-hidden="true" />

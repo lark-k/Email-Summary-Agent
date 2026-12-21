@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.admin.review import queued_thread_ids
+from app.admin.review_rules import QueueView
 from app.admin.threads import thread_detail
 from app.core.config import Settings
 from app.learning.configs import active_config, ensure_active, save_snapshot, working_snapshot
@@ -237,7 +238,8 @@ def test_coordinated_sample_still_needs_audit(db_session, active, models):
     run(db_session, active)
     detail = thread_detail(db_session, tid)
     assert detail.platform.coordinated and detail.platform.reasons == ["low_match_sample"]
-    assert detail.needs_review and tid in queued_thread_ids(db_session)
+    assert not detail.needs_review and tid not in queued_thread_ids(db_session)
+    assert tid in queued_thread_ids(db_session, QueueView.QUALITY)
 
 
 @pytest.fixture
@@ -531,7 +533,89 @@ def test_low_match_sampling(db_session, active, models, sample, queued):
     (tid,) = prepare(db_session, quote())
     run(db_session, active)
     assert classification(db_session, tid).needs_review is queued
-    assert (tid in queued_thread_ids(db_session)) is queued
+    assert tid not in queued_thread_ids(db_session)
+    assert (tid in queued_thread_ids(db_session, QueueView.QUALITY)) is queued
+
+
+@pytest.mark.parametrize("other", ["sample", "low_confidence", None])
+def test_license_review_leaves_other_work_intact(api, db_session, active, models, other):
+    sign_in(api, db_session)
+    models.license = "renew"
+    if other == "sample":
+        models.platform, models.low, models.sample = "unclassified", True, 0.01
+    elif other == "low_confidence":
+        models.automatic = False
+    (tid,) = prepare(db_session, quote(body_text="Please send my renewal invoice."))
+    run(db_session, active)
+    views = {"pending": 1, "license": 1, "quality": 0}
+    before = api.get("/api/review?view=license").json()
+    assert before["view_counts"] == views
+    assert before["license_with_other_review"] == int(other == "low_confidence")
+    assert before["counts"]["license_review"] == 1
+    assert before["counts"]["low_confidence"] == int(other == "low_confidence")
+    assert before["counts"]["unclassified"] == 0
+    (item,) = before["items"]
+    assert item["needs_review"] and item["reasons"][0] == "license_review"
+    if other == "sample":
+        assert item["reasons"] == ["license_review", "low_match_sample"]
+    assert api.get("/api/review?reason=license_review").json()["items"] == [item]
+    assert api.get("/api/review?view=quality").json()["total"] == 0
+    assert api.get("/api/threads?needs_review=true").json()["total"] == 1
+    assert not tasks(db_session) and not db_session.scalar(select(Annotation.id))
+
+    result = api.put(
+        f"/api/threads/{tid}/license",
+        json={"message_id": item["license"]["message_id"], "intent": "unclassified"},
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["needs_review"] == (other == "low_confidence")
+    assert result.json()["quality_sample"] == (other == "sample")
+    after = api.get("/api/review?view=license").json()
+    assert after["total"] == after["license_with_other_review"] == 0
+    assert api.get("/api/review").json()["view_counts"] == {
+        "pending": int(other == "low_confidence"),
+        "license": 0,
+        "quality": int(other == "sample"),
+    }
+    assert not tasks(db_session)
+
+
+def test_license_overlap_is_distinct_and_scoped_before_filters(api, db_session, active, models):
+    sign_in(api, db_session)
+    unrelated = MailGroup(address="support@example.com", name="Support")
+    db_session.add(unrelated)
+    db_session.flush()
+    models.platform, models.license = "unclassified", "renew"
+    prepare(db_session, quote(body_text="Please send my renewal invoice."))
+    run(db_session, active)
+
+    # Two category reasons on one License request count as a single overlap,
+    # even when looking at a different view or an empty filtered page.
+    body = api.get("/api/review").json()
+    assert set(body["items"][0]["reasons"]) == {"low_confidence", "unclassified", "license_review"}
+    assert body["license_with_other_review"] == 1
+    for query in ("view=quality", "reason=invalid_output", "page=2&page_size=1"):
+        result = api.get(f"/api/review?{query}").json()
+        assert result["items"] == []
+        assert result["license_with_other_review"] == 1
+    scoped = api.get(f"/api/review?group_id={unrelated.id}").json()
+    assert scoped["license_with_other_review"] == 0
+
+
+def test_downstream_review_is_not_platform_verification(api, db_session, active, models):
+    sign_in(api, db_session)
+    (tid,) = prepare(db_session, quote(body_text="Please send my trial license."))
+    run(db_session, active)
+    row = db_session.get_one(LicenseDecision, tid)
+    row.status = "dispatched"
+    row.details = {**row.details, "agent": {"ticket": "LA-123456ABCDEF", "state": "review"}}
+    db_session.flush()
+    assert not api.get(f"/api/threads/{tid}").json()["needs_review"]
+    assert api.get("/api/review").json()["view_counts"] == {
+        "pending": 0,
+        "license": 0,
+        "quality": 0,
+    }
 
 
 @pytest.mark.parametrize(

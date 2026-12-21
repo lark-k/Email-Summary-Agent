@@ -1,8 +1,9 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import i18n from '@/i18n';
+import type { LicenseInfo } from '@/api/threads';
 import { annotation, annotationPage } from '@/test/annotations';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
@@ -17,6 +18,20 @@ import {
 } from '@/test/threads';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'admin', language: 'en' };
+const LICENSE: LicenseInfo = {
+  intent: 'renew',
+  status: 'review',
+  message_id: 7,
+  task_id: null,
+  effective_config_id: 4,
+  provider: 'f94',
+  model: 'license',
+  reviewed: false,
+  scores: null,
+  pairs: null,
+  specialists: null,
+  reasons: ['invoice_or_renewal'],
+};
 
 type Route = Parameters<typeof mockFetch>[0][string];
 
@@ -27,9 +42,17 @@ function api({
   queue = () => jsonResponse(reviewPage()),
   detail = () => jsonResponse(threadDetail({ needs_review: true })),
   annotate = created,
+  license,
   role = 'admin',
   language = 'en',
-}: { queue?: Route; detail?: Route; annotate?: Route; role?: string; language?: string } = {}) {
+}: {
+  queue?: Route;
+  detail?: Route;
+  annotate?: Route;
+  license?: Route;
+  role?: string;
+  language?: string;
+} = {}) {
   return mockFetch({
     '/api/me': () => jsonResponse({ ...PROFILE, role, language }),
     '/api/auth/config': () => jsonResponse({ mode: 'dev' }),
@@ -38,6 +61,7 @@ function api({
     '/api/categories': () => jsonResponse(CATEGORIES),
     '/api/review': queue,
     '/api/threads/7': detail,
+    ...(license && { '/api/threads/7/license': license }),
     '/api/threads/7/annotations': (url, init) =>
       init.method === 'POST' ? annotate(url, init) : jsonResponse(annotationPage([])),
   });
@@ -146,15 +170,26 @@ describe('review queue page', () => {
   });
 
   it('targets the selected reason when the same thread also needs a category correction', async () => {
-    api({
+    const fetchMock = api({
       queue: () =>
-        jsonResponse(reviewPage([reviewItem({ reasons: ['low_confidence', 'license_review'] })])),
+        jsonResponse(
+          reviewPage([
+            reviewItem({ license: LICENSE, reasons: ['low_confidence', 'license_review'] }),
+          ]),
+        ),
+      detail: () => jsonResponse(threadDetail({ needs_review: true, license: LICENSE })),
     });
     const { router } = renderApp('/review?reason=license_review');
     await userEvent.click(await screen.findByRole('button', { name: 'Review' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/threads/7'));
     await screen.findByRole('heading', { name: 'Renewal quote for 50 seats' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(queries(fetchMock)).toEqual([{ view: 'license', page: '1', page_size: '20' }]);
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Choose a License action' })).toHaveFocus(),
+    );
+    await userEvent.click(backLink());
+    await waitFor(() => expect(router.state.location.search).toBe('?reason=license_review'));
   });
 
   it('ranks threads by risk, with their reasons and the count of each reason', async () => {
@@ -182,7 +217,228 @@ describe('review queue page', () => {
     expect(tabs).toHaveTextContent(
       'All2Low confidence1Unclassified1Invalid output1Example disagrees0Possible ad0Unknown group3Restricted0',
     );
+    expect(screen.getByText(/2 for standard review only/)).toBeInTheDocument();
     expect(queries(fetchMock)).toEqual([{ page: '1', page_size: '20' }]);
+  });
+
+  it('explains the distinct pending groups in Chinese and updates the counts for another group', async () => {
+    await act(() => i18n.changeLanguage('zh-CN'));
+    const fetchMock = api({
+      language: 'zh-CN',
+      queue: ({ searchParams }) => {
+        const scoped = searchParams.get('group_id') === '2';
+        const views = scoped
+          ? { pending: 5, license: 2, quality: 1 }
+          : { pending: 326, license: 107, quality: 84 };
+        return jsonResponse({
+          ...reviewPage([QUEUE[1]!], {
+            low_confidence: scoped ? 4 : 241,
+            unclassified: scoped ? 1 : 62,
+            license_review: views.license,
+          }),
+          total: views.pending,
+          view_counts: views,
+          license_with_other_review: scoped ? 1 : 22,
+        });
+      },
+    });
+    renderApp('/review');
+    expect(
+      await screen.findByText(
+        '共 326 个待处理会话，其中仅需分类复核 219 个，仅需 License 核实 85 个，两项均需处理 22 个。',
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Group' }));
+    await userEvent.click(await screen.findByTitle('Sales'));
+    expect(
+      await screen.findByText(
+        '共 5 个待处理会话，其中仅需分类复核 3 个，仅需 License 核实 1 个，两项均需处理 1 个。',
+      ),
+    ).toBeInTheDocument();
+    expect(queries(fetchMock)).toHaveLength(2);
+  });
+
+  it('keeps scope and page size, resets paging and never shows another view while loading', async () => {
+    const views = { pending: 326, license: 107, quality: 84 };
+    let release!: (value: Response) => void;
+    const licensePage = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const fetchMock = api({
+      queue: ({ searchParams }) => {
+        if (searchParams.get('view') === 'license') return licensePage;
+        if (searchParams.get('view') === 'quality') {
+          return jsonResponse({
+            ...reviewPage([reviewItem({ subject: 'Sample only', reasons: ['low_match_sample'] })], {
+              low_match_sample: 84,
+            }),
+            view_counts: views,
+            total: 84,
+          });
+        }
+        return jsonResponse({
+          ...reviewPage(QUEUE, { low_confidence: 241, unclassified: 62, license_review: 107 }),
+          total: 241,
+          view_counts: views,
+          license_with_other_review: 22,
+        });
+      },
+    });
+    const { router } = renderApp('/review?reason=low_confidence&group=2&page=3&size=10');
+    await screen.findByText('Question about invoices');
+    const switcher = within(screen.getByRole('radiogroup', { name: 'Review view' }));
+    expect(switcher.getByText('Pending')).toHaveTextContent('Pending326');
+    expect(switcher.getByText('License review')).toHaveTextContent('License review107');
+    expect(switcher.getByText('Quality sampling')).toHaveTextContent('Quality sampling84');
+    expect(screen.getByText(/Before filtering by reason/)).toHaveTextContent(
+      '326 pending in total · 219 for category review only · 85 for License verification only · 22 for both checks',
+    );
+    const reasons = within(screen.getByRole('radiogroup', { name: 'Reason' }));
+    expect(reasons.queryByText('License review')).toBeNull();
+    expect(reasons.getByText('All')).toHaveTextContent('All326');
+    await userEvent.click(switcher.getByText('License review'));
+    await waitFor(() =>
+      expect(router.state.location.search).toBe(
+        '?view=license&reason=low_confidence&group=2&size=10',
+      ),
+    );
+    expect(screen.queryByText('Question about invoices')).toBeNull();
+    expect(screen.queryByText(/219 for category review only/)).toBeNull();
+    release(
+      jsonResponse({
+        ...reviewPage(
+          [reviewItem({ subject: 'Mixed request', reasons: ['low_confidence', 'license_review'] })],
+          { low_confidence: 22, license_review: 107 },
+        ),
+        view_counts: views,
+        license_with_other_review: 22,
+        total: 22,
+      }),
+    );
+    const mixed = await screen.findByText('Mixed request');
+    expect(
+      within(mixed.closest('tr')!).getByRole('button', { name: 'Review' }),
+    ).toBeInTheDocument();
+    expect(reasons.getByText('All')).toHaveTextContent('All107');
+    expect(reasons.getByText('Low confidence')).toHaveTextContent('Low confidence22');
+    expect(screen.getByText(/Before filtering by reason/)).toHaveTextContent(
+      '107 awaiting License verification · 85 for verification only · 22 for verification and category review',
+    );
+    await userEvent.click(switcher.getByText('Quality sampling'));
+    expect(await screen.findByText('Sample only')).toBeInTheDocument();
+    expect(
+      screen.getByText('Distinct threads (410) · 326 pending · 84 for quality sampling only'),
+    ).toBeInTheDocument();
+    expect(router.state.location.search).toBe('?view=quality&group=2&size=10');
+    expect(screen.queryByRole('radiogroup', { name: 'Reason' })).toBeNull();
+    expect(queries(fetchMock).at(-1)).toEqual({
+      view: 'quality',
+      group_id: '2',
+      page: '1',
+      page_size: '10',
+    });
+    await userEvent.click(screen.getByRole('button', { name: /Clear \(1\)/ }));
+    await waitFor(() => expect(router.state.location.search).toBe('?view=quality&size=10'));
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(queries(fetchMock).length).toBe(5));
+    expect(fetchMock.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
+  });
+
+  it('confirms the original sampled category and returns to the last valid page', async () => {
+    let confirmed = false;
+    const category = { category: 'unclassified', category_name: 'Unclassified' };
+    const sample = reviewItem({ ...category, needs_review: false, reasons: ['low_match_sample'] });
+    const fetchMock = api({
+      queue: ({ searchParams }) => {
+        const last = searchParams.get('page') === '2';
+        const items = last
+          ? confirmed
+            ? []
+            : [sample]
+          : [reviewItem({ id: 10, subject: 'Previous page', reasons: ['low_match_sample'] })];
+        const total = confirmed ? 10 : 11;
+        return jsonResponse({
+          ...reviewPage(items, { low_match_sample: total }),
+          page: last ? 2 : 1,
+          total,
+          view_counts: { pending: 5, license: 1, quality: total },
+        });
+      },
+      detail: () => jsonResponse(threadDetail({ ...category, quality_sample: !confirmed })),
+      annotate: (url, init) => {
+        expect(JSON.parse(String(init.body))).toMatchObject({
+          field: 'category',
+          value: 'unclassified',
+          action: 'accept',
+        });
+        confirmed = true;
+        return created(url, init);
+      },
+    });
+    const { router } = renderApp('/review?view=quality&group=2&page=2&size=10');
+    expect(await screen.findByText('Very low business fit sample')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Annotate/ }));
+    const modal = await screen.findByRole('dialog', { name: 'Review category' });
+    expect(backLink()).toHaveAttribute('href', '/review?view=quality&group=2&page=2&size=10');
+    expect(screen.getByText('Quality sampling')).toBeInTheDocument();
+    await userEvent.click(within(modal).getByRole('button', { name: 'Confirm category' }));
+    await waitFor(() => expect(screen.queryByText('Quality sampling')).toBeNull());
+    await userEvent.click(backLink());
+    expect(await screen.findByText('Previous page')).toBeInTheDocument();
+    expect(router.state.location.search).toBe('?view=quality&group=2&size=10');
+    expect(queries(fetchMock).at(-1)).toEqual({
+      view: 'quality',
+      group_id: '2',
+      page: '1',
+      page_size: '10',
+    });
+    expect(screen.getByText('Quality sampling')).toHaveTextContent('Quality sampling10');
+  });
+
+  it('moves a mixed thread to quality after License verification, retaining the current view', async () => {
+    let reviewed = false;
+    const detail = () =>
+      threadDetail({
+        quality_sample: true,
+        needs_review: !reviewed,
+        license: reviewed
+          ? { ...LICENSE, status: 'not_dispatched', reviewed: true, reasons: [] }
+          : LICENSE,
+      });
+    api({
+      queue: () =>
+        jsonResponse({
+          ...reviewPage(
+            reviewed
+              ? []
+              : [reviewItem({ license: LICENSE, reasons: ['license_review', 'low_match_sample'] })],
+            {},
+          ),
+          view_counts: reviewed
+            ? { pending: 0, license: 0, quality: 1 }
+            : { pending: 1, license: 1, quality: 0 },
+        }),
+      detail: () => jsonResponse(detail()),
+      license: (_url, init) => {
+        expect(JSON.parse(String(init.body))).toEqual({ message_id: 7, intent: 'unclassified' });
+        reviewed = true;
+        return jsonResponse(detail());
+      },
+    });
+    const { router } = renderApp('/review?view=license');
+    await userEvent.click(await screen.findByRole('button', { name: 'Review' }));
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Choose a License action' }));
+    await userEvent.click(await screen.findByTitle('Do not dispatch'));
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    expect(await screen.findByText('Quality sampling')).toBeInTheDocument();
+    expect(screen.queryByText('Needs review')).toBeNull();
+    await userEvent.click(backLink());
+    expect(await screen.findByText('No License requests to verify')).toBeInTheDocument();
+    expect(screen.getByText(/0 awaiting License verification/)).toBeInTheDocument();
+    expect(router.state.location.search).toBe('?view=license');
+    expect(screen.getByText('Quality sampling')).toHaveTextContent('Quality sampling1');
+    expect(screen.getByText('Pending')).toHaveTextContent('Pending0');
   });
 
   it('filters by reason and group while the counts stay', async () => {
@@ -190,15 +446,18 @@ describe('review queue page', () => {
       queue: ({ searchParams }) =>
         jsonResponse(
           searchParams.get('reason') === 'unknown_group'
-            ? reviewPage([
-                reviewItem({
-                  id: 12,
-                  subject: 'Partner question',
-                  reasons: ['unknown_group'],
-                  risk: 0.4,
-                  groups: [],
-                }),
-              ])
+            ? {
+                ...reviewPage([
+                  reviewItem({
+                    id: 12,
+                    subject: 'Partner question',
+                    reasons: ['unknown_group'],
+                    risk: 0.4,
+                    groups: [],
+                  }),
+                ]),
+                view_counts: { pending: 2, license: 0, quality: 0 },
+              }
             : reviewPage(),
         ),
     });
@@ -216,12 +475,13 @@ describe('review queue page', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Group' }));
     await userEvent.click(await screen.findByTitle('Sales'));
     await waitFor(() => expect(router.state.location.search).toBe('?reason=unknown_group&group=2'));
-    expect(queries(fetchMock)).toEqual(
-      expect.arrayContaining([
-        { reason: 'unknown_group', group_id: '2', page: '1', page_size: '20' },
-        { group_id: '2', page: '1', page_size: '1' },
-      ]),
-    );
+    expect(queries(fetchMock)).toContainEqual({
+      reason: 'unknown_group',
+      group_id: '2',
+      page: '1',
+      page_size: '20',
+    });
+    expect(queries(fetchMock).some((query) => query.page_size === '1')).toBe(false);
 
     await userEvent.click(screen.getByRole('button', { name: /Clear \(2\)/ }));
     await waitFor(() => expect(router.state.location.search).toBe(''));
@@ -363,6 +623,14 @@ describe('review queue page', () => {
     await waitFor(() => expect(router.state.location.search).toBe(''));
   });
 
+  it('clears an empty group without leaving the quality view', async () => {
+    api({ queue: () => jsonResponse(reviewPage([], {})) });
+    const { router } = renderApp('/review?view=quality&group=3&size=50');
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('No quality samples to check')).toBeInTheDocument();
+    expect(router.state.location.search).toBe('?view=quality&size=50');
+  });
+
   it('offers a retry when the queue cannot load', async () => {
     let fail = true;
     api({
@@ -385,9 +653,64 @@ describe('review queue page', () => {
     renderApp('/review');
 
     expect(await screen.findByRole('heading', { name: /2\s*个会话待复核/ })).toBeInTheDocument();
+    const views = screen.getByRole('radiogroup', { name: '复核视角' });
+    expect(views).toHaveTextContent('待处理2License 待核实0质量抽查0');
     expect(within(row('Question about invoices')).getByText('输出不合法')).toBeInTheDocument();
     expect(
       within(row('Question about invoices')).getByRole('button', { name: /标注/ }),
     ).toBeInTheDocument();
   });
+
+  it.each([
+    ['zh-CN', '极低业务匹配度抽查', '标注', '复核视角', '质量抽查'],
+    ['en', 'Very low business fit sample', 'Annotate', 'Review view', 'Quality sampling'],
+  ])(
+    'keeps the complete sample and its action on a narrow %s queue',
+    async (language, reason, action, label, view) => {
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          readonly callback: ResizeObserverCallback;
+          constructor(callback: ResizeObserverCallback) {
+            this.callback = callback;
+          }
+          observe(target: Element) {
+            if (target.parentElement?.getAttribute('aria-labelledby') === 'review-heading') {
+              this.callback([{ target, contentRect: { width: 340 } } as ResizeObserverEntry], this);
+            }
+          }
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+      await act(() => i18n.changeLanguage(language));
+      const subject = 'A long title for a sampled message '.repeat(8).trim();
+      api({
+        language,
+        queue: () =>
+          jsonResponse({
+            ...reviewPage([
+              reviewItem({
+                subject,
+                category: 'unclassified',
+                category_name: 'Unclassified',
+                category_scores: WIDE_CATEGORY_SCORES,
+                reasons: ['low_match_sample'],
+              }),
+            ]),
+            view_counts: { pending: 0, license: 0, quality: 1 },
+          }),
+      });
+      renderApp('/review?view=quality');
+      const item = within((await screen.findByTitle(subject)).closest('tr')!);
+      expect(screen.queryByRole('columnheader')).toBeNull();
+      expect(
+        within(screen.getByRole('radiogroup', { name: label })).getByText(view),
+      ).toHaveTextContent('1');
+      expect(item.getByText(reason)).toBeInTheDocument();
+      expect(item.getByText('Unclassified')).toBeInTheDocument();
+      expect(within(item.getByRole('group')).getAllByRole('listitem')).toHaveLength(3);
+      expect(item.getByRole('button', { name: new RegExp(action) })).toBeEnabled();
+    },
+  );
 });

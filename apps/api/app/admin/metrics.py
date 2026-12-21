@@ -8,7 +8,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.admin.auth import AdminUser, AppSettings, DbSession
-from app.admin.review import queued_thread_ids
+from app.admin.review_rules import QueueReason, QueueView, ReviewSet
+from app.admin.threads import _unclassified
 from app.digest.periods import weekly_window
 from app.learning.operations import operation_metrics, week_containing
 from app.models import ConfigState, EvalRun
@@ -48,6 +49,17 @@ MAX_TREND_WEEKS = 26
 router = APIRouter(prefix="/api/metrics")
 
 
+def _review_ids(session: DbSession) -> tuple[set[int], set[int]]:
+    """Use the same effective reasons as the queue, once for the whole trend."""
+    queue = ReviewSet(session, _unclassified(session).id)
+    rows = session.execute(
+        select(queue.flags.c.id, queue.reasons[QueueReason.LOW_CONFIDENCE]).where(
+            queue.views[QueueView.PENDING]
+        )
+    ).all()
+    return {tid for tid, _ in rows}, {tid for tid, low in rows if low}
+
+
 @router.get("/operations", response_model=OperationMetrics)
 def operations(
     user: AdminUser,
@@ -57,8 +69,9 @@ def operations(
 ) -> OperationMetrics:
     """`week` is the Monday the week starts on. Omitted, the week containing today is used."""
     start = week if week is not None else week_containing(datetime.now(UTC), settings.tz)
+    review_ids, low_ids = _review_ids(session)
     result = operation_metrics(
-        session, start, tz=settings.tz, review_ids=queued_thread_ids(session)
+        session, start, tz=settings.tz, review_ids=review_ids, low_confidence_ids=low_ids
     )
     return OperationMetrics.model_validate(result)
 
@@ -74,10 +87,12 @@ def trend(
     that time. The review queue is the current one, as on the weekly page."""
     current = week_containing(datetime.now(UTC), settings.tz)
     starts = [current - timedelta(weeks=n) for n in reversed(range(weeks))]
-    review_ids = queued_thread_ids(session)
+    review_ids, low_ids = _review_ids(session)
     points = [
         OperationMetrics.model_validate(
-            operation_metrics(session, start, tz=settings.tz, review_ids=review_ids)
+            operation_metrics(
+                session, start, tz=settings.tz, review_ids=review_ids, low_confidence_ids=low_ids
+            )
         )
         for start in starts
     ]

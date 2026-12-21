@@ -79,16 +79,17 @@ function useBackTo(): string {
 }
 
 /** The correction a list asked to open; asked once, so a reload leaves it closed. */
-function useRequestedTarget(thread: ThreadDetail): AnnotationTarget | null {
+function useRequestedTarget(thread: ThreadDetail) {
   const location = useLocation();
   const navigate = useNavigate();
   const admin = useIsAdmin();
   const state = location.state as DetailState | null;
   const requested: unknown = state?.annotate;
   const from = state?.from;
-  const [target] = useState(() =>
-    admin && isQueueReason(requested) ? reviewTarget(requested, thread) : null,
-  );
+  const [target] = useState(() => ({
+    annotation: admin && isQueueReason(requested) ? reviewTarget(requested, thread) : null,
+    license: admin && requested === 'license_review' && thread.license?.status === 'review',
+  }));
   useEffect(() => {
     if (requested === undefined) return;
     void navigate(`${location.pathname}${location.search}`, { replace: true, state: { from } });
@@ -175,7 +176,7 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
   const admin = useIsAdmin();
   const annotations = useAnnotations(thread.id);
   const requested = useRequestedTarget(thread);
-  const [editing, setEditing] = useState(requested);
+  const [editing, setEditing] = useState<AnnotationTarget | null>(requested.annotation);
   const [forwarding, setForwarding] = useState<{ messageId: number | null }>();
   const [mode, setMode] = useState<BodyMode>(storedBodyMode);
   const [open, setOpen] = useState(() => initiallyOpen(thread.messages));
@@ -211,6 +212,9 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
           {thread.needs_review && (
             <span className={styles.reviewTag}>{t('threads.needsReview')}</span>
           )}
+          {!thread.needs_review && thread.quality_sample && (
+            <span className={styles.reviewTag}>{t('review.views.quality')}</span>
+          )}
         </div>
         <p className={styles.meta}>
           <CustomerTag assignment={thread.assignment} />
@@ -231,6 +235,7 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
               key={thread.license.message_id}
               threadId={thread.id}
               info={thread.license}
+              focusReview={requested.license}
             />
           )}
 

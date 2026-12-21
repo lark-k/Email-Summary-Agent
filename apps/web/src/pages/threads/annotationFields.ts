@@ -78,6 +78,8 @@ export function reviewTarget(reason: QueueReason, thread: ThreadDetail): Annotat
   switch (reason) {
     case 'license_review':
       return null;
+    case 'low_match_sample':
+      return thread.quality_sample ? { field: 'category' } : null;
     case 'low_confidence':
     case 'invalid_output':
     case 'unclassified':
