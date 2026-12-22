@@ -141,6 +141,8 @@ def _threads(session: Session, keys: set[str]) -> dict[str, Thread]:
         .where(Thread.id.in_(ids.values()))
         .order_by(Thread.id)
         .with_for_update()
+        # A previous read may still contain the membership from before a merge.
+        .execution_options(populate_existing=True)
         .options(
             messages.selectinload(Message.exclusion),
             messages.selectinload(Message.group_links),

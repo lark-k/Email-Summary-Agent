@@ -202,15 +202,29 @@ def test_no_partial_import_if_bound_to_an_existing_training_group(db_session, ap
     assert exc.value.details[0]["code"] == "archive_existing_label"
 
 
-@pytest.mark.parametrize("problem", ["missing", "merged", "restricted", "expired"])
+def test_import_rechecks_a_loaded_thread_after_a_message_moves(db_session):
+    db = db_session
+    tid = add_mail(db, 2, "A question")
+    other = add_mail(db, 3, "A second question")
+    # Keep the loaded collection alive. Updating the FK alone leaves it stale.
+    cached = db.get_one(Thread, tid)
+    assert len(cached.messages) == 1
+    db.scalar(select(Message).where(Message.thread_id == other)).thread_id = tid
+    db.flush()
+    assert db.scalar(select(func.count()).select_from(Message).where(Message.thread_id == tid)) == 2
+    with pytest.raises(AppError) as exc:
+        load(db, archive(item(2, True, "activation")))
+    assert exc.value.details[0]["code"] == "archive_merged_threads"
+    assert len(cached.messages) == 2
+    assert count(db, Annotation) == count(db, HistoricalImport) == 0
+
+
+@pytest.mark.parametrize("problem", ["missing", "restricted", "expired"])
 def test_unavailable_or_ambiguous_mail_stops_cutover(db_session, problem):
     from app.models import ContentRestriction
 
     db = db_session
     tid = add_mail(db, 2, "A question")
-    if problem == "merged":
-        add_mail(db, 3, "A second question")
-        db.scalar(select(Message).where(Message.thread_id != tid)).thread_id = tid
     if problem == "restricted":
         db.add(ContentRestriction(target="thread", value=str(tid)))
     if problem == "expired":
