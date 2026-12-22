@@ -28,6 +28,7 @@ from app.pipeline.classify import (
 )
 from app.pipeline.coordination import coordinate
 from app.pipeline.license import record_decision
+from app.pipeline.predictions import PredictionLog
 from app.pipeline.workflow_config import Workflows
 from app.pipeline.workflows import (
     decision,
@@ -94,6 +95,9 @@ def run_workflows(
         prediction = dict(row.platform_result)
         prediction.pop("summary_pending_for", None)
 
+    history = PredictionLog(
+        thread_id=thread.id, message_id=latest.id, effective_config_id=effective.id, source="live"
+    )
     with ThreadPoolExecutor(max_workers=1) as executor:
         future = (
             executor.submit(license_prediction, workflows.license, request, client)
@@ -102,7 +106,9 @@ def run_workflows(
         )
         if platform_pending and not locked and prediction is None:
             try:
-                prediction, usage = platform_prediction(workflows.platform, request, client)
+                prediction, usage = platform_prediction(
+                    workflows.platform, request, client, history
+                )
                 report.usage += usage
             except Exception as exc:
                 if isinstance(exc, TokenLimitExceeded):
@@ -118,8 +124,11 @@ def run_workflows(
                 result = None
                 report.license_failed += 1
                 logger.warning("license_failed", thread_id=thread.id, error=type(exc).__name__)
+            else:
+                history.record("license", result)
             previous = record_decision(session, thread, latest.id, effective.id, result)
 
+    session.add_all(history.rows)
     if prediction is not None:
         # Revalidate cached coordination too. A retry may no longer have a
         # matching, accepted License decision for this message and snapshot.

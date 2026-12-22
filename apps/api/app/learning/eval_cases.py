@@ -12,6 +12,7 @@ from app.core.errors import AppError
 from app.learning.annotations import conflict
 from app.learning.batch import (
     BatchEstimate,
+    BatchInput,
     BatchJob,
     BatchLimits,
     completion_reserve,
@@ -44,6 +45,7 @@ from app.models import (
 )
 from app.models.enums import CategoryCode, SenderKind
 from app.pipeline.classify import ClassificationPolicy
+from app.pipeline.predictions import PredictionLog
 
 logger = structlog.get_logger(__name__)
 
@@ -266,7 +268,19 @@ def finish_evaluation(
         session,
         job,
         client,
-        [request for _case, request in items],
+        [
+            BatchInput(
+                request,
+                PredictionLog(
+                    thread_id=case.thread_id,
+                    confirmation_id=case.confirmation_id,
+                    effective_config_id=job.effective_config_id,
+                    batch_job_id=job.id,
+                    source="eval",
+                ),
+            )
+            for case, request in items
+        ],
         limits=limits,
         budget=budget,
         checkpoint=checkpoint,

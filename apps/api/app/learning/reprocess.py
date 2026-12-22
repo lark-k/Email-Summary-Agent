@@ -17,6 +17,7 @@ from app.core.errors import AppError, ErrorCode
 from app.learning.annotations import conflict
 from app.learning.batch import (
     BatchEstimate,
+    BatchInput,
     BatchJob,
     BatchLimits,
     classify_one,
@@ -41,6 +42,7 @@ from app.models import Category, Classification, EffectiveConfig, Message, Repro
 from app.models.enums import CategoryCode, Signal
 from app.pipeline.classify import ClassificationPolicy, customer_messages
 from app.pipeline.coordination import category_code, category_confidence, platform_review_flags
+from app.pipeline.predictions import PredictionLog
 
 logger = structlog.get_logger(__name__)
 
@@ -71,14 +73,19 @@ def reprocess_range(
     work, codes = _reprocess_work(session, start=start, end=end, effective=effective, policy=policy)
     proposals: list[ReprocessProposal] = []
     for thread, request in work:
+        history = _history(thread, effective)
         try:
-            result = classify_one(client, request, classifier=classifier, policy=policy)
+            result = classify_one(
+                client, request, classifier=classifier, policy=policy, history=history
+            )
         except TokenLimitExceeded:
             logger.warning("reprocess_budget_exhausted", thread_id=thread.id)
             break
         except (LLMError, ClassifierError):
             logger.warning("reprocess_failed", thread_id=thread.id)
             continue
+        finally:
+            session.add_all(history.rows)
         proposals.append(_save_proposal(session, thread, result, effective, codes))
     session.flush()
     logger.info("reprocess_proposed", count=len(proposals))
@@ -200,7 +207,7 @@ def finish_reprocess(
         session,
         job,
         client,
-        [request for _thread, request in work],
+        [BatchInput(request, _history(thread, effective, job.id)) for thread, request in work],
         limits=limits,
         budget=budget,
         checkpoint=checkpoint,
@@ -208,6 +215,8 @@ def finish_reprocess(
         policy=policy,
     )
     for (thread, _request), outcome in zip(work, execution.calls, strict=False):
+        if outcome.error == "budget":
+            continue
         if outcome.error == "failed" or outcome.result is None:
             logger.warning("reprocess_failed", thread_id=thread.id)
             continue
@@ -348,6 +357,18 @@ def _save_proposal(
         )
     proposal.diff = _diff(thread.classification, proposal.proposed, codes)
     return proposal
+
+
+def _history(
+    thread: Thread, effective: EffectiveConfig | None, job_id: int | None = None
+) -> PredictionLog:
+    return PredictionLog(
+        thread_id=thread.id,
+        message_id=_latest_customer_id(thread),
+        effective_config_id=effective.id if effective else None,
+        batch_job_id=job_id,
+        source="reprocess",
+    )
 
 
 def _latest_customer_id(thread: Thread) -> int:

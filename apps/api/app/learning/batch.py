@@ -35,6 +35,7 @@ from app.llm import (
     load_prompt_rules,
 )
 from app.models import BatchJob, EffectiveConfig
+from app.pipeline.predictions import PredictionLog
 
 logger = structlog.get_logger(__name__)
 
@@ -63,6 +64,12 @@ class BatchPlan:
     estimate: BatchEstimate
     allowed: bool
     reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class BatchInput:
+    request: ClassificationRequest
+    history: PredictionLog
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,6 +185,7 @@ def classify_one(
     *,
     classifier: Classifier | None = None,
     policy: Any = None,
+    history: PredictionLog | None = None,
 ) -> ClassificationResult:
     """One summary call. A classifier, when given, chooses the category first."""
     workflows = (request.processing_config or {}).get("workflows")
@@ -185,20 +193,29 @@ def classify_one(
         from app.pipeline.workflow_config import Workflows
         from app.pipeline.workflows import preview
 
-        return preview(request, client, Workflows.model_validate(workflows))
+        return preview(request, client, Workflows.model_validate(workflows), history)
+    from app.pipeline.classify import ClassificationPolicy, category_decision
+
+    policy = policy or ClassificationPolicy()
     decided = None
     scores: tuple[dict[str, Any], ...] = ()
     if classifier is not None:
-        from app.pipeline.classify import ClassificationPolicy, category_decision
-
         distribution = classifier.distribute(request)
-        decided, score_list, _review_low = category_decision(
-            distribution, policy or ClassificationPolicy()
-        )
+        decided, score_list, review_low = category_decision(distribution, policy)
+        if history is not None:
+            history.single(
+                classifier.provider,
+                distribution.model,
+                decided,
+                review_low=review_low,
+                scores=distribution.probabilities,
+            )
         scores = tuple(score_list)
     result = classify(client, request, decided=decided)
     if scores:
         result = replace(result, category_scores=scores)
+    elif history is not None:
+        history.summary(client.provider, result, policy)
     return result
 
 
@@ -206,7 +223,7 @@ def execute(
     session: Session,
     job: BatchJob,
     client: LLMClient,
-    requests: Sequence[ClassificationRequest],
+    requests: Sequence[BatchInput],
     *,
     limits: BatchLimits,
     budget: TokenBudget | None,
@@ -223,26 +240,29 @@ def execute(
     index = 0
     while index < len(requests):
         if _cancel_requested(session, job.id):
-            return _stopped(session, job, calls, "cancelled")
+            return BatchExecution(tuple(calls), "cancelled")
         if budget is not None:
             try:
                 budget.check()
             except TokenLimitExceeded:
-                return _stopped(session, job, calls, "budget")
+                return BatchExecution(tuple(calls), "budget")
         wave = list(requests[index : index + max(limits.concurrency, 1)])
-        hit_budget = False
-        for item in _call_wave(client, wave, limits.concurrency, classifier, policy):
-            if item.error == "budget":
-                hit_budget = True
-                continue
-            calls.append(item)
-        if hit_budget:
-            return _stopped(session, job, calls, "budget")
+        results = _call_wave(client, wave, limits.concurrency, classifier, policy)
+        for entry in wave:
+            # Save successful predictions even if a later model failed or the
+            # evaluation cannot be scored. Never touch the session in a worker.
+            session.add_all(entry.history.rows)
+        # Keep the original positions for proposals but exclude refused calls from progress.
+        calls.extend(results)
+        refused = sum(item.error == "budget" for item in results)
+        job.processed_count = len(calls) - refused
+        session.flush()
+        if refused:
+            return BatchExecution(tuple(calls), "budget")
         index += len(wave)
-        _remember(session, job, calls)
         if checkpoint is not None:
             checkpoint()
-    return _stopped(session, job, calls, "completed")
+    return BatchExecution(tuple(calls), "completed")
 
 
 def finish_job(session: Session, job: BatchJob, stop: str) -> BatchJob:
@@ -299,12 +319,16 @@ def _cancel_requested(session: Session, job_id: int) -> bool:
 
 def _call_one(
     client: LLMClient,
-    request: ClassificationRequest,
+    entry: BatchInput,
     classifier: Classifier | None,
     policy: Any,
 ) -> CallResult:
     try:
-        return CallResult(classify_one(client, request, classifier=classifier, policy=policy))
+        return CallResult(
+            classify_one(
+                client, entry.request, classifier=classifier, policy=policy, history=entry.history
+            )
+        )
     except TokenLimitExceeded:
         return CallResult(error="budget")
     except (LLMError, ClassifierError):
@@ -313,7 +337,7 @@ def _call_one(
 
 def _call_wave(
     client: LLMClient,
-    requests: Sequence[ClassificationRequest],
+    requests: Sequence[BatchInput],
     concurrency: int,
     classifier: Classifier | None,
     policy: Any,
@@ -326,13 +350,3 @@ def _call_wave(
             pool.submit(_call_one, client, request, classifier, policy) for request in requests
         ]
         return [future.result() for future in futures]
-
-
-def _remember(session: Session, job: BatchJob, calls: list[CallResult]) -> None:
-    job.processed_count = len(calls)
-    session.flush()
-
-
-def _stopped(session: Session, job: BatchJob, calls: list[CallResult], stop: str) -> BatchExecution:
-    _remember(session, job, calls)
-    return BatchExecution(tuple(calls), stop)
