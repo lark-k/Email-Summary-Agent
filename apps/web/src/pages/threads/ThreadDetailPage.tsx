@@ -16,7 +16,7 @@ import { useAnnotations } from '@/api/annotations';
 import { isApiError } from '@/api/client';
 import type { QueueReason } from '@/api/review';
 import { isQueueReason } from '@/api/review';
-import { useIsAdmin } from '@/api/session';
+import { useIsAdmin, useMe } from '@/api/session';
 import type { MessageDetail, ThreadDetail } from '@/api/threads';
 import { useThread } from '@/api/threads';
 import { describeError } from '@/app/errorMessage';
@@ -174,6 +174,7 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
   const { t } = useTranslation();
   const categoryName = useCategoryName();
   const admin = useIsAdmin();
+  const me = useMe().data;
   const annotations = useAnnotations(thread.id);
   const requested = useRequestedTarget(thread);
   const [editing, setEditing] = useState<AnnotationTarget | null>(requested.annotation);
@@ -309,8 +310,11 @@ function ThreadView({ thread }: { thread: ThreadDetail }) {
       <AnnotateDialog
         thread={thread}
         target={editing}
-        replaces={active.some(
-          (item) => item.field === editing?.field && item.message_id === editingMessage,
+        replaces={active.find(
+          (item) =>
+            item.created_by_id === me?.id &&
+            item.field === editing?.field &&
+            item.message_id === editingMessage,
         )}
         confirmed={active.filter((item) => item.confirmation_status === 'confirmed').length}
         onClose={() => setEditing(null)}

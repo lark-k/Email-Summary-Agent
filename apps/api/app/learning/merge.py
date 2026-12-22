@@ -1,11 +1,12 @@
 """Keep corrections and their history when late reply headers join local threads."""
 
+from collections import defaultdict
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.learning.isolation import invalidate_confirmations
-from app.models import Annotation, Classification
-from app.models.enums import ResultSource, Signal
+from app.models import Annotation, AnnotationDecision, Classification
 
 
 def merge_annotations(session: Session, target_id: int, other_ids: list[int]) -> None:
@@ -18,43 +19,52 @@ def merge_annotations(session: Session, target_id: int, other_ids: list[int]) ->
     )
     if not history:
         return
-    # For conflicting corrections of the same field, keep the latest human decision.
-    winners: dict[str, Annotation] = {}
-    for annotation in history:
-        if annotation.status == "active" and annotation.message_id is None:
-            previous = winners.get(annotation.field)
-            if previous is not None:
-                previous.status = "superseded"
-            winners[annotation.field] = annotation
+    from app.learning.annotations import _decision, _resolve
+
+    # A bridge supersedes duplicate revisions by the same person only.
+    latest: dict[tuple[str, int], Annotation] = {}
+    origins: dict[str, set[int]] = defaultdict(set)
+    moved: dict[str, Annotation] = {}
+    for row in history:
+        if row.status == "active" and row.message_id is None:
+            origins[row.field].add(row.thread_id)
+            key = (row.field, row.created_by_id)
+            if key in latest:
+                latest[key].status = "superseded"
+            latest[key] = row
+            if row.thread_id != target_id:
+                moved[row.field] = row
+    reviews = {}
+    for decision in session.scalars(
+        select(AnnotationDecision).where(AnnotationDecision.thread_id.in_(other_ids))
+    ):
+        if decision.message_id is None:
+            # Keep the original adjudication if the set of choices is unchanged.
+            if decision.status == "reviewed" and origins[decision.field] == {decision.thread_id}:
+                reviews[decision.field] = decision
+            session.delete(decision)
+        else:
+            decision.thread_id = target_id
     session.flush()
-    rows = {
-        row.thread_id: row
-        for row in session.scalars(
-            select(Classification).where(Classification.thread_id.in_(ids)).with_for_update()
-        )
-    }
-    if winners:
-        target = rows.get(target_id)
-        if target is None:
-            target = Classification(thread_id=target_id)
-            session.add(target)
-            session.flush()
-        for field, annotation in winners.items():
-            source = rows[annotation.thread_id]
-            if field == "category":
-                target.category_id = source.category_id
-                target.confidence = source.confidence
-            elif field == "needs_reply":
-                needed = Signal.AWAITING_REPLY in source.signals
-                target.signals = [s for s in target.signals if s != Signal.AWAITING_REPLY]
-                if needed:
-                    target.signals = [*target.signals, Signal.AWAITING_REPLY.value]
-            else:
-                setattr(target, field, getattr(source, field))
-        target.locked_fields = sorted(set(target.locked_fields) | winners.keys())
-        target.source = ResultSource.ANNOTATION_OVERRIDE
-        # Recompute unlocked model fields using the merged input.
+    for row in history:
+        row.thread_id = target_id
+    session.flush()
+
+    target = session.scalar(
+        select(Classification).where(Classification.thread_id == target_id).with_for_update()
+    )
+    if target is None and moved.keys() - {"business_label"}:
+        target = Classification(thread_id=target_id)
+        session.add(target)
+        session.flush()
+    for field, changed in moved.items():
+        decision = _decision(session, target_id, None, field)
+        if prior := reviews.get(field):
+            winner = session.get_one(Annotation, prior.annotation_id)
+            _resolve(session, target, decision, winner, None, reviewer=prior.reviewed_by_id)
+            decision.reviewed_at = prior.reviewed_at
+        else:
+            _resolve(session, target, decision, changed, None)
+    if target is not None:
         target.classified_message_id = None
-    for annotation in history:
-        annotation.thread_id = target_id
     session.flush()

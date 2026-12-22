@@ -7,6 +7,7 @@ import { DailyDigestPage } from '@/pages/digests/DailyDigestPage';
 import { WeeklyDigestPage } from '@/pages/digests/WeeklyDigestPage';
 import { ExcludedPage } from '@/pages/excluded/ExcludedPage';
 import { JobsPage } from '@/pages/jobs/JobsPage';
+import { LabelingPage } from '@/pages/labeling/LabelingPage';
 import { LoginPage } from '@/pages/login/LoginPage';
 import { NotFound } from '@/pages/NotFound';
 import { OptimizationPage } from '@/pages/optimization/OptimizationPage';
@@ -39,6 +40,8 @@ function page(key: NavKey) {
       return <ExcludedPage />;
     case 'jobs':
       return <JobsPage />;
+    case 'labeling':
+      return <LabelingPage />;
     case 'review':
       return <ReviewPage />;
     case 'optimization':

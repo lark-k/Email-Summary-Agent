@@ -1,5 +1,5 @@
 import type { UseQueryResult } from '@tanstack/react-query';
-import { App, Button, Checkbox, Modal, Popconfirm, Radio, Segmented } from 'antd';
+import { Alert, App, Button, Checkbox, Modal, Popconfirm, Radio, Segmented } from 'antd';
 import dayjs from 'dayjs';
 import {
   ArrowDown,
@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import type { AnnotationItem, Purpose } from '@/api/annotations';
 import {
   duplicateConflictOf,
+  useAdjudicateAnnotation,
   useChangePurpose,
   useConfirmAnnotation,
   useRevokeAnnotation,
@@ -85,7 +86,9 @@ export function AnnotationsPanel({ thread, annotations, index }: AnnotationsPane
   const items = annotations.data ?? [];
   const active = items.filter((item) => item.status === 'active');
   const confirmed = active.filter((item) => item.confirmation_status === 'confirmed');
-  const pending = active.filter((item) => item.confirmation_status === 'pending');
+  const pending = active.filter(
+    (item) => item.is_final !== false && item.confirmation_status === 'pending',
+  );
   const anchor = confirmed[0];
   const purpose = anchor?.purpose ?? null;
   const filterable = active.length > 0 && active.length < items.length;
@@ -149,6 +152,9 @@ export function AnnotationsPanel({ thread, annotations, index }: AnnotationsPane
         </p>
       ) : (
         <>
+          {active.some((item) => item.review_status === 'disputed') && (
+            <Alert type="warning" showIcon title={t('labeling.dispute')} />
+          )}
           {filterable && (
             <Segmented<'active' | 'all'>
               size="small"
@@ -206,6 +212,7 @@ function AnnotationRow({
   const { message: toast } = App.useApp();
   const me = useMe().data;
   const label = useValueLabel();
+  const decide = useAdjudicateAnnotation(thread.id);
   const revoke = useRevokeAnnotation(thread.id);
   const withdraw = useWithdrawConfirmation(thread.id);
   const message = thread.messages.find((m) => m.id === item.message_id);
@@ -215,7 +222,8 @@ function AnnotationRow({
     id === me?.id ? t('annotations.by.you') : t('annotations.by.admin', { id });
   const date = (value: string) => dayjs(value).format(t('threads.formats.dateTime'));
   const isActive = item.status === 'active';
-  const isConfirmed = isActive && item.confirmation_status === 'confirmed';
+  const effective = isActive && item.is_final !== false;
+  const isConfirmed = effective && item.confirmation_status === 'confirmed';
   const accepted = item.action === 'accept';
   const Arrow = long ? ArrowDown : ArrowRight;
 
@@ -235,9 +243,14 @@ function AnnotationRow({
           </span>
         )}
         <span className={styles.state} data-status={item.status}>
-          {t(`annotations.statuses.${item.status}`)}
+          {isActive && !effective
+            ? t(`labeling.status.${item.review_status ?? 'labeled'}`)
+            : t(`annotations.statuses.${item.status}`)}
         </span>
-        {isActive &&
+        {effective && item.review_status === 'reviewed' && (
+          <span className={styles.state}>{t('labeling.status.reviewed')}</span>
+        )}
+        {effective &&
           (isConfirmed && item.purpose ? (
             <PurposeChip purpose={item.purpose} />
           ) : (
@@ -277,7 +290,10 @@ function AnnotationRow({
       <div className={styles.itemFoot}>
         <span className={styles.meta}>
           {t('annotations.created', {
-            who: person(item.created_by_id),
+            who:
+              item.created_by_id === me?.id
+                ? person(item.created_by_id)
+                : item.created_by_name || person(item.created_by_id),
             date: date(item.created_at),
           })}
           {item.revoked_at && (
@@ -311,37 +327,52 @@ function AnnotationRow({
                 </Button>
               </Popconfirm>
             )}
-            <Popconfirm
-              title={t('annotations.revoke.title')}
-              description={
-                <span className={styles.popText}>
-                  {t(
-                    accepted ? 'annotations.revoke.acceptEffect' : 'annotations.revoke.description',
-                  )}
-                  {confirmedCount > 0 &&
-                    ` ${t('annotations.resetsConfirmations', { count: confirmedCount })}`}
-                </span>
-              }
-              okText={t('annotations.revoke.ok')}
-              okButtonProps={{ danger: true }}
-              cancelText={t('list.cancel')}
-              onConfirm={() =>
-                revoke
-                  .mutateAsync(item.id)
-                  .then(
-                    () =>
-                      void toast.success(
-                        accepted
-                          ? t('annotations.revoke.acceptDone')
-                          : t('annotations.revoke.done', { field: fieldName }),
-                      ),
-                  )
-              }
-            >
-              <Button size="small" type="text" danger loading={revoke.isPending}>
-                {t('annotations.revoke.action')}
-              </Button>
-            </Popconfirm>
+            {item.review_status === 'disputed' && (
+              <Popconfirm
+                title={t('labeling.confirm')}
+                okText={t('labeling.choose')}
+                onConfirm={() => decide.mutate(item.id)}
+              >
+                <Button size="small" loading={decide.isPending}>
+                  {t('labeling.choose')}
+                </Button>
+              </Popconfirm>
+            )}
+            {me?.id === item.created_by_id && (
+              <Popconfirm
+                title={t('annotations.revoke.title')}
+                description={
+                  <span className={styles.popText}>
+                    {t(
+                      accepted
+                        ? 'annotations.revoke.acceptEffect'
+                        : 'annotations.revoke.description',
+                    )}
+                    {confirmedCount > 0 &&
+                      ` ${t('annotations.resetsConfirmations', { count: confirmedCount })}`}
+                  </span>
+                }
+                okText={t('annotations.revoke.ok')}
+                okButtonProps={{ danger: true }}
+                cancelText={t('list.cancel')}
+                onConfirm={() =>
+                  revoke
+                    .mutateAsync(item.id)
+                    .then(
+                      () =>
+                        void toast.success(
+                          accepted
+                            ? t('annotations.revoke.acceptDone')
+                            : t('annotations.revoke.done', { field: fieldName }),
+                        ),
+                    )
+                }
+              >
+                <Button size="small" type="text" danger loading={revoke.isPending}>
+                  {t('annotations.revoke.action')}
+                </Button>
+              </Popconfirm>
+            )}
           </span>
         )}
       </div>

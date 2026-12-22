@@ -6,6 +6,7 @@ import {
   History,
   LayoutDashboard,
   ListChecks,
+  Tags,
   MessagesSquare,
   Send,
   Settings,
@@ -18,6 +19,7 @@ export type NavKey =
   | 'overview'
   | 'threads'
   | 'review'
+  | 'labeling'
   | 'dailyDigest'
   | 'weeklyDigest'
   | 'deliveries'
@@ -45,6 +47,7 @@ export const navigation: NavSection[] = [
       { key: 'overview', path: '/overview', icon: LayoutDashboard },
       { key: 'threads', path: '/threads', icon: MessagesSquare },
       { adminOnly: true, key: 'review', path: '/review', icon: ListChecks },
+      { adminOnly: true, key: 'labeling', path: '/annotations', icon: Tags },
     ],
   },
   {

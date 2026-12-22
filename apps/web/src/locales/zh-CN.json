@@ -12,6 +12,7 @@
     },
     "overview": "总览",
     "threads": "会话",
+    "labeling": "人工标注",
     "review": "复核队列",
     "dailyDigest": "每日摘要",
     "weeklyDigest": "每周摘要",
@@ -185,6 +186,7 @@
     "annotation_override": "管理员标注"
   },
   "fields": {
+    "business_label": "人工标注",
     "group_ids": "Group",
     "sender_kind": "发件人类型",
     "cleaned_body": "清洗后正文",
@@ -610,9 +612,41 @@
       "unassignedDone": "会话保持未归属。"
     }
   },
+  "labeling": {
+    "title": "人工标注",
+    "description": "阅读邮件，判断是否为 License，再选择对应的细类。标注不会改变模型分类或派发结果。",
+    "search": "搜索会话主题",
+    "all": "全部状态",
+    "threads": "待选会话",
+    "empty": "没有符合条件的会话",
+    "noBody": "暂无可读正文",
+    "mine": "我的标注",
+    "flag": "是否为 License",
+    "yes": "是",
+    "no": "否",
+    "group": "细类",
+    "license": "License",
+    "platform": "非 License",
+    "save": "提交标注",
+    "update": "更新标注",
+    "saved": "标注已保存",
+    "others": "所有人的标注",
+    "final": "最终结论",
+    "dispute": "标注不一致，请对照各人的选择后裁决。",
+    "choose": "采纳此项",
+    "confirm": "将这条标注作为最终结论？",
+    "remove": "撤销自己的标注后，将根据其余选择重新计算结论。",
+    "retry": "重试",
+    "status": {
+      "unlabeled": "未标",
+      "labeled": "已标",
+      "disputed": "有分歧",
+      "reviewed": "已复核"
+    }
+  },
   "annotations": {
     "title": "标注",
-    "subtitle": "复核或修正后会锁定字段。另行确认用途后，标注可用作示例或评测用例。",
+    "subtitle": "每人可独立修正，只有采纳的结果会锁定字段。确认用途后可用于示例或评测。",
     "loading": "正在加载标注…",
     "menu": "修正",
     "menuOf": "修正{{part}}",
@@ -676,8 +710,8 @@
       "reason": "原因（可选）",
       "reasonPlaceholder": "例如：客户要求延长期限，不是续约",
       "reasonHint": "只用于审计和挖掘规则建议，不会发送给模型。",
-      "effect": "保存后立即覆盖当前结果并锁定这个字段，之后重新处理也会保留。",
-      "replaces": "这会替代该字段当前的标注，旧标注保留在历史中。",
+      "effect": "单人标注或多人一致时锁定字段。出现分歧时，等待复核裁决。",
+      "replaces": "本次仅替代你自己的标注，旧标注保留在历史中。",
       "submit": "保存修正",
       "saved": "已修正{{field}}。"
     },
@@ -725,9 +759,9 @@
     "revoke": {
       "action": "撤销",
       "title": "撤销这条标注？",
-      "acceptEffect": "撤销后会解除类别锁定，恢复之前的复核状态。",
+      "acceptEffect": "撤销后会根据其余标注重新判断是否锁定类别。",
       "acceptDone": "已撤销分类确认。",
-      "description": "被它覆盖的结果会恢复，字段解除锁定。",
+      "description": "撤销后根据其余标注重新计算结论。没有结论时恢复原值并解除锁定。",
       "ok": "撤销",
       "done": "已撤销对{{field}}的修正。"
     },
@@ -2081,6 +2115,8 @@
       "cannot_disable_self": "不能停用自己的账号。",
       "null_not_allowed": "此项不能为空。",
       "keyword_cannot_be_allowed": "关键词只能加入黑名单。",
+      "annotation_not_disputed": "这条分歧已处理，请查看最新结论。",
+      "annotation_not_final_correction": "只能为最终采纳的字段修正确认用途。",
       "annotation_not_active": "这条标注已被替代或撤销，请刷新查看最新状态。",
       "annotation_already_confirmed": "这条标注已确认为另一种用途。",
       "annotation_not_confirmed": "这条标注尚未确认。",

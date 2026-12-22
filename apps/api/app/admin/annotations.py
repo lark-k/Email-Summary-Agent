@@ -1,15 +1,15 @@
 """Read annotation history; only administrators may correct or withdraw a field."""
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import structlog
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from sqlalchemy import and_, func, select
 
-from app.access import can_see_thread, load_access, visible_thread_ids
+from app.access import can_see_thread, limit_threads, load_access, visible_thread_ids
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import Page, PageQuery, count_rows
 from app.core.errors import AppError, ErrorCode
@@ -17,6 +17,7 @@ from app.learning.annotations import (
     AnnotationAction,
     AnnotationRequest,
     Stage,
+    adjudicate,
     conflict,
     create_annotation,
     revoke_annotation,
@@ -26,9 +27,12 @@ from app.learning.eval_cases import freeze_eval_case
 from app.learning.examples import generate_example
 from app.learning.isolation import Purpose
 from app.learning.operations import annotation_jsonl, export_parsing_case
-from app.models import Annotation, AnnotationConfirmation, Thread
+from app.models import Annotation, AnnotationConfirmation, AnnotationDecision, AppUser, Thread
 
 logger = structlog.get_logger(__name__)
+
+
+ReviewStatus = Literal["unlabeled", "labeled", "disputed", "reviewed"]
 
 
 class AnnotationInfo(BaseModel):
@@ -42,6 +46,15 @@ class AnnotationInfo(BaseModel):
     action: AnnotationAction
     old_value: Any
     new_value: Any
+    is_license: bool | None
+    license_label: str | None
+    platform_label: str | None
+    subtype: str | None
+    review_status: ReviewStatus = "unlabeled"
+    is_final: bool = False
+    created_by_name: str | None = None
+    reviewed_by_id: int | None = None
+    reviewed_at: datetime | None = None
     reason: str
     created_by_id: int
     created_at: datetime
@@ -52,6 +65,38 @@ class AnnotationInfo(BaseModel):
     revoked_by_id: int | None
     revoked_at: datetime | None
     effective_config_id: int | None
+
+
+def _infos(session: DbSession, rows: list[Annotation]) -> list[AnnotationInfo]:
+    if not rows:
+        return []
+    decisions = {
+        (d.thread_id, d.message_id, d.field): d
+        for d in session.scalars(
+            select(AnnotationDecision).where(
+                AnnotationDecision.thread_id.in_({row.thread_id for row in rows})
+            )
+        )
+    }
+    names = dict(
+        session.execute(
+            select(AppUser.id, AppUser.name).where(
+                AppUser.id.in_({row.created_by_id for row in rows})
+            )
+        ).all()
+    )
+    infos = []
+    for row in rows:
+        info = AnnotationInfo.model_validate(row)
+        info.created_by_name = names.get(row.created_by_id)
+        decision = decisions.get((row.thread_id, row.message_id, row.field))
+        if decision:
+            info.review_status = decision.status
+            info.is_final = decision.annotation_id == row.id
+            info.reviewed_by_id = decision.reviewed_by_id
+            info.reviewed_at = decision.reviewed_at
+        infos.append(info)
+    return infos
 
 
 class PendingAnnotation(AnnotationInfo):
@@ -99,6 +144,51 @@ class ParsingCaseInfo(BaseModel):
     name: str
 
 
+class LabelThread(BaseModel):
+    id: int
+    subject: str | None
+    last_customer_message_at: datetime
+    review_status: ReviewStatus
+
+
+@router.get("/annotations/threads")
+def label_threads(
+    user: AdminUser,
+    session: DbSession,
+    paging: PageQuery,
+    q: Annotated[str, Query(max_length=200)] = "",
+    status: ReviewStatus | None = None,
+) -> Page[LabelThread]:
+    """List human labels without classifier suggestions or routing decisions."""
+    state = func.coalesce(AnnotationDecision.status, "unlabeled")
+    query = (
+        select(
+            Thread.id, Thread.subject, Thread.last_customer_message_at, state.label("review_status")
+        )
+        .outerjoin(
+            AnnotationDecision,
+            and_(
+                AnnotationDecision.thread_id == Thread.id,
+                AnnotationDecision.message_id.is_(None),
+                AnnotationDecision.field == "business_label",
+            ),
+        )
+        .where(Thread.last_customer_message_at.is_not(None))
+    )
+    query = limit_threads(query, load_access(session, user))
+    if status:
+        query = query.where(state == status)
+    if q.strip():
+        query = query.where(Thread.subject.icontains(q.strip(), autoescape=True))
+    rows = session.execute(
+        paging.apply(query.order_by(Thread.last_customer_message_at.desc(), Thread.id.desc()))
+    )
+    return paging.wrap(
+        [LabelThread.model_validate(row, from_attributes=True) for row in rows],
+        count_rows(session, query),
+    )
+
+
 @router.get("/annotations/export")
 def export_annotations(user: AdminUser, session: DbSession) -> Response:
     """Active annotations as JSONL. The file is for a later training run, not one done here."""
@@ -119,7 +209,10 @@ def pending_annotations(
 ) -> Page[PendingAnnotation]:
     """Corrections in effect that wait for an administrator to confirm their purpose."""
     query = select(Annotation).where(
-        Annotation.status == "active", Annotation.confirmation_status == "pending"
+        Annotation.id.in_(select(AnnotationDecision.annotation_id)),
+        Annotation.field != "business_label",
+        Annotation.status == "active",
+        Annotation.confirmation_status == "pending",
     )
     visible = visible_thread_ids(load_access(session, user))
     if visible is not None:
@@ -141,11 +234,11 @@ def pending_annotations(
     return paging.wrap(
         [
             PendingAnnotation(
-                **AnnotationInfo.model_validate(row).model_dump(),
+                **row.model_dump(),
                 thread_subject=subjects.get(row.thread_id),
                 thread_purpose=purposes.get(row.thread_id),
             )
-            for row in rows
+            for row in _infos(session, rows)
         ],
         count_rows(session, query),
     )
@@ -175,15 +268,21 @@ def parsing_case(
 
 @router.get("/threads/{thread_id}/annotations", response_model=Page[AnnotationInfo])
 def annotations(
-    thread_id: int, user: CurrentUser, session: DbSession, paging: PageQuery
+    thread_id: int,
+    user: CurrentUser,
+    session: DbSession,
+    paging: PageQuery,
+    view: Literal["all", "labels", "corrections"] = "all",
 ) -> Page[AnnotationInfo]:
     if not can_see_thread(session, thread_id, load_access(session, user)):
         raise AppError(ErrorCode.NOT_FOUND, 404)
     query = select(Annotation).where(Annotation.thread_id == thread_id)
+    if view == "labels":
+        query = query.where(Annotation.field == "business_label", Annotation.status == "active")
+    elif view == "corrections":
+        query = query.where(Annotation.field != "business_label")
     rows = session.scalars(paging.apply(query.order_by(Annotation.id.desc())))
-    return paging.wrap(
-        [AnnotationInfo.model_validate(row) for row in rows], count_rows(session, query)
-    )
+    return paging.wrap(_infos(session, list(rows)), count_rows(session, query))
 
 
 @router.post("/threads/{thread_id}/annotations", response_model=AnnotationInfo, status_code=201)
@@ -204,7 +303,7 @@ def annotate(
         field=annotation.field,
         action=annotation.action,
     )
-    return AnnotationInfo.model_validate(annotation)
+    return _infos(session, [annotation])[0]
 
 
 @router.post("/annotations/{annotation_id}/revoke", response_model=AnnotationInfo)
@@ -223,7 +322,16 @@ def revoke(
     )
     session.commit()
     logger.info("annotation_revoked", user_id=user.id, annotation_id=annotation.id)
-    return AnnotationInfo.model_validate(annotation)
+    return _infos(session, [annotation])[0]
+
+
+@router.post("/annotations/{annotation_id}/adjudicate", response_model=AnnotationInfo)
+def review_dispute(
+    annotation_id: int, user: AdminUser, session: DbSession, settings: AppSettings
+) -> AnnotationInfo:
+    annotation = adjudicate(session, annotation_id, user_id=user.id, settings=settings)
+    session.commit()
+    return _infos(session, [annotation])[0]
 
 
 @router.post("/annotations/{annotation_id}/confirm", response_model=ConfirmationInfo)

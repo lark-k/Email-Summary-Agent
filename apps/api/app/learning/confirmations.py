@@ -16,7 +16,15 @@ from app.learning.isolation import (
     invalidate_confirmations,
     lock_confirmation_changes,
 )
-from app.models import Annotation, AnnotationConfirmation, Category, Classification, Message, Thread
+from app.models import (
+    Annotation,
+    AnnotationConfirmation,
+    AnnotationDecision,
+    Category,
+    Classification,
+    Message,
+    Thread,
+)
 from app.models.category import UNCLASSIFIED_CODE
 
 
@@ -29,6 +37,10 @@ def _get(session: Session, annotation_id: int) -> tuple[Annotation, Thread]:
     session.refresh(annotation)
     if annotation.status != "active":
         raise conflict("annotation_not_active")
+    if annotation.field == "business_label" or not session.scalar(
+        select(AnnotationDecision.id).where(AnnotationDecision.annotation_id == annotation.id)
+    ):
+        raise conflict("annotation_not_final_correction")
     return annotation, thread
 
 

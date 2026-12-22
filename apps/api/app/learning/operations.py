@@ -21,7 +21,14 @@ from app.digest.periods import business_date, weekly_window
 from app.learning.annotations import conflict
 from app.learning.configs import active_config
 from app.learning.retrieval import disagreement_score, retrieve_examples
-from app.models import Annotation, Classification, EffectiveConfig, Message, Thread
+from app.models import (
+    Annotation,
+    AnnotationDecision,
+    Classification,
+    EffectiveConfig,
+    Message,
+    Thread,
+)
 from app.models.enums import SenderKind
 from app.pipeline.classify import customer_messages
 
@@ -112,6 +119,7 @@ def operation_metrics(
                 Annotation.created_at < end,
                 Annotation.status != "revoked",
                 Annotation.action == "correct",
+                Annotation.field != "business_label",
                 Annotation.thread_id.in_(classified),
             )
             .distinct()
@@ -136,7 +144,12 @@ def operation_metrics(
 def annotation_jsonl(session: Session) -> str:
     """Active annotations as JSONL, one object per line, for a later training run."""
     rows = session.scalars(
-        select(Annotation).where(Annotation.status == "active").order_by(Annotation.id)
+        select(Annotation)
+        .where(
+            Annotation.status == "active",
+            Annotation.id.in_(select(AnnotationDecision.annotation_id)),
+        )
+        .order_by(Annotation.id)
     ).all()
     if not rows:
         return ""
@@ -167,6 +180,9 @@ def export_parsing_case(session: Session, annotation_id: int, directory: Path) -
         raise AppError(ErrorCode.NOT_FOUND, 404)
     if (
         annotation.status != "active"
+        or not session.scalar(
+            select(AnnotationDecision.id).where(AnnotationDecision.annotation_id == annotation.id)
+        )
         or annotation.stage != "parsing"
         or annotation.field != "cleaned_body"
         or not isinstance(annotation.new_value, str)
@@ -243,6 +259,16 @@ def _export_row(row: Annotation, thread: Thread | None) -> dict[str, object]:
             if message.sender_kind == SenderKind.CUSTOMER and message.cleaned_body
         ]
     return {
+        **(
+            {
+                "is_license": row.is_license,
+                "license_label": row.license_label,
+                "platform_label": row.platform_label,
+                "subtype": row.subtype,
+            }
+            if row.is_license is not None
+            else {}
+        ),
         "annotation_id": row.id,
         "thread_id": row.thread_id,
         "message_id": row.message_id,
@@ -255,7 +281,7 @@ def _export_row(row: Annotation, thread: Thread | None) -> dict[str, object]:
         "created_at": row.created_at.isoformat(),
         "subject": thread.subject if thread is not None else None,
         "text": "\n\n".join(customer),
-        "category": category,
+        "category": row.platform_label if row.is_license is not None else category,
     }
 
 

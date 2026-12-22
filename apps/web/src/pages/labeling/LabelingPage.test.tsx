@@ -1,0 +1,202 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import type { AnnotationItem } from '@/api/annotations';
+import { annotation, annotationPage } from '@/test/annotations';
+import { jsonResponse, mockFetch } from '@/test/fetch';
+import { renderApp } from '@/test/renderApp';
+import { CATEGORIES, threadDetail } from '@/test/threads';
+
+const threads = [
+  {
+    id: 7,
+    subject: 'Renewal quote',
+    last_customer_message_at: '2026-12-03T04:00:00Z',
+    review_status: 'unlabeled',
+  },
+  {
+    id: 8,
+    subject: 'Another request',
+    last_customer_message_at: '2026-12-02T04:00:00Z',
+    review_status: 'unlabeled',
+  },
+];
+
+const mine = annotation({
+  field: 'business_label',
+  reason: '',
+  new_value: 'renew',
+  is_license: true,
+  license_label: 'renew',
+  is_final: false,
+  review_status: 'disputed',
+});
+const other = annotation({
+  id: 32,
+  created_by_id: 2,
+  created_by_name: 'Bo',
+  field: 'business_label',
+  reason: '',
+  new_value: 'demo',
+  is_license: false,
+  license_label: 'unclassified',
+  platform_label: 'demo',
+  is_final: false,
+  review_status: 'disputed',
+});
+
+function openPage(initial: AnnotationItem[] = [], role = 'admin') {
+  let rows = initial;
+  const posts: unknown[] = [];
+  const fetchMock = mockFetch({
+    '/api/me': () =>
+      jsonResponse({ id: 1, email: 'ada@example.com', name: 'Ada', role, language: 'en' }),
+    '/api/auth/config': () => jsonResponse({ mode: 'dev' }),
+    '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
+    '/api/categories': () => jsonResponse(CATEGORIES),
+    '/api/annotations/threads': (url) => {
+      const items = threads.filter((row) => row.subject.includes(url.searchParams.get('q') ?? ''));
+      return jsonResponse({ items, page: 1, page_size: 8, total: items.length });
+    },
+    '/api/threads/7': () => jsonResponse(threadDetail()),
+    '/api/threads/8': () => jsonResponse(threadDetail({ id: 8, subject: 'Another request' })),
+    '/api/threads/8/annotations': () => jsonResponse(annotationPage([])),
+    '/api/threads/7/annotations': (url, init) => {
+      if (init.method !== 'POST') {
+        const items =
+          url.searchParams.get('view') === 'labels'
+            ? rows.filter((row) => row.field === 'business_label')
+            : rows;
+        return jsonResponse(annotationPage(items));
+      }
+      const input = JSON.parse(String(init.body));
+      posts.push(input);
+      rows = [
+        {
+          ...mine,
+          id: 50,
+          is_license: input.is_license,
+          new_value: input.value,
+          license_label: input.is_license ? input.value : 'unclassified',
+          platform_label: input.is_license ? null : input.value,
+          is_final: true,
+          review_status: 'labeled',
+        },
+      ];
+      return jsonResponse(rows[0], 201);
+    },
+    '/api/annotations/32/adjudicate': () => {
+      posts.push('adjudicate');
+      rows = rows.map((row) => ({ ...row, is_final: row.id === 32, review_status: 'reviewed' }));
+      return jsonResponse(rows[1]);
+    },
+    '/api/annotations/31/revoke': () => {
+      posts.push('revoke');
+      rows = [{ ...other, is_final: true, review_status: 'labeled' }];
+      return jsonResponse({ ...mine, status: 'revoked' });
+    },
+  });
+  renderApp('/annotations');
+  return { posts, fetchMock };
+}
+
+describe('manual labeling', () => {
+  it('presents a blank sheet with 5 or 13 choices, clears the other branch and submits the chosen label', async () => {
+    const { posts } = openPage();
+    const user = userEvent.setup();
+    const sheet = within(await screen.findByRole('region', { name: 'My label' }));
+    expect(screen.getByText(/Please send a renewal quote/)).toBeVisible();
+    expect(sheet.getAllByRole('radio')).toHaveLength(2);
+    const submit = sheet.getByRole('button', { name: 'Submit label' });
+    expect(submit).toBeDisabled();
+    await user.click(sheet.getByRole('radio', { name: 'Yes' }));
+    expect(sheet.getAllByRole('radio')).toHaveLength(7);
+    await user.click(sheet.getByRole('radio', { name: 'Existing license renewal' }));
+    expect(submit).toBeEnabled();
+    await user.click(sheet.getByRole('radio', { name: 'No' }));
+    expect(sheet.getAllByRole('radio')).toHaveLength(15);
+    expect(submit).toBeDisabled();
+    expect(sheet.queryByRole('radio', { name: 'Existing license renewal' })).toBeNull();
+    await user.click(sheet.getByRole('radio', { name: 'Demo' }));
+    await user.click(submit);
+    expect(await screen.findByText('Non-License · Demo')).toBeVisible();
+    expect(posts).toEqual([
+      {
+        stage: 'classification',
+        field: 'business_label',
+        is_license: false,
+        value: 'demo',
+        reason: '',
+      },
+    ]);
+    expect(screen.getByText('Final decision')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Update label' })).toBeDisabled();
+  });
+
+  it('restores only my choice, shows both authors and lets a reviewer adjudicate', async () => {
+    const { posts } = openPage([mine, other, annotation()]);
+    const user = userEvent.setup();
+    const choices = within(await screen.findByRole('region', { name: 'Everyone’s labels' }));
+    expect(choices.getByText(/Labels disagree/)).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'Existing license renewal' })).toBeChecked();
+    expect(choices.getByText('License · Existing license renewal')).toBeVisible();
+    expect(choices.getByText(/Bo ·/)).toBeVisible();
+    expect(await choices.findByText('Non-License · Demo')).toBeVisible();
+    expect(choices.getAllByRole('button', { name: 'Revoke' })).toHaveLength(1);
+    expect(choices.queryByText('Final decision')).toBeNull();
+    const colleague = choices.getByText('Non-License · Demo').closest('article')!;
+    await user.click(within(colleague).getByRole('button', { name: 'Adopt this choice' }));
+    await user.click(
+      within(await screen.findByRole('tooltip')).getByRole('button', { name: 'Adopt this choice' }),
+    );
+    await waitFor(() => expect(choices.getByText('Final decision')).toBeInTheDocument());
+    expect(choices.queryByText(/Labels disagree/)).toBeNull();
+    expect(posts).toEqual(['adjudicate']);
+    await user.click(choices.getByRole('button', { name: 'Revoke' }));
+    await user.click(
+      within(await screen.findByRole('tooltip')).getByRole('button', { name: 'Revoke' }),
+    );
+    await waitFor(() =>
+      expect(choices.queryByText('License · Existing license renewal')).toBeNull(),
+    );
+    expect(choices.getByText('Non-License · Demo')).toBeVisible();
+    expect(posts).toEqual(['adjudicate', 'revoke']);
+  });
+
+  it('never copies a colleague’s choice or an unsaved selection into another thread', async () => {
+    const { posts } = openPage([other]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('radio', { name: 'Yes' }));
+    await user.click(screen.getByRole('radio', { name: 'Free trial' }));
+    await user.click(screen.getByRole('button', { name: /Another request/ }));
+    expect(await screen.findByRole('button', { name: 'Submit label' })).toBeDisabled();
+    expect(
+      within(screen.getByRole('region', { name: 'My label' })).getAllByRole('radio'),
+    ).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: /Renewal quote/ }));
+    await user.click(await screen.findByRole('radio', { name: 'Yes' }));
+    await user.click(screen.getByRole('radio', { name: 'Unclassified' }));
+    await user.click(screen.getByRole('button', { name: 'Submit label' }));
+    await waitFor(() =>
+      expect(posts).toEqual([
+        {
+          stage: 'classification',
+          field: 'business_label',
+          is_license: true,
+          value: 'unclassified',
+          reason: '',
+        },
+      ]),
+    );
+  });
+
+  it('does not load the admin workspace for viewers', async () => {
+    const { fetchMock } = openPage([], 'viewer');
+    await screen.findByText('Access denied');
+    expect(screen.queryByRole('heading', { name: 'Manual labeling' })).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes('/api/annotations/threads')),
+    ).toBe(false);
+  });
+});
