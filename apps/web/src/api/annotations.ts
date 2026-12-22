@@ -23,7 +23,7 @@ export const THREAD_FIELDS = [
 ] as const;
 export type MessageField = (typeof MESSAGE_FIELDS)[number];
 export type ThreadField = (typeof THREAD_FIELDS)[number];
-export type AnnotationField = MessageField | ThreadField;
+export type AnnotationField = MessageField | ThreadField | 'business_label';
 export type AnnotationAction = 'accept' | 'correct';
 
 export const ANNOTATION_STAGES: Record<AnnotationField, AnnotationStage> = {
@@ -34,6 +34,7 @@ export const ANNOTATION_STAGES: Record<AnnotationField, AnnotationStage> = {
   exclusion: 'filtering',
   is_marketing: 'filtering',
   category: 'classification',
+  business_label: 'classification',
   needs_reply: 'classification',
   summary_en: 'summary',
   summary_zh: 'summary',
@@ -46,6 +47,16 @@ export const MAX_REASON = 1000;
 export type Purpose = 'example' | 'eval_case';
 export const PURPOSES: readonly Purpose[] = ['example', 'eval_case'];
 
+export const REVIEW_STATUSES = ['unlabeled', 'labeled', 'disputed', 'reviewed'] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+
+export interface LabelThread {
+  id: number;
+  subject: string | null;
+  last_customer_message_at: string;
+  review_status: ReviewStatus;
+}
+
 export interface AnnotationItem {
   id: number;
   thread_id: number;
@@ -56,10 +67,19 @@ export interface AnnotationItem {
   action: AnnotationAction;
   old_value: unknown;
   new_value: unknown;
+  is_license?: boolean | null;
+  license_label?: string | null;
+  platform_label?: string | null;
+  subtype?: string | null;
+  created_by_name?: string | null;
+  review_status?: ReviewStatus;
+  is_final?: boolean;
+  reviewed_by_id?: number | null;
+  reviewed_at?: string | null;
   reason: string;
   created_by_id: number;
   created_at: string;
-  /** Only an active annotation overrides the result; a newer one supersedes it. */
+  /** An active revision is one person's current choice. */
   status: 'active' | 'superseded' | 'revoked';
   confirmation_status: 'pending' | 'confirmed';
   purpose: Purpose | null;
@@ -100,13 +120,16 @@ export interface AnnotationInput {
   field: AnnotationField;
   value: unknown;
   action?: AnnotationAction;
+  isLicense?: boolean;
   expectedUpdatedAt?: string;
   messageId?: number;
   reason: string;
 }
 
-/** The API's largest page; a thread has far fewer annotations. */
+/** The API's largest page. */
 const PAGE_SIZE = 100;
+const LABEL_REFRESH_MS = 15_000;
+export const LABEL_PAGE_SIZE = 8;
 
 export const annotationKeys = {
   all: ['annotations'] as const,
@@ -114,46 +137,79 @@ export const annotationKeys = {
   pending: (params: PendingParams) => ['annotations', 'pending', params] as const,
 };
 
-/** Every annotation of a thread, newest first, superseded and revoked ones included. */
-export function useAnnotations(threadId: number) {
+export function useLabelThreads(q: string, status: ReviewStatus | undefined, page: number) {
   return useQuery({
-    queryKey: annotationKeys.thread(threadId),
+    queryKey: [...annotationKeys.all, 'labels', { q, status, page }],
+    refetchInterval: LABEL_REFRESH_MS,
     queryFn: ({ signal }) =>
-      api.get<Page<AnnotationItem>>(`/api/threads/${threadId}/annotations`, {
-        query: { page_size: PAGE_SIZE },
+      api.get<Page<LabelThread>>('/api/annotations/threads', {
+        query: { q: q || undefined, status, page, page_size: LABEL_PAGE_SIZE },
         signal,
       }),
-    select: (page) => page.items,
+  });
+}
+
+/** Load all revisions so a long history never hides another person's choice. */
+export function useAnnotations(threadId: number, view: 'corrections' | 'labels' = 'corrections') {
+  return useQuery({
+    queryKey: [...annotationKeys.thread(threadId), view],
+    queryFn: async ({ signal }) => {
+      const rows: AnnotationItem[] = [];
+      for (let page = 1; ; page++) {
+        const result = await api.get<Page<AnnotationItem>>(`/api/threads/${threadId}/annotations`, {
+          query: { page_size: PAGE_SIZE, page, view },
+          signal,
+        });
+        rows.push(...result.items);
+        if (!result.items.length || rows.length >= result.total) return rows;
+      }
+    },
+    refetchInterval: view === 'labels' ? LABEL_REFRESH_MS : false,
   });
 }
 
 /** An annotation changes the thread's results, so every view of threads and digests reloads. */
 function useRefreshResults(threadId: number) {
   const client = useQueryClient();
-  return () =>
-    Promise.all(
-      [
-        annotationKeys.thread(threadId),
-        [...annotationKeys.all, 'pending'],
-        threadKeys.all,
-        ['metrics'],
-        ['overview'],
-        digestKeys.all,
-        exclusionKeys.all,
-      ].map((queryKey) => client.invalidateQueries({ queryKey })),
+  return (result?: AnnotationItem) => {
+    const keys =
+      result?.field === 'business_label'
+        ? [[...annotationKeys.all, 'labels']]
+        : [
+            [...annotationKeys.all, 'pending'],
+            threadKeys.all,
+            ['metrics'],
+            ['overview'],
+            digestKeys.all,
+            exclusionKeys.all,
+          ];
+    return Promise.all(
+      [annotationKeys.thread(threadId), ...keys].map((queryKey) =>
+        client.invalidateQueries({ queryKey }),
+      ),
     );
+  };
 }
 
-/** A review locks the field. Only a correction replaces the current value. */
+/** Submit one user's choice. Only resolved field corrections override the current value. */
 export function useAnnotate(threadId: number) {
   const refresh = useRefreshResults(threadId);
   return useMutation({
-    mutationFn: ({ field, value, action, expectedUpdatedAt, messageId, reason }: AnnotationInput) =>
+    mutationFn: ({
+      field,
+      value,
+      action,
+      isLicense,
+      expectedUpdatedAt,
+      messageId,
+      reason,
+    }: AnnotationInput) =>
       api.post<AnnotationItem>(`/api/threads/${threadId}/annotations`, {
         stage: ANNOTATION_STAGES[field],
         field,
         value,
         action,
+        is_license: isLicense,
         expected_updated_at: expectedUpdatedAt,
         message_id: messageId,
         reason,
@@ -168,7 +224,16 @@ export function useAnnotate(threadId: number) {
   });
 }
 
-/** Restores the result the annotation replaced. */
+export function useAdjudicateAnnotation(threadId: number) {
+  const refresh = useRefreshResults(threadId);
+  return useMutation({
+    mutationFn: (annotationId: number) =>
+      api.post<AnnotationItem>(`/api/annotations/${annotationId}/adjudicate`),
+    onSettled: refresh,
+  });
+}
+
+/** Recompute the decision from the remaining authors. */
 export function useRevokeAnnotation(threadId: number) {
   const refresh = useRefreshResults(threadId);
   return useMutation({

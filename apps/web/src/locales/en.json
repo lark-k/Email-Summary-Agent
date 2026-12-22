@@ -12,6 +12,7 @@
     },
     "overview": "Overview",
     "threads": "Threads",
+    "labeling": "Manual labeling",
     "review": "Review queue",
     "dailyDigest": "Daily digest",
     "weeklyDigest": "Weekly digest",
@@ -185,6 +186,7 @@
     "annotation_override": "Marked by an admin"
   },
   "fields": {
+    "business_label": "Manual label",
     "group_ids": "Groups",
     "sender_kind": "Sender type",
     "cleaned_body": "Cleaned body",
@@ -610,9 +612,41 @@
       "unassignedDone": "The thread stays unassigned."
     }
   },
+  "labeling": {
+    "title": "Manual labeling",
+    "description": "Read the email, decide whether it concerns License, then choose a subtype. Labels leave model predictions and dispatch unchanged.",
+    "search": "Search subjects",
+    "all": "All statuses",
+    "threads": "Conversations",
+    "empty": "No matching conversations",
+    "noBody": "No readable message text",
+    "mine": "My label",
+    "flag": "Is this a License request?",
+    "yes": "Yes",
+    "no": "No",
+    "group": "Subtype",
+    "license": "License",
+    "platform": "Non-License",
+    "save": "Submit label",
+    "update": "Update label",
+    "saved": "Label saved",
+    "others": "Everyone’s labels",
+    "final": "Final decision",
+    "dispute": "Labels disagree. Compare the choices before selecting a final decision.",
+    "choose": "Adopt this choice",
+    "confirm": "Use this choice as the final decision?",
+    "remove": "Withdrawing your choice recalculates the decision from the remaining choices.",
+    "retry": "Retry",
+    "status": {
+      "unlabeled": "Unlabeled",
+      "labeled": "Labeled",
+      "disputed": "Disputed",
+      "reviewed": "Reviewed"
+    }
+  },
   "annotations": {
     "title": "Annotations",
-    "subtitle": "Reviewing or correcting a field locks it. Confirm the annotation's purpose separately to use it as an example or evaluation case.",
+    "subtitle": "Each reviewer records a separate choice. Only a final decision locks the field and can be confirmed for use as an example or evaluation case.",
     "loading": "Loading annotations…",
     "menu": "Correct",
     "menuOf": "Correct {{part}}",
@@ -676,8 +710,8 @@
       "reason": "Reason (optional)",
       "reasonPlaceholder": "e.g. The customer asks to extend the term, not to renew it",
       "reasonHint": "Kept for the audit trail and for mining rule suggestions; it is never sent to the model.",
-      "effect": "Saving overrides the result at once and locks the field, so reprocessing keeps it.",
-      "replaces": "This replaces the field's current annotation; the old one stays in the history.",
+      "effect": "A single choice or agreement locks the field. Conflicting choices wait for review.",
+      "replaces": "This replaces your previous annotation. Other reviewers’ choices stay in place.",
       "submit": "Save correction",
       "saved": "{{field}} was corrected."
     },
@@ -725,9 +759,9 @@
     "revoke": {
       "action": "Revoke",
       "title": "Revoke this annotation?",
-      "acceptEffect": "Revoking unlocks the category and restores its previous review status.",
+      "acceptEffect": "The remaining choices determine whether the category stays locked.",
       "acceptDone": "Category confirmation revoked.",
-      "description": "The result it replaced comes back and the field unlocks.",
+      "description": "The remaining choices are compared again. Without a final decision, the previous value returns and the field unlocks.",
       "ok": "Revoke",
       "done": "The correction of {{field}} was revoked."
     },
@@ -2081,6 +2115,8 @@
       "cannot_disable_self": "You cannot disable your own account.",
       "null_not_allowed": "This field cannot be empty.",
       "keyword_cannot_be_allowed": "Keywords can only be blocked.",
+      "annotation_not_disputed": "This disagreement has been resolved. Check the latest decision.",
+      "annotation_not_final_correction": "Only a final field correction can be confirmed for a purpose.",
       "annotation_not_active": "This annotation was replaced or revoked. Refresh to see the latest.",
       "annotation_already_confirmed": "This annotation is already confirmed for the other purpose.",
       "annotation_not_confirmed": "This annotation is not confirmed.",

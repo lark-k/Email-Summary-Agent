@@ -5,7 +5,7 @@ import { FileText, Lock } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { AnnotationField } from '@/api/annotations';
+import type { AnnotationField, AnnotationItem } from '@/api/annotations';
 import { MAX_REASON, useAnnotate } from '@/api/annotations';
 import { PRIORITIES } from '@/api/overview';
 import { useGroups, useOfficialCategories } from '@/api/settings';
@@ -30,8 +30,8 @@ interface AnnotateDialogProps {
   thread: ThreadDetail;
   /** The field being corrected; null while closed. */
   target: AnnotationTarget | null;
-  /** Whether the field already has an active annotation, which this one supersedes. */
-  replaces: boolean;
+  /** The current user's revision of this field, if any. */
+  replaces: AnnotationItem | undefined;
   /** Confirmed annotations of the thread, which any new annotation sends back to pending. */
   confirmed: number;
   onClose: () => void;
@@ -106,7 +106,7 @@ function AnnotateForm({
   const value = Form.useWatch('value', form) as unknown;
   const unchanged = sameValue(field, isCategory ? (value ?? current) : value, current);
   const categoryLocked =
-    isCategory && (replaces || thread.classification?.locked_fields.includes('category'));
+    isCategory && replaces?.new_value === current && replaces?.review_status !== 'disputed';
   const canAccept = isCategory && current != null && !categoryLocked;
   const accepting = unchanged && canAccept;
 
@@ -123,11 +123,13 @@ function AnnotateForm({
         reason: reason.trim(),
       })
       .then((result) => {
-        void toast.success(
-          result.action === 'accept'
-            ? t('annotations.dialog.accepted')
-            : t('annotations.dialog.saved', { field: t(`fields.${field}`) }),
-        );
+        if (result.review_status === 'disputed') void toast.warning(t('labeling.dispute'));
+        else
+          void toast.success(
+            result.action === 'accept'
+              ? t('annotations.dialog.accepted')
+              : t('annotations.dialog.saved', { field: t(`fields.${field}`) }),
+          );
         onClose();
       }, onSaveError);
   };

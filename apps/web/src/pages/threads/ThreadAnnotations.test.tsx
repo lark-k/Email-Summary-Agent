@@ -218,7 +218,7 @@ describe('thread annotations', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Correct Category' }));
     const modal = await dialog();
-    expect(within(modal).getByText(/replaces the field's current annotation/)).toBeInTheDocument();
+    expect(within(modal).getByText(/replaces your previous annotation/)).toBeInTheDocument();
     expect(
       within(modal).getByText(
         "The thread's confirmed annotation goes back to awaiting confirmation.",
