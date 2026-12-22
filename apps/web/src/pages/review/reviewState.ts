@@ -50,7 +50,10 @@ export function activeReviewFilters(f: ReviewFilters): number {
 
 export type RiskLevel = 'high' | 'medium' | 'low';
 
-export function riskLevel(risk: number): RiskLevel {
+export function riskLevel(risk: number): RiskLevel;
+export function riskLevel(risk: number | null): RiskLevel | null;
+export function riskLevel(risk: number | null): RiskLevel | null {
+  if (risk === null) return null;
   if (risk >= 0.8) return 'high';
   if (risk >= 0.5) return 'medium';
   return 'low';

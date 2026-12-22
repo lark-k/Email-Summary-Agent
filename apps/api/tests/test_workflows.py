@@ -311,7 +311,8 @@ def test_new_request_after_coordination_can_need_review_again(db_session, active
     assert detail.needs_review and tid in queued_thread_ids(db_session)
 
 
-def test_coordinated_sample_still_needs_audit(db_session, active, models):
+def test_coordinated_sample_still_needs_audit(api, db_session, active, models):
+    sign_in(api, db_session)
     models.platform, models.license = "unclassified", "trial"
     models.low, models.sample = True, 0.01
     (tid,) = prepare(db_session, quote(body_text="Trial license"))
@@ -320,6 +321,11 @@ def test_coordinated_sample_still_needs_audit(db_session, active, models):
     assert detail.platform.coordinated and detail.platform.reasons == ["low_match_sample"]
     assert not detail.needs_review and tid not in queued_thread_ids(db_session)
     assert tid in queued_thread_ids(db_session, QueueView.QUALITY)
+    (item,) = api.get("/api/review?view=quality").json()["items"]
+    assert item["reasons"] == ["low_match_sample"]
+    assert item["confidence"] is None and item["risk"] is None
+    assert item["category_scores"] and item["license"]["scores"]
+    assert len(tasks(db_session)) == 1
 
 
 @pytest.fixture
@@ -330,10 +336,11 @@ def lab_reconcile(monkeypatch):
     return import_module("reconcile").reconcile
 
 
-@pytest.mark.parametrize("remaining", [[], ["invalid_output", "restricted"]])
+@pytest.mark.parametrize("remaining", [[], ["restricted"], ["invalid_output", "restricted"]])
 def test_refresh_existing_coordination_only_changes_flags(
-    db_session, active, models, lab_reconcile, remaining
+    api, db_session, active, models, lab_reconcile, remaining
 ):
+    sign_in(api, db_session)
     models.platform, models.automatic = "inquiry", False
     (tid,) = prepare(db_session, quote(source_ref="/fixtures/trial.eml"))
     run(db_session, active)
@@ -351,6 +358,10 @@ def test_refresh_existing_coordination_only_changes_flags(
     after = thread_detail(db_session, tid)
     assert after.classification.review_reasons == remaining
     assert after.needs_review == bool(remaining) == (tid in queued_thread_ids(db_session))
+    if remaining:
+        (item,) = api.get("/api/review").json()["items"]
+        assert item["confidence"] is None and item["reasons"] == remaining
+        assert item["risk"] == (1.0 if "invalid_output" in remaining else 0.85)
     assert row.platform_result == evidence
     assert after.category == before.category and after.summary_zh == before.summary_zh
     assert after.license == before.license and len(tasks(db_session)) == 1
@@ -640,6 +651,23 @@ def test_low_match_sampling(db_session, active, models, sample, queued):
     assert not license_result.automatic and not license_result.needs_review
     assert tid not in queued_thread_ids(db_session)
     assert (tid in queued_thread_ids(db_session, QueueView.QUALITY)) is queued
+
+
+def test_unscored_category_does_not_outrank_license_verification(api, db_session, active, models):
+    sign_in(api, db_session)
+    models.license, models.automatic = "renew", False
+    (tid,) = prepare(db_session, quote(body_text="Please send my renewal invoice."))
+    run(db_session, active)
+    classification(db_session, tid).confidence = None
+    db_session.flush()
+    for view in ("pending", "license"):
+        body = api.get(f"/api/review?view={view}&reason=low_confidence").json()
+        assert body["view_counts"] == {"pending": 1, "license": 1, "quality": 0}
+        assert body["counts"]["license_review"] == body["counts"]["low_confidence"] == 1
+        (item,) = body["items"]
+        assert item["reasons"] == ["license_review", "low_confidence"]
+        assert item["risk"] == 0.95 and item["confidence"] is None
+    assert not tasks(db_session)
 
 
 @pytest.mark.parametrize("other", ["sample", "low_confidence", None])

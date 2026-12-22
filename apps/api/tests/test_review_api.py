@@ -1,3 +1,4 @@
+from math import ceil
 from typing import Any
 
 import pytest
@@ -100,6 +101,69 @@ def test_unknown_group_only_by_default(admin: TestClient, groups: dict[str, Mail
     assert (item["reasons"], item["risk"], item["groups"]) == (["unknown_group"], 0.4, [])
     assert body["counts"] == NONE | {"unknown_group": 1}
     assert (body["total"], body["page"], body["page_size"]) == (1, 1, 20)
+
+
+@pytest.mark.usefixtures("groups")
+class TestReviewRisk:
+    @pytest.mark.parametrize(
+        ("confidence", "risk"), [(None, None), (0.0, 1.0), (0.72, 0.28), (1.0, 0.0)]
+    )
+    def test_low_confidence_uses_only_the_current_score(
+        self, admin: TestClient, db_session: Session, confidence: float | None, risk: float | None
+    ) -> None:
+        scores = [{"code": "demo", "probability": 0.98}]
+        classify_as(
+            db_session,
+            "<q@x>",
+            confidence=confidence,
+            category_scores=scores,
+            review_reasons=["low_confidence"],
+            needs_review=True,
+        )
+        body = queue(admin, reason="low_confidence")
+        (item,) = body["items"]
+        assert item["risk"] == risk and item["reasons"] == ["low_confidence"]
+        assert item["confidence"] == confidence and item["category_scores"] == scores
+        assert body["view_counts"] == {"pending": 2, "license": 0, "quality": 0}
+        assert body["counts"] == NONE | {"low_confidence": 1, "unknown_group": 1}
+
+    def test_independent_reasons_with_and_without_confidence(
+        self, admin: TestClient, db_session: Session
+    ) -> None:
+        classify_as(db_session, "<u@x>", confidence=None, review_reasons=["low_confidence"])
+        classify_as(db_session, "<d@x>", confidence=None, review_reasons=["invalid_output"])
+        classify_as(db_session, "<i@x>", confidence=None, review_reasons=["possible_marketing"])
+        classify_as(
+            db_session,
+            "<q@x>",
+            category_id=unclassified_id(db_session),
+            confidence=0.72,
+            review_reasons=["low_confidence"],
+        )
+        assert [(item["risk"], item["reasons"]) for item in queue(admin)["items"]] == [
+            (1.0, ["invalid_output"]),
+            (0.9, ["unclassified", "low_confidence"]),
+            (0.5, ["possible_marketing"]),
+            (0.4, ["unknown_group", "low_confidence"]),
+        ]
+
+    def test_nulls_follow_real_zero_and_ties_stay_stable_across_pages(
+        self, admin: TestClient, db_session: Session
+    ) -> None:
+        for rfc_id, score in [("<q@x>", None), ("<d@x>", 1.0), ("<i@x>", None), ("<o@x>", 1.0)]:
+            classify_as(db_session, rfc_id, confidence=score, review_reasons=["low_confidence"])
+        expected = [
+            ("Demo elsewhere", 0.4),
+            ("Demo", 0.0),
+            ("Old quote", 0.0),
+            ("Inquiry", None),
+            ("Quote", None),
+        ]
+        for size in (1, 2, 5):
+            page_count = ceil(len(expected) / size)
+            pages = [queue(admin, page=p, page_size=size) for p in range(1, page_count + 1)]
+            assert all(page["total"] == len(expected) for page in pages)
+            assert [(i["subject"], i["risk"]) for page in pages for i in page["items"]] == expected
 
 
 @pytest.mark.usefixtures("flagged")
