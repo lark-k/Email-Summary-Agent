@@ -10,6 +10,7 @@ from app.models import Category, Message
 from app.models.enums import CategoryCode, UserRole
 from tests.api_utils import ADMIN, add_user, seed_threads, sign_in, thread_of
 from tests.db_utils import alembic_config
+from tests.test_annotation_confirmations import confirm
 from tests.test_annotations_api import annotate, detail, revoke
 from tests.test_classify import prepare
 from tests.test_threads import at, reply
@@ -64,7 +65,10 @@ def test_template_independent_of_both_classifiers(
     assert api.get(data["path"], params={"view": "labels"}).json()["items"] == [row]
     assert api.get(data["path"], params={"view": "corrections"}).json()["items"] == [correction]
     pending = api.get("/api/annotations/pending").json()["items"]
-    assert [r["id"] for r in pending] == [correction["id"]]
+    assert [r["id"] for r in pending] == [row["id"], correction["id"]]
+    assert not api.get("/api/annotations/export").text
+    confirm(api, correction, "train")
+    confirm(api, row, "train")
     exported = [json.loads(line) for line in api.get("/api/annotations/export").text.splitlines()]
     assert len(exported) == 2
     assert exported[-1]["is_license"] is False and exported[-1]["subtype"] == row["subtype"]
@@ -95,6 +99,7 @@ def test_template_agreement_dispute_review_and_revoke(api: TestClient, data: dic
 
     assert data["thread"] in threads("unlabeled")
     first = label(api, data, True, "unclassified")
+    confirm(api, first, "train")
     assert data["thread"] in threads("labeled")
     login(api, SECOND)
     same = label(api, data, True, "unclassified")
@@ -209,9 +214,7 @@ def test_migrate_confirmed_legacy_correction(
     api: TestClient, data: dict, db_session: Session
 ) -> None:
     first = annotate(api, data, "category", "demo")
-    assert api.post(
-        f"/api/annotations/{first['id']}/confirm", json={"purpose": "example"}
-    ).is_success
+    assert api.post(f"/api/annotations/{first['id']}/confirm", json={"purpose": "train"}).is_success
     config = alembic_config(db_session.connection())
     command.downgrade(config, "5e343d6a7f18")
     command.upgrade(config, "head")

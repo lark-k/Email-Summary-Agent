@@ -1015,7 +1015,7 @@ def test_evaluation_records_both_models_without_queue(api, db_session, active, m
     sign_in(api, db_session)
     annotation = new_annotation(api, db_session, key="eval")
     prepare(db_session, reply("<later@x>", at(3, 11), "<eval@x>", body_text="Please send a trial"))
-    confirmation = confirm(api, annotation, "eval_case")
+    confirmation = confirm(api, annotation, "eval")
     job = run_evaluation(
         db_session, client=FakeLLM(), effective=active, limits=BatchLimits(10, 1, 1024)
     )
@@ -1050,7 +1050,7 @@ def test_failed_evaluation_keeps_predictions_without_publishing_scores(
 
     sign_in(api, db_session)
     annotation = new_annotation(api, db_session)
-    confirm(api, annotation, "eval_case")
+    confirm(api, annotation, "eval")
     job = run_evaluation(
         db_session, client=OfflineSummary(), effective=active, limits=BatchLimits(10, 1, 1024)
     )

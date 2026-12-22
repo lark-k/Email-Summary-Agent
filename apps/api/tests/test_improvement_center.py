@@ -60,8 +60,8 @@ def admin(api: TestClient, db_session: Session, runner: Runner) -> TestClient:
 
 @pytest.fixture
 def held_out(admin: TestClient, db_session: Session) -> TestClient:
-    confirm(admin, new_annotation(admin, db_session, key="held-1"), "eval_case")
-    confirm(admin, new_annotation(admin, db_session, key="held-2", body=QUOTE_BODY), "eval_case")
+    confirm(admin, new_annotation(admin, db_session, key="held-1"), "eval")
+    confirm(admin, new_annotation(admin, db_session, key="held-2", body=QUOTE_BODY), "eval")
     return admin
 
 
@@ -216,7 +216,7 @@ def test_reprocess_proposals_are_applied_or_discarded(
 def test_disabling_an_example_changes_only_the_candidate(
     admin: TestClient, db_session: Session
 ) -> None:
-    confirm(admin, new_annotation(admin, db_session, key="sample"), "example")
+    confirm(admin, new_annotation(admin, db_session, key="sample"), "train")
     (sample,) = ok(admin.get("/api/examples"))["items"]
     assert (sample["in_active"], sample["in_candidate"]) == (False, True)
     candidate = state(admin)["candidate"]

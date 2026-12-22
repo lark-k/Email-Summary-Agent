@@ -44,8 +44,8 @@ export const ANNOTATION_STAGES: Record<AnnotationField, AnnotationStage> = {
 
 export const MAX_REASON = 1000;
 
-export type Purpose = 'example' | 'eval_case';
-export const PURPOSES: readonly Purpose[] = ['example', 'eval_case'];
+export const PURPOSES = ['train', 'eval'] as const;
+export type Purpose = (typeof PURPOSES)[number];
 
 export const REVIEW_STATUSES = ['unlabeled', 'labeled', 'disputed', 'reviewed'] as const;
 export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
@@ -83,6 +83,7 @@ export interface AnnotationItem {
   status: 'active' | 'superseded' | 'revoked';
   confirmation_status: 'pending' | 'confirmed';
   purpose: Purpose | null;
+  thread_purpose?: Purpose | null;
   supersedes_id: number | null;
   revoked_by_id: number | null;
   revoked_at: string | null;
@@ -92,6 +93,7 @@ export interface AnnotationItem {
 export interface ConfirmationItem {
   id: number;
   annotation_id: number;
+  group_id: number | null;
   purpose: Purpose;
   category: string;
   active: boolean;
@@ -106,7 +108,7 @@ export interface ConfirmationItem {
 /** An active annotation that waits for an admin to confirm its purpose. */
 export interface PendingAnnotation extends AnnotationItem {
   thread_subject: string | null;
-  /** A confirmation joins the purpose the thread's confirmed annotations already serve. */
+  /** Historical assignment remains binding after a withdrawal. */
   thread_purpose: Purpose | null;
 }
 
@@ -174,7 +176,10 @@ function useRefreshResults(threadId: number) {
   return (result?: AnnotationItem) => {
     const keys =
       result?.field === 'business_label'
-        ? [[...annotationKeys.all, 'labels']]
+        ? [
+            [...annotationKeys.all, 'labels'],
+            [...annotationKeys.all, 'pending'],
+          ]
         : [
             [...annotationKeys.all, 'pending'],
             threadKeys.all,
@@ -243,45 +248,48 @@ export function useRevokeAnnotation(threadId: number) {
   });
 }
 
-function useRefreshAnnotations(threadId: number) {
+function useRefreshAnnotations() {
   const client = useQueryClient();
-  return () => client.invalidateQueries({ queryKey: annotationKeys.thread(threadId) });
-}
-
-/**
- * Without a purpose, the thread keeps the purpose of its confirmed annotations, or gets one
- * by a stable hash stratified by category.
- */
-export function useConfirmAnnotation(threadId: number) {
-  const refresh = useRefreshAnnotations(threadId);
-  return useMutation({
-    mutationFn: ({ annotationId, purpose }: { annotationId: number; purpose?: Purpose }) =>
-      api.post<ConfirmationItem>(
-        `/api/annotations/${annotationId}/confirm`,
-        purpose ? { purpose } : undefined,
+  return () =>
+    Promise.all(
+      [annotationKeys.all, configKeys.all].map((queryKey) =>
+        client.invalidateQueries({ queryKey }),
       ),
-    onSettled: refresh,
-    meta: { silent: true },
-  });
+    );
 }
 
-/** Moves every confirmed annotation of the thread to the other purpose. */
-export function useChangePurpose(threadId: number) {
-  const refresh = useRefreshAnnotations(threadId);
+/** The server groups and assigns the whole selection in one transaction. */
+export function useConfirmAnnotations() {
+  const refresh = useRefreshAnnotations();
   return useMutation({
-    mutationFn: ({ annotationId, purpose }: { annotationId: number; purpose: Purpose }) =>
-      api.put<{ confirmations: ConfirmationItem[] }>(`/api/annotations/${annotationId}/purpose`, {
-        purpose,
-      }),
-    onSuccess: refresh,
+    mutationFn: async ({ ids, purpose }: { ids: number[]; purpose?: Purpose }) =>
+      ids.length === 1
+        ? [
+            await api.post<ConfirmationItem>(
+              `/api/annotations/${ids[0]}/confirm`,
+              purpose ? { purpose } : undefined,
+            ),
+          ]
+        : api.post<ConfirmationItem[]>('/api/annotations/confirm-batch', {
+            annotation_ids: ids,
+            purpose,
+          }),
+    onSettled: refresh,
     meta: { silent: true },
   });
 }
 
 /** A confirmation refused because a near-identical thread already serves the other purpose. */
 export interface DuplicateConflict {
-  match: 'message_id' | 'gmail_thread_id' | 'body_fingerprint' | 'near_duplicate' | 'same_thread';
-  annotation_id: number;
+  match:
+    | 'message_id'
+    | 'gmail_thread_id'
+    | 'body_fingerprint'
+    | 'near_duplicate'
+    | 'same_thread'
+    | 'message_fingerprint'
+    | 'same_template';
+  annotation_id: number | null;
   purpose: Purpose;
 }
 
@@ -304,41 +312,8 @@ export function usePendingAnnotations(params: PendingParams) {
   });
 }
 
-/**
- * Confirms annotations of any threads one by one, so a refused one does not stop the rest.
- * New examples change the candidate configuration, which reloads too.
- */
-export function useConfirmMany() {
-  const client = useQueryClient();
-  const confirm = useMutation({
-    mutationFn: ({ annotationId, purpose }: { annotationId: number; purpose?: Purpose }) =>
-      api.post<ConfirmationItem>(
-        `/api/annotations/${annotationId}/confirm`,
-        purpose ? { purpose } : undefined,
-      ),
-    meta: { silent: true },
-  });
-  return async (annotationIds: number[], purpose?: Purpose) => {
-    const confirmed: ConfirmationItem[] = [];
-    const errors: unknown[] = [];
-    for (const annotationId of annotationIds) {
-      try {
-        confirmed.push(await confirm.mutateAsync({ annotationId, purpose }));
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-    await Promise.all(
-      [annotationKeys.all, configKeys.all].map((queryKey) =>
-        client.invalidateQueries({ queryKey }),
-      ),
-    );
-    return { confirmed, errors };
-  };
-}
-
-export function useWithdrawConfirmation(threadId: number) {
-  const refresh = useRefreshAnnotations(threadId);
+export function useWithdrawConfirmation() {
+  const refresh = useRefreshAnnotations();
   return useMutation({
     mutationFn: (annotationId: number) =>
       api.post<ConfirmationItem>(`/api/annotations/${annotationId}/unconfirm`),

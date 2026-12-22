@@ -8,7 +8,13 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
 import type { AnnotationStage, PendingAnnotation, Purpose } from '@/api/annotations';
-import { ANNOTATION_STAGES, usePendingAnnotations, useConfirmMany } from '@/api/annotations';
+import {
+  ANNOTATION_STAGES,
+  PURPOSES,
+  usePendingAnnotations,
+  useConfirmAnnotations,
+} from '@/api/annotations';
+import type { LicenseIntent } from '@/api/threads';
 import { useIsAdmin } from '@/api/session';
 import { describeError } from '@/app/errorMessage';
 import { DEFAULT_PAGE_SIZE } from '@/app/urlParams';
@@ -26,7 +32,7 @@ import styles from './OptimizationPage.module.css';
 
 const STAGES = [...new Set(Object.values(ANNOTATION_STAGES))];
 const ALL = 'all';
-const PURPOSE_ICONS = { example: Library, eval_case: FlaskConical } as const;
+const PURPOSE_ICONS = { train: Library, eval: FlaskConical } as const;
 
 type Choice = 'auto' | Purpose;
 
@@ -42,7 +48,7 @@ export function ConfirmationsSection() {
   const [choice, setChoice] = useState<Choice>('auto');
   const [running, setRunning] = useState(false);
   const list = usePendingAnnotations({ stage, page, pageSize });
-  const confirmMany = useConfirmMany();
+  const confirm = useConfirmAnnotations();
 
   if (!list.data) {
     return list.error ? (
@@ -59,19 +65,22 @@ export function ConfirmationsSection() {
   const shown = selected.filter((id) => list.data.items.some((item) => item.id === id));
   const submit = async () => {
     setRunning(true);
-    const { confirmed, errors } = await confirmMany(shown, choice === 'auto' ? undefined : choice);
-    setRunning(false);
-    setSelected([]);
-    if (confirmed.length > 0) {
-      void message.success(t('optimization.confirmations.done', { count: confirmed.length }));
-    }
-    if (errors.length > 0) {
+    try {
+      const rows = await confirm.mutateAsync({
+        ids: shown,
+        purpose: choice === 'auto' ? undefined : choice,
+      });
+      setSelected([]);
+      void message.success(t('optimization.confirmations.done', { count: rows.length }));
+    } catch (error) {
       notification.warning({
         key: 'confirm-many',
-        title: t('optimization.confirmations.failed', { count: errors.length }),
-        description: describeError(errors[0], t),
+        title: t('optimization.confirmations.failed', { count: shown.length }),
+        description: describeError(error, t),
         placement: 'bottomRight',
       });
+    } finally {
+      setRunning(false);
     }
   };
 
@@ -107,7 +116,7 @@ export function ConfirmationsSection() {
               onChange={setChoice}
               disabled={running}
               aria-label={t('optimization.confirmations.purpose')}
-              options={(['auto', 'example', 'eval_case'] as const).map((value) => ({
+              options={(['auto', ...PURPOSES] as const).map((value) => ({
                 value,
                 label: (
                   <Tooltip title={t(`annotations.confirm.choices.${value}.hint`)}>
@@ -217,7 +226,14 @@ function PendingTable({
         <span className={styles.correction}>
           <strong>{t(`fields.${item.field}`)}</strong>
           <span className={styles.change}>
-            {item.action === 'accept' ? (
+            {item.field === 'business_label' ? (
+              <span className={styles.after}>
+                {item.is_license ? t('labeling.license') : t('labeling.platform')} ·{' '}
+                {item.is_license
+                  ? t(`routing.intent.${item.license_label as LicenseIntent}`)
+                  : label('category', item.platform_label)}
+              </span>
+            ) : item.action === 'accept' ? (
               <span className={styles.after}>
                 {t('annotations.categoryAccepted', { category: label(item.field, item.new_value) })}
               </span>

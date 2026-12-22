@@ -40,7 +40,7 @@ export const PENDING: PendingAnnotation[] = [
     new_value: 'high',
     reason: '',
     thread_subject: 'Renewal due Friday',
-    thread_purpose: 'eval_case',
+    thread_purpose: 'eval',
   }),
 ];
 

@@ -9,7 +9,6 @@ import {
   Library,
   MessageSquareQuote,
   PenLine,
-  Repeat,
 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,8 +17,8 @@ import type { AnnotationItem, Purpose } from '@/api/annotations';
 import {
   duplicateConflictOf,
   useAdjudicateAnnotation,
-  useChangePurpose,
-  useConfirmAnnotation,
+  PURPOSES,
+  useConfirmAnnotations,
   useRevokeAnnotation,
   useWithdrawConfirmation,
 } from '@/api/annotations';
@@ -33,8 +32,7 @@ import { isLongText } from './annotationFields';
 import styles from './Annotations.module.css';
 import { useValueLabel } from './useValueLabel';
 
-const PURPOSE_ICONS = { example: Library, eval_case: FlaskConical } as const;
-const other = (purpose: Purpose): Purpose => (purpose === 'example' ? 'eval_case' : 'example');
+const PURPOSE_ICONS = { train: Library, eval: FlaskConical } as const;
 
 /** Explains a refused confirmation; a duplicate of the other purpose says which one it is. */
 function useReportConfirmError() {
@@ -77,7 +75,7 @@ interface AnnotationsPanelProps {
   index: number;
 }
 
-/** The thread's corrections, newest first, and their confirmation as examples or eval cases. */
+/** The thread's corrections, newest first, and their training or evaluation purpose. */
 export function AnnotationsPanel({ thread, annotations, index }: AnnotationsPanelProps) {
   const { t } = useTranslation();
   const admin = useIsAdmin();
@@ -89,8 +87,8 @@ export function AnnotationsPanel({ thread, annotations, index }: AnnotationsPane
   const pending = active.filter(
     (item) => item.is_final !== false && item.confirmation_status === 'pending',
   );
-  const anchor = confirmed[0];
-  const purpose = anchor?.purpose ?? null;
+  const purpose = confirmed[0]?.purpose ?? null;
+  const assigned = items[0]?.thread_purpose ?? purpose;
   const filterable = active.length > 0 && active.length < items.length;
   const shown = filterable && !showAll ? active : items;
 
@@ -108,14 +106,6 @@ export function AnnotationsPanel({ thread, annotations, index }: AnnotationsPane
         extra={
           <div className={styles.panelTools}>
             {purpose && <PurposeChip purpose={purpose} />}
-            {admin && anchor && purpose && (
-              <ChangePurpose
-                thread={thread}
-                anchorId={anchor.id}
-                count={confirmed.length}
-                purpose={purpose}
-              />
-            )}
             {admin && pending.length > 0 && (
               <Button
                 size="small"
@@ -188,9 +178,8 @@ export function AnnotationsPanel({ thread, annotations, index }: AnnotationsPane
 
       <ConfirmDialog
         open={confirming}
-        thread={thread}
         pending={pending}
-        purpose={purpose}
+        purpose={assigned}
         onClose={() => setConfirming(false)}
       />
     </Panel>
@@ -214,7 +203,7 @@ function AnnotationRow({
   const label = useValueLabel();
   const decide = useAdjudicateAnnotation(thread.id);
   const revoke = useRevokeAnnotation(thread.id);
-  const withdraw = useWithdrawConfirmation(thread.id);
+  const withdraw = useWithdrawConfirmation();
   const message = thread.messages.find((m) => m.id === item.message_id);
   const long = isLongText(item.field);
   const fieldName = t(`fields.${item.field}`);
@@ -380,59 +369,15 @@ function AnnotationRow({
   );
 }
 
-/** Moves the thread's confirmations to the other purpose; any one of them names the thread. */
-function ChangePurpose({
-  thread,
-  anchorId,
-  count,
-  purpose,
-}: {
-  thread: ThreadDetail;
-  anchorId: number;
-  count: number;
-  purpose: Purpose;
-}) {
-  const { t } = useTranslation();
-  const { message: toast } = App.useApp();
-  const change = useChangePurpose(thread.id);
-  const onError = useReportConfirmError();
-  const next = other(purpose);
-  const nextName = t(`annotations.purposes.${next}`);
-  return (
-    <Popconfirm
-      title={t('annotations.change.title', { purpose: nextName })}
-      description={
-        <span className={styles.popText}>{t('annotations.change.description', { count })}</span>
-      }
-      okText={t('annotations.change.ok')}
-      cancelText={t('list.cancel')}
-      onConfirm={() =>
-        change
-          .mutateAsync({ annotationId: anchorId, purpose: next })
-          .then(
-            () => void toast.success(t('annotations.change.done', { purpose: nextName })),
-            onError,
-          )
-      }
-    >
-      <Button size="small" icon={<Repeat size={13} />} loading={change.isPending}>
-        {t('annotations.change.action')}
-      </Button>
-    </Popconfirm>
-  );
-}
-
 type Choice = 'auto' | Purpose;
 
 function ConfirmDialog({
   open,
-  thread,
   pending,
   purpose,
   onClose,
 }: {
   open: boolean;
-  thread: ThreadDetail;
   pending: AnnotationItem[];
   purpose: Purpose | null;
   onClose: () => void;
@@ -447,18 +392,16 @@ function ConfirmDialog({
       width={560}
       destroyOnHidden
     >
-      <ConfirmForm thread={thread} pending={pending} purpose={purpose} onClose={onClose} />
+      <ConfirmForm pending={pending} purpose={purpose} onClose={onClose} />
     </Modal>
   );
 }
 
 function ConfirmForm({
-  thread,
   pending,
   purpose,
   onClose,
 }: {
-  thread: ThreadDetail;
   pending: AnnotationItem[];
   purpose: Purpose | null;
   onClose: () => void;
@@ -466,7 +409,7 @@ function ConfirmForm({
   const { t } = useTranslation();
   const { message: toast } = App.useApp();
   const label = useValueLabel();
-  const confirm = useConfirmAnnotation(thread.id);
+  const confirm = useConfirmAnnotations();
   const onError = useReportConfirmError();
   const [selected, setSelected] = useState(() => pending.map((item) => item.id));
   const [choice, setChoice] = useState<Choice>('auto');
@@ -476,31 +419,24 @@ function ConfirmForm({
 
   const submit = async () => {
     setRunning(true);
-    let done = 0;
-    let result: Purpose | undefined;
-    for (const annotationId of chosen) {
-      try {
-        const row = await confirm.mutateAsync({
-          annotationId,
-          purpose: purpose ?? (choice === 'auto' ? undefined : choice),
-        });
-        done += 1;
-        result = row.purpose;
-      } catch (error) {
-        onError(error);
-        break;
-      }
-    }
-    setRunning(false);
-    if (result) {
+    try {
+      const rows = await confirm.mutateAsync({
+        ids: chosen,
+        purpose: purpose ?? (choice === 'auto' ? undefined : choice),
+      });
+      if (!rows[0]) return;
       void toast.success(
         t('annotations.confirm.done', {
-          count: done,
-          purpose: t(`annotations.purposes.${result}`),
+          count: rows.length,
+          purpose: t(`annotations.purposes.${rows[0].purpose}`),
         }),
       );
+      onClose();
+    } catch (error) {
+      onError(error);
+    } finally {
+      setRunning(false);
     }
-    if (done === chosen.length) onClose();
   };
 
   return (
@@ -543,7 +479,7 @@ function ConfirmForm({
             value={choice}
             onChange={(event) => setChoice(event.target.value as Choice)}
             disabled={running}
-            options={(['auto', 'example', 'eval_case'] as const).map((value) => ({
+            options={(['auto', ...PURPOSES] as const).map((value) => ({
               value,
               label: (
                 <span className={styles.purposeOption}>

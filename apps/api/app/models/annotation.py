@@ -25,7 +25,7 @@ class Annotation(TimestampMixin, Base):
         ),
         CheckConstraint(
             "(confirmation_status = 'pending' AND purpose IS NULL) OR "
-            "(confirmation_status = 'confirmed' AND purpose IN ('example', 'eval_case') "
+            "(confirmation_status = 'confirmed' AND purpose IN ('train', 'eval') "
             "AND purpose IS NOT NULL AND status = 'active')",
             name="confirmation_status",
         ),

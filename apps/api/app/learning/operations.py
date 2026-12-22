@@ -23,8 +23,10 @@ from app.learning.configs import active_config
 from app.learning.retrieval import disagreement_score, retrieve_examples
 from app.models import (
     Annotation,
+    AnnotationConfirmation,
     AnnotationDecision,
     Classification,
+    DatasetGroup,
     EffectiveConfig,
     Message,
     Thread,
@@ -142,18 +144,25 @@ def operation_metrics(
 
 
 def annotation_jsonl(session: Session) -> str:
-    """Active annotations as JSONL, one object per line, for a later training run."""
-    rows = session.scalars(
-        select(Annotation)
+    """Only confirmed training rows may leave through the training export."""
+    rows = session.execute(
+        select(Annotation, DatasetGroup)
+        .select_from(Annotation)
+        .join(AnnotationConfirmation, AnnotationConfirmation.annotation_id == Annotation.id)
+        .join(DatasetGroup, DatasetGroup.id == AnnotationConfirmation.group_id)
         .where(
             Annotation.status == "active",
             Annotation.id.in_(select(AnnotationDecision.annotation_id)),
+            Annotation.confirmation_status == "confirmed",
+            Annotation.purpose == "train",
+            AnnotationConfirmation.active,
+            DatasetGroup.purpose == "train",
         )
         .order_by(Annotation.id)
     ).all()
     if not rows:
         return ""
-    thread_ids = {row.thread_id for row in rows}
+    thread_ids = {row.thread_id for row, _group in rows}
     threads = {
         thread.id: thread
         for thread in session.scalars(
@@ -166,7 +175,8 @@ def annotation_jsonl(session: Session) -> str:
         )
     }
     lines = [
-        json.dumps(_export_row(row, threads.get(row.thread_id)), ensure_ascii=False) for row in rows
+        json.dumps(_export_row(row, threads.get(row.thread_id), group), ensure_ascii=False)
+        for row, group in rows
     ]
     return "\n".join(lines) + "\n"
 
@@ -244,7 +254,7 @@ def _rate(part: int, whole: int) -> float | None:
     return round(part / whole, 4)
 
 
-def _export_row(row: Annotation, thread: Thread | None) -> dict[str, object]:
+def _export_row(row: Annotation, thread: Thread | None, group: DatasetGroup) -> dict[str, object]:
     classification = thread.classification if thread is not None else None
     category = (
         classification.category.code
@@ -269,6 +279,8 @@ def _export_row(row: Annotation, thread: Thread | None) -> dict[str, object]:
             if row.is_license is not None
             else {}
         ),
+        "group": group.id,
+        "fold": group.fold,
         "annotation_id": row.id,
         "thread_id": row.thread_id,
         "message_id": row.message_id,

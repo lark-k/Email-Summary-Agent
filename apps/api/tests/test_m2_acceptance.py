@@ -41,9 +41,7 @@ def admin(api: TestClient, db_session: Session, runner: Runner) -> TestClient:
 def test_a_broken_category_description_fails_the_gate_on_one_example_set(
     admin: TestClient, db_session: Session, app: FastAPI
 ) -> None:
-    confirm(
-        admin, new_annotation(admin, db_session, key="example-set", value="quote_new"), "example"
-    )
+    confirm(admin, new_annotation(admin, db_session, key="example-set", value="quote_new"), "train")
     original = ok(admin.get("/api/configs"))["active"]
     quote_new = db_session.scalar(select(Category).where(Category.code == "quote_new"))
     assert quote_new is not None
@@ -115,7 +113,7 @@ def test_reprocess_respects_locks_and_rollback_restores_the_hash(
     assert updated.category_id == kept_category
     assert updated.summary_en == "quote_new: Quote request"
 
-    confirm(admin, new_annotation(admin, db_session, key="rollback-set", value="demo"), "example")
+    confirm(admin, new_annotation(admin, db_session, key="rollback-set", value="demo"), "train")
     candidate = ok(admin.get("/api/configs"))["candidate"]
     version_id = candidate["example_set_version_id"]
     baseline, proposed = _fixture(

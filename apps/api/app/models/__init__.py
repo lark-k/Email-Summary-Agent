@@ -10,6 +10,7 @@ from app.models.category import UNCLASSIFIED_CODE, Category, PriorityRule
 from app.models.classification import Classification
 from app.models.config_audit import ConfigAudit
 from app.models.customer import Customer, CustomerDomain, CustomerEmail
+from app.models.dataset import DatasetFingerprint, DatasetGroup
 from app.models.digest import Delivery, Digest
 from app.models.effective_config import ConfigState, EffectiveConfig, PipelineVersion
 from app.models.evaluation import EvalCase, EvalResult, EvalRun
@@ -56,6 +57,8 @@ __all__ = [
     "Delivery",
     "Digest",
     "Exclusion",
+    "DatasetFingerprint",
+    "DatasetGroup",
     "EvalCase",
     "EvalResult",
     "EvalRun",

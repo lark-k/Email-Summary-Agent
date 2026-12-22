@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.learning.grouping_v1 import lookup_keys, permanent_signature, signature_hash
 from app.learning.isolation import body_fingerprint
 from app.learning.retrieval import (
     METHOD,
@@ -15,6 +16,7 @@ from app.llm import ClassificationRequest, FakeLLM, build_messages, load_prompt_
 from app.models import (
     AnnotationConfirmation,
     ConfigState,
+    DatasetFingerprint,
     EffectiveConfig,
     Example,
     Message,
@@ -168,9 +170,9 @@ def test_search_text_splits_words_and_cjk_pairs(db_session: Session) -> None:
 
 def test_similar_mail_outranks_an_unrelated_example(admin: TestClient, db_session: Session) -> None:
     renewal = new_annotation(admin, db_session, "renew", RENEWAL, value="quote_extend")
-    confirm(admin, renewal, "example")
+    confirm(admin, renewal, "train")
     reset = new_annotation(admin, db_session, "reset", RESET, value="tech_support_reset")
-    confirm(admin, reset, "example")
+    confirm(admin, reset, "train")
     (query_id,) = prepare(
         db_session, msg("<query@x>", at(4, 9), subject="Renewal quote", body_text=QUERY)
     )
@@ -186,7 +188,7 @@ def test_current_thread_and_held_out_inputs_are_not_retrieved(
     admin: TestClient, db_session: Session
 ) -> None:
     renewal = new_annotation(admin, db_session, "renew2", RENEWAL, value="quote_extend")
-    confirm(admin, renewal, "example")
+    confirm(admin, renewal, "train")
     example = db_session.scalar(select(Example).where(Example.thread_id == renewal["thread_id"]))
     assert example is not None
     assert _retrieve(db_session, renewal["thread_id"]) == []
@@ -194,7 +196,7 @@ def test_current_thread_and_held_out_inputs_are_not_retrieved(
     held = new_annotation(
         admin, db_session, "held", "Where is the parking office?", value="inquiry"
     )
-    confirm(admin, held, "eval_case")
+    confirm(admin, held, "eval")
     row = db_session.scalar(
         select(AnnotationConfirmation).where(
             AnnotationConfirmation.annotation_id == held["id"], AnnotationConfirmation.active
@@ -202,8 +204,19 @@ def test_current_thread_and_held_out_inputs_are_not_retrieved(
     )
     source = db_session.get_one(AnnotationConfirmation, example.confirmation_id)
     assert row is not None
-    row.fingerprints = source.fingerprints
+    # A prior evaluation input survives even after its original confirmation is withdrawn.
+    signature = permanent_signature(source.fingerprints)
+    db_session.add(
+        DatasetFingerprint(
+            group_id=row.group_id,
+            thread_id=held["thread_id"],
+            input_hash=signature_hash(signature),
+            lookup_keys=lookup_keys(signature),
+            fingerprints=signature,
+        )
+    )
     db_session.flush()
+    assert admin.post(f"/api/annotations/{held['id']}/unconfirm").is_success
 
     (query_id,) = prepare(
         db_session, msg("<query2@x>", at(4, 10), subject="Renewal quote", body_text=QUERY)
@@ -215,7 +228,7 @@ def test_classification_records_the_examples_and_keeps_them_out_of_the_instructi
     admin: TestClient, db_session: Session
 ) -> None:
     renewal = new_annotation(admin, db_session, "renew3", RENEWAL, value="quote_extend")
-    confirm(admin, renewal, "example")
+    confirm(admin, renewal, "train")
     (query_id,) = prepare(
         db_session, msg("<query3@x>", at(4, 11), subject="Renewal quote", body_text=QUERY)
     )

@@ -208,11 +208,11 @@ describe('thread annotations', () => {
 
   it('warns when a correction replaces an annotation and resets confirmations', async () => {
     api({
-      annotations: [annotation({ confirmation_status: 'confirmed', purpose: 'example' })],
+      annotations: [annotation({ confirmation_status: 'confirmed', purpose: 'train' })],
     });
     renderApp('/threads/7');
     await within(await screen.findByRole('region', { name: 'Annotations' })).findByText(
-      'Used as example',
+      'Used for training',
       { selector: 'article *' },
     );
 
@@ -280,9 +280,8 @@ describe('thread annotations', () => {
         }),
       ],
       routes: {
-        '/api/annotations/31/confirm': () => jsonResponse(confirmation(), 201),
-        '/api/annotations/32/confirm': () =>
-          jsonResponse(confirmation({ id: 52, annotation_id: 32 }), 201),
+        '/api/annotations/confirm-batch': () =>
+          jsonResponse([confirmation(), confirmation({ id: 52, annotation_id: 32 })]),
       },
     });
     renderApp('/threads/7');
@@ -293,17 +292,19 @@ describe('thread annotations', () => {
     expect(within(modal).getByRole('radio', { name: /Decide automatically/ })).toBeChecked();
     await userEvent.click(within(modal).getByRole('button', { name: /Confirm 2 annotations/ }));
 
-    expect(await screen.findByText('2 annotations were confirmed as example.')).toBeInTheDocument();
-    expect(calls(fetchMock, '/api/annotations/31/confirm', 'POST')).toEqual([undefined]);
-    expect(calls(fetchMock, '/api/annotations/32/confirm', 'POST')).toEqual([undefined]);
+    expect(
+      await screen.findByText('2 annotations were confirmed for training.'),
+    ).toBeInTheDocument();
+    expect(calls(fetchMock, '/api/annotations/confirm-batch', 'POST')).toEqual([
+      { annotation_ids: [31, 32] },
+    ]);
   });
 
   it('confirms the chosen annotations for a chosen purpose', async () => {
     const fetchMock = api({
       annotations: [annotation(), annotation({ id: 32, field: 'ask', stage: 'summary' })],
       routes: {
-        '/api/annotations/31/confirm': () =>
-          jsonResponse(confirmation({ purpose: 'eval_case' }), 201),
+        '/api/annotations/31/confirm': () => jsonResponse(confirmation({ purpose: 'eval' }), 201),
       },
     });
     renderApp('/threads/7');
@@ -311,41 +312,56 @@ describe('thread annotations', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Confirm \(2\)/ }));
     const modal = await dialog();
     await userEvent.click(within(modal).getByRole('checkbox', { name: /^Ask/ }));
-    await userEvent.click(within(modal).getByRole('radio', { name: /^Evaluation case/ }));
+    await userEvent.click(within(modal).getByRole('radio', { name: /^Evaluation/ }));
     await userEvent.click(within(modal).getByRole('button', { name: /Confirm 1 annotation/ }));
 
     expect(
-      await screen.findByText('1 annotation was confirmed as evaluation case.'),
+      await screen.findByText('1 annotation was confirmed for evaluation.'),
     ).toBeInTheDocument();
-    expect(calls(fetchMock, '/api/annotations/31/confirm', 'POST')).toEqual([
-      { purpose: 'eval_case' },
-    ]);
+    expect(calls(fetchMock, '/api/annotations/31/confirm', 'POST')).toEqual([{ purpose: 'eval' }]);
     expect(calls(fetchMock, '/api/annotations/32/confirm', 'POST')).toEqual([]);
   });
 
   it("joins the thread's purpose once it has one", async () => {
     const fetchMock = api({
       annotations: [
-        annotation({ confirmation_status: 'confirmed', purpose: 'eval_case' }),
+        annotation({ confirmation_status: 'confirmed', purpose: 'eval' }),
         annotation({ id: 32, field: 'ask', stage: 'summary' }),
       ],
       routes: {
         '/api/annotations/32/confirm': () =>
-          jsonResponse(confirmation({ annotation_id: 32, purpose: 'eval_case' }), 201),
+          jsonResponse(confirmation({ annotation_id: 32, purpose: 'eval' }), 201),
       },
     });
     renderApp('/threads/7');
 
     await userEvent.click(await screen.findByRole('button', { name: /Confirm \(1\)/ }));
     const modal = await dialog();
-    expect(within(modal).getByText(/join the thread's current purpose/)).toBeInTheDocument();
+    expect(within(modal).getByText(/keep its original purpose/)).toBeInTheDocument();
     expect(within(modal).queryByRole('radio')).not.toBeInTheDocument();
     await userEvent.click(within(modal).getByRole('button', { name: /Confirm 1 annotation/ }));
 
-    await screen.findByText('1 annotation was confirmed as evaluation case.');
-    expect(calls(fetchMock, '/api/annotations/32/confirm', 'POST')).toEqual([
-      { purpose: 'eval_case' },
-    ]);
+    await screen.findByText('1 annotation was confirmed for evaluation.');
+    expect(calls(fetchMock, '/api/annotations/32/confirm', 'POST')).toEqual([{ purpose: 'eval' }]);
+  });
+
+  it('remembers the group after withdrawal without claiming it is in use', async () => {
+    const fetchMock = api({
+      annotations: [annotation({ thread_purpose: 'eval' })],
+      routes: {
+        '/api/annotations/31/confirm': () => jsonResponse(confirmation({ purpose: 'eval' })),
+      },
+    });
+    renderApp('/threads/7');
+    const open = await screen.findByRole('button', { name: /Confirm \(1\)/ });
+    expect(screen.queryByText('Used for evaluation')).not.toBeInTheDocument();
+    await userEvent.click(open);
+    const modal = await dialog();
+    expect(within(modal).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(modal).getByText('Used for evaluation')).toBeInTheDocument();
+    await userEvent.click(within(modal).getByRole('button', { name: /Confirm 1 annotation/ }));
+    await screen.findByText('1 annotation was confirmed for evaluation.');
+    expect(calls(fetchMock, '/api/annotations/31/confirm', 'POST')).toEqual([{ purpose: 'eval' }]);
   });
 
   it('explains a duplicate that serves the other purpose', async () => {
@@ -358,7 +374,7 @@ describe('thread annotations', () => {
               code: 'cross_purpose_duplicate',
               match: 'near_duplicate',
               annotation_id: 9,
-              purpose: 'eval_case',
+              purpose: 'eval',
             },
           ]),
       },
@@ -372,44 +388,23 @@ describe('thread annotations', () => {
     expect(await screen.findByText('Not confirmed')).toBeInTheDocument();
     expect(
       screen.getByText(
-        /nearly identical to one used as evaluation case\. .*confirm this thread as evaluation case too/,
+        /nearly identical to a message assigned to evaluation\. Select evaluation or use the automatic split/,
       ),
     ).toBeInTheDocument();
     expect(within(modal).getByRole('button', { name: /Confirm 1 annotation/ })).toBeEnabled();
   });
 
-  it('moves the whole thread to the other purpose', async () => {
-    const confirmed = { confirmation_status: 'confirmed', purpose: 'example' } as const;
-    const fetchMock = api({
-      annotations: [
-        annotation(confirmed),
-        annotation({ ...confirmed, id: 32, field: 'ask', stage: 'summary' }),
-      ],
-      routes: {
-        '/api/annotations/31/purpose': () =>
-          jsonResponse({ confirmations: [confirmation({ purpose: 'eval_case' })] }),
-      },
-    });
+  it('keeps the evaluation assignment fixed', async () => {
+    api({ annotations: [annotation({ confirmation_status: 'confirmed', purpose: 'eval' })] });
     renderApp('/threads/7');
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Change purpose' }));
-    expect(within(popover()).getByText('Use this thread as evaluation case?')).toBeInTheDocument();
-    expect(
-      within(popover()).getByText('All 2 confirmed annotations of the thread move together.'),
-    ).toBeInTheDocument();
-    await userEvent.click(within(popover()).getByRole('button', { name: 'Change' }));
-
-    expect(
-      await screen.findByText('The thread is now used as evaluation case.'),
-    ).toBeInTheDocument();
-    expect(calls(fetchMock, '/api/annotations/31/purpose', 'PUT')).toEqual([
-      { purpose: 'eval_case' },
-    ]);
+    expect((await screen.findAllByText('Used for evaluation')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Change purpose' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Withdraw confirmation' })).toBeEnabled();
   });
 
   it('withdraws a confirmation and revokes an annotation', async () => {
     const fetchMock = api({
-      annotations: [annotation({ confirmation_status: 'confirmed', purpose: 'example' })],
+      annotations: [annotation({ confirmation_status: 'confirmed', purpose: 'train' })],
       routes: {
         '/api/annotations/31/unconfirm': () => jsonResponse(confirmation({ active: false })),
         '/api/annotations/31/revoke': () => jsonResponse(annotation({ status: 'revoked' })),
@@ -421,7 +416,9 @@ describe('thread annotations', () => {
       await screen.findByRole('region', { name: 'Annotations' }),
     ).findByRole('article', { name: 'Annotation of Category' });
     await userEvent.click(within(item).getByRole('button', { name: 'Withdraw confirmation' }));
-    expect(within(popover()).getByText(/no longer used as example/)).toBeInTheDocument();
+    expect(
+      within(popover()).getByText(/use for training stops until you confirm it again/),
+    ).toBeInTheDocument();
     await userEvent.click(within(popover()).getByRole('button', { name: 'Withdraw' }));
     await screen.findByText('The confirmation was withdrawn.');
     expect(calls(fetchMock, '/api/annotations/31/unconfirm', 'POST')).toEqual([undefined]);

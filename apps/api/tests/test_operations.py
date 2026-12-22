@@ -71,9 +71,9 @@ def test_review_flags_a_category_the_prompt_examples_did_not_show(
     admin: TestClient, db_session: Session
 ) -> None:
     shown = new_annotation(admin, db_session, "shown", RENEWAL, value="quote_extend")
-    confirm(admin, shown, "example")
+    confirm(admin, shown, "train")
     other = new_annotation(admin, db_session, "other", DEMO, value="demo")
-    confirm(admin, other, "example")
+    confirm(admin, other, "train")
     db_session.add(MailGroup(address="sales@example.com", name="Sales"))
     db_session.flush()
     (thread_id,) = prepare(
@@ -253,6 +253,7 @@ def test_category_acceptance_is_exported_but_not_counted_as_a_correction(
     metrics = admin.get("/api/metrics/operations", params={"week": WEEK.isoformat()}).json()
     assert metrics["visible"] == 1
     assert metrics["corrected"] == metrics["in_review"] == metrics["correction_rate"] == 0
+    confirm(admin, created.json(), "train")
     assert json.loads(admin.get("/api/annotations/export").text)["action"] == "accept"
 
 
@@ -269,6 +270,7 @@ def test_annotations_export_as_jsonl_for_an_admin(admin: TestClient, db_session:
     )
     assert created.status_code == 201, created.text
 
+    confirm(admin, created.json(), "train")
     exported = admin.get("/api/annotations/export")
     assert exported.status_code == 200
     assert exported.headers["content-type"].startswith("application/jsonl")

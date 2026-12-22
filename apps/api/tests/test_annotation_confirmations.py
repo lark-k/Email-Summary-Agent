@@ -76,7 +76,7 @@ def test_hash_split_is_stable_and_stratified(category: str) -> None:
     keys = [digest(f"input-{i}") for i in range(2000)]
     assignments = {key: default_purpose(category, key) for key in keys}
     assert assignments == {key: default_purpose(category, key) for key in reversed(keys)}
-    fraction = sum(value == "example" for value in assignments.values()) / len(keys)
+    fraction = sum(value == "train" for value in assignments.values()) / len(keys)
     assert 0.75 < fraction < 0.85
     assert any(default_purpose(category, key) != default_purpose("inquiry", key) for key in keys)
 
@@ -88,7 +88,8 @@ def test_confirm_records_default_assignment_and_is_idempotent(
     result = confirm(admin, annotation)
     db_session.expire_all()
     row = db_session.get_one(AnnotationConfirmation, result["id"])
-    assert result["purpose"] == default_purpose("demo", row.split_key)
+    # The first independent group of a class is reserved for training.
+    assert result["purpose"] == "train" and row.group_id is not None
     assert result["active"] is True
     assert result["confirmed_by_id"] == annotation["created_by_id"]
     assert result["category"] == "demo"
@@ -124,12 +125,12 @@ def test_cross_side_copies_are_rejected_and_same_side_allowed(
 ) -> None:
     first = new_annotation(admin, db_session)
     second = new_annotation(admin, db_session, "two", second_body)
-    confirm(admin, first, "example")
-    response = admin.post(f"/api/annotations/{second['id']}/confirm", json={"purpose": "eval_case"})
+    confirm(admin, first, "train")
+    response = admin.post(f"/api/annotations/{second['id']}/confirm", json={"purpose": "eval"})
     assert response.status_code == 409, response.text
     assert response.json()["error"]["details"][0]["match"] == match
     assert history(admin, second) == []
-    assert confirm(admin, second, "example")["active"] is True
+    assert confirm(admin, second, "train")["active"] is True
 
 
 @pytest.mark.parametrize(
@@ -150,8 +151,8 @@ def test_identity_matches_block_even_with_different_body_and_category(
     for message in messages:
         setattr(message, identity, "<shared@x>" if identity == "rfc_message_id" else "gmail-shared")
     db_session.flush()
-    confirm(admin, first, "example")
-    response = admin.post(f"/api/annotations/{second['id']}/confirm", json={"purpose": "eval_case"})
+    confirm(admin, first, "train")
+    response = admin.post(f"/api/annotations/{second['id']}/confirm", json={"purpose": "eval"})
     assert response.status_code == 409, response.text
     assert response.json()["error"]["details"][0]["match"] == match
 
@@ -163,34 +164,23 @@ def test_two_unrelated_inputs_may_use_opposite_sides(
     second = new_annotation(
         admin, db_session, "two", "Reset my password, the recovery link has expired."
     )
-    assert confirm(admin, first, "example")["active"]
-    assert confirm(admin, second, "eval_case")["active"]
+    assert confirm(admin, first, "train")["active"]
+    assert confirm(admin, second, "eval")["active"]
 
 
-def test_thread_fields_inherit_one_purpose_and_change_together(
+def test_thread_fields_inherit_one_immutable_assignment(
     admin: TestClient, db_session: Session
 ) -> None:
     first = new_annotation(admin, db_session)
     second = annotate(admin, {"thread": first["thread_id"]}, "summary_en", "Manual summary")
-    one = confirm(admin, first, "example")
+    one = confirm(admin, first, "train")
     two = confirm(admin, second)
-    assert two["purpose"] == "example"
-    response = admin.put(f"/api/annotations/{first['id']}/purpose", json={"purpose": "eval_case"})
-    assert response.status_code == 200, response.text
-    changed = response.json()["confirmations"]
-    assert len(changed) == 2
-    assert {r["purpose"] for r in changed} == {"eval_case"}
-    assert {r["supersedes_id"] for r in changed} == {one["id"], two["id"]}
-    for annotation in [first, second]:
-        old = history(admin, annotation)[1]
-        assert not old["active"] and old["invalidated_reason"] == "purpose_changed"
-        assert old["invalidated_by_id"] == annotation["created_by_id"]
-    assert (
-        admin.put(f"/api/annotations/{first['id']}/purpose", json={"purpose": "eval_case"}).json()[
-            "confirmations"
-        ]
-        == changed
-    )
+    assert two["purpose"] == "train"
+    response = admin.put(f"/api/annotations/{first['id']}/purpose", json={"purpose": "eval"})
+    assert response.status_code in (404, 405)
+    assert one["group_id"] == two["group_id"]
+    assert history(admin, first) == [one]
+    assert history(admin, second) == [two]
 
 
 def test_cannot_confirm_fields_of_a_thread_on_opposite_sides(
@@ -198,8 +188,8 @@ def test_cannot_confirm_fields_of_a_thread_on_opposite_sides(
 ) -> None:
     first = new_annotation(admin, db_session)
     second = annotate(admin, {"thread": first["thread_id"]}, "summary_en", "Summary")
-    confirm(admin, first, "example")
-    response = admin.post(f"/api/annotations/{second['id']}/confirm", json={"purpose": "eval_case"})
+    confirm(admin, first, "train")
+    response = admin.post(f"/api/annotations/{second['id']}/confirm", json={"purpose": "eval"})
     assert response.status_code == 409, response.text
     assert response.json()["error"]["details"][0]["match"] == "same_thread"
 
@@ -207,11 +197,16 @@ def test_cannot_confirm_fields_of_a_thread_on_opposite_sides(
 def test_rejected_purpose_change_is_atomic(admin: TestClient, db_session: Session) -> None:
     first = new_annotation(admin, db_session)
     second = new_annotation(admin, db_session, "two")
-    before = confirm(admin, first, "example")
-    confirm(admin, second, "example")
-    response = admin.put(f"/api/annotations/{first['id']}/purpose", json={"purpose": "eval_case"})
+    before = confirm(admin, first, "train")
+    third = new_annotation(admin, db_session, "three", "Fresh unrelated content")
+    response = admin.post(
+        "/api/annotations/confirm-batch",
+        json={"annotation_ids": [third["id"], second["id"]], "purpose": "eval"},
+    )
     assert response.status_code == 409, response.text
     assert history(admin, first) == [before]
+    assert history(admin, second) == history(admin, third) == []
+    assert confirm(admin, third, "train")["active"]
 
 
 def test_withdraw_and_reconfirm_preserve_corrections_and_split_key(
@@ -239,7 +234,7 @@ def test_input_or_label_changes_invalidate_confirmation(
     admin: TestClient, db_session: Session, action: str
 ) -> None:
     annotation = new_annotation(admin, db_session)
-    confirm(admin, annotation, "eval_case")
+    confirm(admin, annotation, "eval")
     data = {"thread": annotation["thread_id"]}
     if action == "replace":
         new = annotate(admin, data, "category", "inquiry")
@@ -303,16 +298,17 @@ def test_merging_opposite_threads_invalidates_both_partitions(
         field="ask",
         value="Correct invoice",
     )
-    confirm(admin, first, "example")
-    confirm(admin, second, "eval_case")
+    confirm(admin, first, "train")
+    confirm(admin, second, "eval")
     prepare(
         db_session, reply("<bridge@x>", at(4, 9), "<one@x>", "<two@x>", body_text="Joining threads")
     )
     assert not history(admin, first)[0]["active"]
     assert not history(admin, second)[0]["active"]
-    assert confirm(admin, first, "example")["active"]
-    response = admin.post(f"/api/annotations/{second['id']}/confirm", json={"purpose": "eval_case"})
-    assert response.status_code == 409
+    for item, purpose in [(first, "train"), (second, "eval")]:
+        response = admin.post(f"/api/annotations/{item['id']}/confirm", json={"purpose": purpose})
+        assert response.status_code == 409
+        assert response.json()["error"]["details"][0]["code"] == "dataset_group_collision"
 
 
 def test_admin_only_mutation_and_viewer_history(api: TestClient, db_session: Session) -> None:
@@ -328,8 +324,8 @@ def test_admin_only_mutation_and_viewer_history(api: TestClient, db_session: Ses
     for path in paths:
         assert api.post(f"/api/annotations/{annotation['id']}/{path}").status_code == 403
     assert (
-        api.put(
-            f"/api/annotations/{annotation['id']}/purpose", json={"purpose": "example"}
+        api.post(
+            "/api/annotations/confirm-batch", json={"annotation_ids": [annotation["id"]]}
         ).status_code
         == 403
     )
@@ -338,12 +334,20 @@ def test_admin_only_mutation_and_viewer_history(api: TestClient, db_session: Ses
 
 def test_invalid_states_and_values(admin: TestClient, db_session: Session) -> None:
     annotation = new_annotation(admin, db_session)
-    assert (
-        admin.put(
-            f"/api/annotations/{annotation['id']}/purpose", json={"purpose": "example"}
-        ).status_code
-        == 409
-    )
+    for invalid in ([], [annotation["id"]] * 101, [0]):
+        assert (
+            admin.post(
+                "/api/annotations/confirm-batch", json={"annotation_ids": invalid}
+            ).status_code
+            == 422
+        )
+    for old in ("example", "eval_case"):
+        assert (
+            admin.post(
+                f"/api/annotations/{annotation['id']}/confirm", json={"purpose": old}
+            ).status_code
+            == 422
+        )
     assert admin.post(f"/api/annotations/{annotation['id']}/unconfirm").status_code == 409
     assert (
         admin.post(
@@ -429,7 +433,7 @@ def test_downgrade_keeps_manual_correction_but_clears_confirmation(
     admin: TestClient, db_session: Session
 ) -> None:
     annotation = new_annotation(admin, db_session)
-    confirm(admin, annotation, "eval_case")
+    confirm(admin, annotation, "eval")
     connection = db_session.connection()
     try:
         command.downgrade(alembic_config(connection), "f45a1b2c3d4e")
@@ -454,7 +458,7 @@ def test_downgrade_keeps_manual_correction_but_clears_confirmation(
 
 def test_concurrent_confirmations_cannot_split_duplicate_input(db_engine: Engine) -> None:
     """Separate committed connections exercise the race that row locks alone cannot stop."""
-    marker = uuid4().hex
+    marker = uuid4().hex.translate(str.maketrans("0123456789", "klmnopqrst"))
     thread_ids: list[int] = []
     user_id = None
     try:
@@ -465,7 +469,10 @@ def test_concurrent_confirmations_cannot_split_duplicate_input(db_engine: Engine
             user_id = user.id
             annotation_ids = []
             for index in range(2):
-                ids = prepare(session, msg(f"<{marker}-{index}@x>", at(2, 9), body_text=BODY))
+                ids = prepare(
+                    session,
+                    msg(f"<{marker}-{index}@x>", at(2, 9), body_text=f"Concurrency {marker}"),
+                )
                 thread_ids.extend(ids)
                 annotation = create_annotation(
                     session,
@@ -486,7 +493,7 @@ def test_concurrent_confirmations_cannot_split_duplicate_input(db_engine: Engine
                         session,
                         annotation_ids[index],
                         user_id=user_id,
-                        purpose="example" if index == 0 else "eval_case",
+                        purpose="train" if index == 0 else "eval",
                     )
                     session.commit()
                     return "confirmed"

@@ -7,9 +7,9 @@ calls no model. Annotations go through the console API, so isolation, example ge
 case freezing and candidate rebuilds behave as they do for an administrator. Steps:
 
 1. Confirm the true category of 22 conversations as held-out evaluation cases.
-2. Correct three discount questions from inquiry to quote_new and confirm them as examples,
+2. Correct three discount questions from inquiry to quote_new and confirm them for training,
    which mines a pending inquiry/quote_new distinction.
-3. Mark the three CloudMetrics newsletters as marketing and confirm them as examples, which
+3. Mark the three CloudMetrics newsletters as marketing and confirm them for training, which
    mines a domain block; accept it, so the candidate gets a filter entry to revoke.
 4. Leave three corrections waiting for a purpose.
 5. Date every classification back to the mail it answers, and the seeded corrections a few
@@ -154,7 +154,7 @@ def seed_eval_cases(seeder: Seeder, by_subject: dict[str, int]) -> int:
         row = seeder.annotate(
             thread_id, "classification", "category", category, "评测用例：确认分类"
         )
-        confirmed += seeder.confirm(row, "eval_case")
+        confirmed += seeder.confirm(row, "eval")
     return confirmed
 
 
@@ -165,10 +165,10 @@ def seed_examples(seeder: Seeder, by_subject: dict[str, int], newsletters: list[
         if thread_id is None:
             continue
         row = seeder.annotate(thread_id, "classification", "category", "quote_new", DISCOUNT_REASON)
-        confirmed += seeder.confirm(row, "example")
+        confirmed += seeder.confirm(row, "train")
     for thread_id in newsletters:
         row = seeder.annotate(thread_id, "filtering", "is_marketing", True, "CloudMetrics 营销邮件")
-        confirmed += seeder.confirm(row, "example")
+        confirmed += seeder.confirm(row, "train")
     return confirmed
 
 

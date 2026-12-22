@@ -54,13 +54,13 @@ def test_retention_clears_expired_text_and_keeps_a_held_thread(
         "Please price a new inquiry for twenty seats.",
         value="inquiry",
     )
-    confirm(admin, dropped, "example")
+    confirm(admin, dropped, "train")
     confirm(
         admin,
         new_annotation(
             admin, db_session, "case", "Arrange a separate product demonstration.", value="demo"
         ),
-        "eval_case",
+        "eval",
     )
     held = db_session.get_one(Message, _message(db_session, "kept"))
     expired = db_session.get_one(Message, _message(db_session, "dropped"))
@@ -118,7 +118,7 @@ def test_a_confirmed_evaluation_case_is_kept(admin: TestClient, db_session: Sess
     confirm(
         admin,
         new_annotation(admin, db_session, "held-case", "Keep this evaluation text.", value="demo"),
-        "eval_case",
+        "eval",
     )
     case = db_session.scalars(select(EvalCase)).one()
     case.retention_until = date(2030, 1, 1)
