@@ -18,7 +18,7 @@ const threads = [
   {
     id: 8,
     subject: 'Another request',
-    last_customer_message_at: '2026-12-02T04:00:00Z',
+    last_customer_message_at: null,
     review_status: 'unlabeled',
   },
 ];
@@ -102,6 +102,22 @@ function openPage(initial: AnnotationItem[] = [], role = 'admin') {
 }
 
 describe('manual labeling', () => {
+  it('opens the selected platform thread even when no customer timestamp exists', async () => {
+    openPage();
+    const user = userEvent.setup();
+    const link = await screen.findByRole('link', { name: 'View thread' });
+    expect(link).toHaveAttribute('href', '/threads/7');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(screen.queryByText(/Invalid Date/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Another request/ }));
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'View thread' })).toHaveAttribute(
+        'href',
+        '/threads/8',
+      ),
+    );
+  });
+
   it('presents a blank sheet with 5 or 13 choices, clears the other branch and submits the chosen label', async () => {
     const { posts } = openPage();
     const user = userEvent.setup();

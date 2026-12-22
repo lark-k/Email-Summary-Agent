@@ -1,12 +1,15 @@
 """Command line tools: `email-digest import PATH...`, `email-digest run [PATH...]`,
-`email-digest preview daily|weekly`, `email-digest send daily|weekly`,
-`email-digest groups ...`, `email-digest users ...` and `email-digest gmail ...`.
+`email-digest import-annotations`, `email-digest preview daily|weekly`,
+`email-digest send daily|weekly`,
+`email-digest groups ...`, `email-digest users ...`
+and `email-digest gmail ...`.
 
 Exit codes: 0 success, 1 some items failed (the rest is committed), 2 usage or
 database errors.
 """
 
 import argparse
+import json
 import sys
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
@@ -15,7 +18,7 @@ from typing import TextIO
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.admin.auth import normalize_email
@@ -51,6 +54,37 @@ EXIT_PARTIAL = 1
 EXIT_ERROR = 2
 
 Handler = Callable[[argparse.Namespace, Settings, sessionmaker[Session], TextIO], int]
+
+
+def history_command(
+    args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
+) -> int:
+    from app.learning.history import Delivery, install
+
+    try:
+        data = Delivery.model_validate_json(sys.stdin.buffer.read())
+        baselines = data.verify()
+        with factory() as session:
+            batch, created = install(
+                session, data, baselines, annotator=args.annotator, settings=settings
+            )
+            result = {
+                "status": ("imported" if args.apply else "dry_run") if created else "unchanged",
+                "digest": batch.digest,
+                "summary": batch.summary,
+            }
+            if args.apply:
+                session.commit()
+    except AppError as exc:
+        reason = exc.details[0]["code"] if exc.details else exc.code
+        print(f"annotation import stopped ({reason})", file=sys.stderr)
+        return EXIT_ERROR
+    except (ValueError, KeyError, SQLAlchemyError) as exc:
+        # Validation and database exception messages can contain private input.
+        print(f"invalid annotation delivery ({type(exc).__name__})", file=sys.stderr)
+        return EXIT_ERROR
+    print(json.dumps(result, sort_keys=True), file=out)
+    return EXIT_OK
 
 
 def import_command(
@@ -405,6 +439,11 @@ def build_parser() -> argparse.ArgumentParser:
     importer = commands.add_parser("import", help="import .eml / .mbox files or directories")
     importer.add_argument("paths", nargs="+", type=Path, metavar="PATH")
     importer.set_defaults(handler=import_command)
+
+    history = commands.add_parser("import-annotations", help="verify historical labels from stdin")
+    history.add_argument("--annotator", required=True)
+    history.add_argument("--apply", action="store_true", help="commit after successful checks")
+    history.set_defaults(handler=history_command)
 
     runner = commands.add_parser(
         "run",

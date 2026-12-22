@@ -157,8 +157,16 @@ class ParsingCaseInfo(BaseModel):
 class LabelThread(BaseModel):
     id: int
     subject: str | None
-    last_customer_message_at: datetime
+    last_customer_message_at: datetime | None
     review_status: ReviewStatus
+
+
+@router.get("/annotations/history-import")
+def import_report(user: AdminUser, session: DbSession) -> dict | None:
+    """Frozen cutover counts and verified historical scores, without per-message data."""
+    from app.learning.history import historical_report
+
+    return historical_report(session)
 
 
 @router.get("/annotations/threads")
@@ -183,7 +191,7 @@ def label_threads(
                 AnnotationDecision.field == "business_label",
             ),
         )
-        .where(Thread.last_customer_message_at.is_not(None))
+        .where(Thread.last_customer_message_at.is_not(None) | AnnotationDecision.id.is_not(None))
     )
     query = limit_threads(query, load_access(session, user))
     if status:
@@ -191,7 +199,14 @@ def label_threads(
     if q.strip():
         query = query.where(Thread.subject.icontains(q.strip(), autoescape=True))
     rows = session.execute(
-        paging.apply(query.order_by(Thread.last_customer_message_at.desc(), Thread.id.desc()))
+        paging.apply(
+            query.order_by(
+                func.coalesce(Thread.last_customer_message_at, Thread.last_message_at)
+                .desc()
+                .nullslast(),
+                Thread.id.desc(),
+            )
+        )
     )
     return paging.wrap(
         [LabelThread.model_validate(row, from_attributes=True) for row in rows],

@@ -53,7 +53,7 @@ export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
 export interface LabelThread {
   id: number;
   subject: string | null;
-  last_customer_message_at: string;
+  last_customer_message_at: string | null;
   review_status: ReviewStatus;
 }
 

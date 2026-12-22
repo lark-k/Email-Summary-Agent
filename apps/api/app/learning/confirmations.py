@@ -64,17 +64,18 @@ def _input(session: Session, thread: Thread) -> tuple[str, dict, str]:
     ).all()
     if not members:
         raise conflict("annotation_input_unavailable")
+    return category.code if category else UNCLASSIFIED_CODE, *partition_input(thread, members)
+
+
+def partition_input(thread: Thread, members: list[Message]) -> tuple[dict, str]:
+    """Use the same first message and fingerprints for bulk and interactive labels."""
     fingerprints = input_fingerprints(thread, members)
     identity = (
         f"gmail:{thread.gmail_thread_id}"
         if thread.gmail_thread_id
-        else f"message:{members[0].dedup_key}"
+        else f"message:{min(members, key=lambda m: (m.internal_date, m.dedup_key)).dedup_key}"
     )
-    return (
-        category.code if category else UNCLASSIFIED_CODE,
-        fingerprints,
-        digest(identity),
-    )
+    return fingerprints, digest(identity)
 
 
 def _active(session: Session, thread_id: int) -> list[AnnotationConfirmation]:
@@ -102,7 +103,21 @@ def _record(
         .where(AnnotationConfirmation.annotation_id == annotation.id)
         .order_by(AnnotationConfirmation.id.desc())
     )
-    row = AnnotationConfirmation(
+    row = new_confirmation(
+        annotation, category=category, fingerprints=fingerprints, group=group, user_id=user_id
+    )
+    row.supersedes_id = previous.id if previous else None
+    session.add(row)
+    session.flush()
+    return row
+
+
+def new_confirmation(
+    annotation: Annotation, *, category: str, fingerprints: dict, group: DatasetGroup, user_id: int
+) -> AnnotationConfirmation:
+    annotation.confirmation_status = "confirmed"
+    annotation.purpose = group.purpose
+    return AnnotationConfirmation(
         annotation_id=annotation.id,
         category=category,
         fingerprints=fingerprints,
@@ -110,13 +125,7 @@ def _record(
         group_id=group.id,
         purpose=group.purpose,
         confirmed_by_id=user_id,
-        supersedes_id=previous.id if previous else None,
     )
-    annotation.confirmation_status = "confirmed"
-    annotation.purpose = group.purpose
-    session.add(row)
-    session.flush()
-    return row
 
 
 def confirm_annotation(

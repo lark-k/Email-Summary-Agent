@@ -1,6 +1,6 @@
 """Freeze a held-out confirmation into the smallest input the evaluation can rerun."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import structlog
@@ -72,17 +72,8 @@ def freeze_eval_case(
             .order_by(Message.internal_date, Message.dedup_key)
             .options(selectinload(Message.exclusion))
         ).all()
-        customer = [
-            message
-            for message in messages
-            if message.sender_kind == SenderKind.CUSTOMER and message.exclusion is None
-        ][-settings.example_max_messages :]
-        if not customer or any(message.cleaned_body is None for message in customer):
-            raise conflict("eval_case_cleaned_input_required")
-        parts = [(message.cleaned_body or "").strip() for message in customer]
-        parts = [part for part in parts if part]
-        text = _clip("\n\n".join(parts), settings.example_max_chars)
-        if not text:
+        parts = customer_parts(messages, settings)
+        if not parts:
             raise conflict("eval_case_cleaned_input_required")
         from app.learning.restrictions import ensure_allowed
 
@@ -102,14 +93,70 @@ def freeze_eval_case(
     from app.models import Thread
 
     subject = session.get_one(Thread, annotation.thread_id).subject
+    case = build_eval_case(
+        confirmation,
+        annotation,
+        subject=subject,
+        parts=parts,
+        settings=settings,
+        is_marketing=bool(classification and classification.is_marketing),
+        platform=not annotation.is_license,
+    )
+    session.add(case)
+    session.flush()
+    logger.info(
+        "eval_case_frozen",
+        confirmation_id=confirmation.id,
+        eval_case_id=case.id,
+        category=case.category,
+    )
+    return case
+
+
+def customer_parts(
+    messages: Sequence[Message],
+    settings: Settings,
+    *,
+    keep_opening: bool = False,
+) -> list[str]:
+    customer = [
+        message
+        for message in messages
+        if message.sender_kind == SenderKind.CUSTOMER and message.exclusion is None
+    ]
+    limit = settings.example_max_messages
+    if keep_opening:
+        # An empty follow-up must not displace the original customer request.
+        customer = [m for m in customer if m.cleaned_body is None or m.cleaned_body.strip()]
+        if len(customer) > limit:
+            customer = customer[:1] + (customer[1 - limit :] if limit > 1 else [])
+    else:
+        customer = customer[-limit:]
+    if any(message.cleaned_body is None for message in customer):
+        return []
+    return [part for message in customer if (part := (message.cleaned_body or "").strip())]
+
+
+def build_eval_case(
+    confirmation: AnnotationConfirmation,
+    annotation: Annotation,
+    *,
+    subject: str | None,
+    parts: list[str],
+    settings: Settings,
+    is_marketing: bool,
+    platform: bool,
+) -> EvalCase:
+    """Freeze only the eligible customer input. Empty historical cases keep their identity."""
+    text = _clip("\n\n".join(parts), settings.example_max_chars)
     values = {
         "confirmation_id": confirmation.id,
         "thread_id": annotation.thread_id,
-        "category": None if annotation.is_license else confirmation.category,
-        "business_line": "license" if annotation.is_license else "platform",
+        "category": confirmation.category if platform else None,
+        "business_line": "platform" if platform else "license",
         "license_label": annotation.license_label,
         "subtype": annotation.subtype,
-        "is_marketing": bool(classification.is_marketing) if classification else False,
+        "is_marketing": is_marketing,
         "subject": (subject or "")[:200] or None,
         "text": text,
     }
@@ -120,16 +167,7 @@ def freeze_eval_case(
             break
         starts.append(offset)
         offset += len(part) + 2
-    case = EvalCase(**values, content_hash=config_hash(values), post_starts=starts)
-    session.add(case)
-    session.flush()
-    logger.info(
-        "eval_case_frozen",
-        confirmation_id=confirmation.id,
-        eval_case_id=case.id,
-        category=case.category,
-    )
-    return case
+    return EvalCase(**values, content_hash=config_hash(values), post_starts=starts)
 
 
 def save_eval_run(
@@ -322,6 +360,7 @@ def _eval_items(
         .join(AnnotationConfirmation)
         .where(
             EvalCase.disabled_at.is_(None),
+            EvalCase.text != "",
             EvalCase.business_line == "platform",
             AnnotationConfirmation.active,
         )

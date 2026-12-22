@@ -14,6 +14,7 @@ import {
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 
 import type { AnnotationItem, ReviewStatus } from '@/api/annotations';
 import {
@@ -129,7 +130,8 @@ export function LabelingPage() {
                   <strong>{row.subject || t('threads.noSubject')}</strong>
                   <span>
                     <Status status={row.review_status} />
-                    {dayjs(row.last_customer_message_at).format('YYYY-MM-DD')}
+                    {row.last_customer_message_at &&
+                      dayjs(row.last_customer_message_at).format('YYYY-MM-DD')}
                   </span>
                 </button>
               ))}
@@ -168,7 +170,14 @@ function Conversation({ id, onEdit }: { id: number; onEdit: () => void }) {
         <PanelHeader
           id="mail-subject"
           title={thread.data.subject || t('threads.noSubject')}
-          extra={labels.data && <Status status={status} />}
+          extra={
+            <div className={styles.flag}>
+              {labels.data && <Status status={status} />}
+              <Link to={`/threads/${id}`} target="_blank" rel="noopener noreferrer">
+                {t('labeling.viewThread')}
+              </Link>
+            </div>
+          }
         />
         <div className={styles.mail}>
           {thread.data.messages.map((mail) => (
