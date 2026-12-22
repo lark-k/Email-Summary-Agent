@@ -646,7 +646,7 @@
   },
   "annotations": {
     "title": "标注",
-    "subtitle": "每人可独立修正，只有采纳的结果会锁定字段。确认用途后可用于示例或评测。",
+    "subtitle": "每人可独立修正。采纳的结果会锁定字段，之后可确认用于训练或测评。",
     "loading": "正在加载标注…",
     "menu": "修正",
     "menuOf": "修正{{part}}",
@@ -658,10 +658,10 @@
     "pending": "待确认",
     "pendingPurpose": "待确认用途",
     "categoryAccepted": "已确认分类正确 · {{category}}",
-    "usedAs": "用作{{purpose}}",
+    "usedAs": "用于{{purpose}}",
     "purposes": {
-      "example": "示例",
-      "eval_case": "评测用例"
+      "train": "训练",
+      "eval": "测评"
     },
     "statuses": {
       "active": "生效中",
@@ -718,22 +718,22 @@
     "confirm": {
       "open": "确认（{{count}}）",
       "title": "确认标注",
-      "intro": "确认后的标注会成为提供给模型的参考示例，或留作衡量准确率的评测用例。一个会话只能用于一种用途。",
+      "intro": "相似会话共用同一用途。首次确认后用途固定，撤回确认也不会改变。",
       "which": "要确认的标注",
       "purpose": "用途",
-      "inherited": "新确认的标注沿用此会话当前的用途。如需整体切换，请在标注面板中修改用途。",
+      "inherited": "此会话已分组，后续确认沿用原用途。",
       "choices": {
         "auto": {
           "label": "自动决定（推荐）",
-          "hint": "按类别稳定划分，约 80% 的会话作为示例，20% 作为评测用例。"
+          "hint": "按相似组划分，优先满足 License 各类测评数量，再平衡平台类别。"
         },
-        "example": {
-          "label": "示例",
-          "hint": "作为相似会话的参考提供给模型。"
+        "train": {
+          "label": "训练",
+          "hint": "供模型训练使用。同组会话不能再用于测评。"
         },
-        "eval_case": {
-          "label": "评测用例",
-          "hint": "不进入提示词，只用于衡量准确率。"
+        "eval": {
+          "label": "测评",
+          "hint": "仅用于衡量模型表现。即使正文到期，同组会话也不能用于训练。"
         }
       },
       "submit_one": "确认 {{count}} 条标注",
@@ -741,18 +741,10 @@
       "done_one": "已将 {{count}} 条标注确认为{{purpose}}。",
       "done_other": "已将 {{count}} 条标注确认为{{purpose}}。"
     },
-    "change": {
-      "action": "修改用途",
-      "title": "将此会话改为{{purpose}}？",
-      "description_one": "已确认的标注会一起调整。",
-      "description_other": "此会话已确认的 {{count}} 条标注会一起调整。",
-      "ok": "修改",
-      "done": "此会话现在用作{{purpose}}。"
-    },
     "withdraw": {
       "action": "撤回确认",
       "title": "撤回这条确认？",
-      "description": "标注仍然生效，但不再用作{{purpose}}。",
+      "description": "这条标注仍然生效，暂不用于{{purpose}}。再次确认时沿用原用途。",
       "ok": "撤回",
       "done": "已撤回确认。"
     },
@@ -767,13 +759,15 @@
     },
     "duplicate": {
       "title": "未能确认",
-      "hint": "重复的会话必须用于同一用途：请同样确认为{{purpose}}，或撤回另一条确认。",
+      "hint": "请沿用{{purpose}}用途，或选择自动分配。撤回确认不会改变分组。",
       "matches": {
-        "message_id": "此会话与一个用作{{purpose}}的会话包含同一封邮件。",
-        "gmail_thread_id": "此会话与一个用作{{purpose}}的会话是同一个 Gmail 会话。",
-        "body_fingerprint": "此会话与一个用作{{purpose}}的会话正文相同。",
-        "near_duplicate": "此会话与一个用作{{purpose}}的会话几乎相同。",
-        "same_thread": "此会话已有标注用作{{purpose}}。"
+        "message_id": "同一封邮件已分配给{{purpose}}。",
+        "gmail_thread_id": "同一个 Gmail 会话已分配给{{purpose}}。",
+        "message_fingerprint": "邮件指纹与{{purpose}}组内的邮件一致。",
+        "body_fingerprint": "正文与{{purpose}}组内的邮件相同。",
+        "near_duplicate": "正文与{{purpose}}组内的邮件高度相似。",
+        "same_template": "发件域、主题和正文模板与{{purpose}}组内的邮件一致。",
+        "same_thread": "此会话已分配给{{purpose}}。"
       }
     }
   },
@@ -1146,7 +1140,7 @@
     "sections": {
       "confirmations": {
         "title": "标注用途",
-        "hint": "将标注确认为示例或评测用例"
+        "hint": "确认标注用于训练或测评"
       },
       "suggestions": {
         "title": "建议",
@@ -1201,7 +1195,7 @@
     "confirmations": {
       "title_one": "{{count}} 条标注待确认",
       "title_other": "{{count}} 条标注待确认",
-      "hint": "确认后的标注要么成为提供给模型的参考示例，要么成为留出评测用例，二者只能选其一。同一会话的已确认标注用途相同。",
+      "hint": "相似会话按组分配给训练或测评，License 和平台共用。首次确认后用途固定。如有冲突，整批保留待确认。",
       "stage": "环节",
       "allStages": "全部环节",
       "stages": {
@@ -1214,8 +1208,8 @@
       "purpose": "用途",
       "choices": {
         "auto": "自动分配",
-        "example": "示例",
-        "eval_case": "评测用例"
+        "train": "训练",
+        "eval": "测评"
       },
       "submit_one": "确认 {{count}} 条标注",
       "submit_other": "确认 {{count}} 条标注",
@@ -1233,12 +1227,12 @@
       "noReason": "未填写原因",
       "empty": "没有待确认的标注",
       "emptyStage": "该环节没有待确认的标注",
-      "emptyHint": "在会话中做的修正会出现在这里，直到管理员确认它的用途。"
+      "emptyHint": "人工标注和字段修正有了最终结论后，会在这里等待管理员确认用途。"
     },
     "suggestions": {
       "title_one": "{{count}} 条建议",
       "title_other": "{{count}} 条建议",
-      "hint": "每天从确认为示例的标注中挖掘。接受建议只会修改候选配置。",
+      "hint": "每天从已确认为训练用途的修正中挖掘。接受建议只会修改候选配置。",
       "mine": "立即挖掘",
       "mined": "挖掘完成：新增 {{created}} 条，更新 {{refreshed}} 条，过时 {{stale}} 条。",
       "status": "状态",
@@ -1314,7 +1308,7 @@
       "active": "当前配置",
       "candidate": "候选配置",
       "none": "没有候选配置",
-      "noneHint": "保存影响处理结果的设置、接受建议或确认示例都会生成候选配置。在此之前，处理一律使用当前激活的配置。",
+      "noneHint": "保存影响处理结果的设置、接受建议或确认修正用于训练都会生成候选配置。在此之前，处理一律使用当前激活的配置。",
       "stats": {
         "settings": "设置变更",
         "examplesAdded": "新增示例",
@@ -1362,7 +1356,7 @@
         "other": "配置 #{{id}}"
       },
       "noCandidate": "没有候选配置",
-      "noCandidateHint": "修改设置、接受建议或确认示例即可生成候选配置，然后在这里评测。",
+      "noCandidateHint": "修改设置、接受建议或确认修正用于训练即可生成候选配置，然后在这里评测。",
       "noCases": "还没有评测用例。请先把标注确认为评测用例。",
       "estimate_one": "{{count}} 个评测用例 · 最多 {{tokens}} 个 Token",
       "estimate_other": "{{count}} 个评测用例 · 最多 {{tokens}} 个 Token",
@@ -1483,7 +1477,7 @@
         "disabled": "已停用"
       },
       "empty": "还没有示例",
-      "emptyHint": "在「标注用途」中把标注确认为示例。",
+      "emptyHint": "在「标注用途」中把字段修正确认为训练用途。",
       "emptyFiltered": "这里没有示例",
       "emptyFilteredHint": "请换一个筛选条件。",
       "enabled": "下一个候选配置将重新使用该示例。",
@@ -2122,7 +2116,8 @@
       "annotation_not_confirmed": "这条标注尚未确认。",
       "confirmation_input_changed": "会话在确认后发生了变化，请重新确认。",
       "annotation_input_unavailable": "此会话没有可供学习的邮件。",
-      "cross_purpose_duplicate": "与此会话重复的会话已用于另一种用途。",
+      "cross_purpose_duplicate": "相似会话已分配给另一用途。请选择自动分配以沿用原用途。",
+      "dataset_group_collision": "此会话同时匹配多个已固定的分组。请先核对会话内容及合并记录。",
       "suggestion_already_decided": "该建议已被接受或拒绝。",
       "suggestion_not_accepted": "只有已接受的建议才能撤销。",
       "candidate_missing": "没有候选配置。请刷新查看最新状态。",

@@ -357,7 +357,7 @@ def test_cancel_is_refused_once_the_job_is_not_running(db_session: Session) -> N
 @pytest.fixture
 def held_out(api: TestClient, db_session: Session) -> TestClient:
     sign_in(api, db_session, UserRole.ADMIN)
-    confirm(api, new_annotation(api, db_session, key="held-1"), "eval_case")
+    confirm(api, new_annotation(api, db_session, key="held-1"), "eval")
     confirm(
         api,
         new_annotation(
@@ -366,7 +366,7 @@ def held_out(api: TestClient, db_session: Session) -> TestClient:
             key="held-2",
             body="Please send a quote for a new site license, with pricing for twenty seats.",
         ),
-        "eval_case",
+        "eval",
     )
     return api
 

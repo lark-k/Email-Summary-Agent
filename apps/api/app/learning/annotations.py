@@ -426,6 +426,18 @@ def _resolve(
     else:
         status = "labeled" if selected else "disputed"
     field = decision.field
+    if (
+        field == "business_label"
+        and decision.annotation_id
+        and (selected is None or selected.id != decision.annotation_id)
+    ):
+        invalidate_confirmations(
+            session,
+            [decision.thread_id],
+            reason="label_changed",
+            user_id=reviewer or changed.created_by_id,
+            labels_only=True,
+        )
     decision.status = status
     decision.annotation_id = selected.id if selected else None
     decision.reviewed_by_id = reviewer
@@ -531,10 +543,11 @@ def create_annotation(
         supersedes_id=previous.id if previous else None,
         effective_config_id=row.effective_config_id if row else None,
     )
-    if target is not None:
+    if target is not None or (previous and previous.confirmation_status == "confirmed"):
         invalidate_confirmations(
             session,
             [thread_id],
+            labels_only=target is None,
             reason="annotation_replaced" if previous else "annotation_changed",
             user_id=user_id,
         )
@@ -565,9 +578,13 @@ def revoke_annotation(
     thread, annotation = _active_vote(session, annotation_id)
     if annotation.created_by_id != user_id:
         raise AppError(ErrorCode.FORBIDDEN, 403)
-    if annotation.field != "business_label":
+    if annotation.field != "business_label" or annotation.confirmation_status == "confirmed":
         invalidate_confirmations(
-            session, [annotation.thread_id], reason="annotation_revoked", user_id=user_id
+            session,
+            [annotation.thread_id],
+            reason="annotation_revoked",
+            user_id=user_id,
+            labels_only=annotation.field == "business_label",
         )
     target = (
         None

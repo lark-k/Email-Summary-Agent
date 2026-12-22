@@ -154,7 +154,7 @@ describe('annotation purposes', () => {
     expect(await within(row('Quote request')).findByText('Quote( Extend)')).toBeInTheDocument();
     expect(within(row('Quote request')).getByText('Quote( New)')).toBeInTheDocument();
     expect(within(row('Quote request')).getByRole('link')).toHaveAttribute('href', '/threads/7');
-    expect(within(row('Renewal due Friday')).getByText(/evaluation case/i)).toBeInTheDocument();
+    expect(within(row('Renewal due Friday')).getByText(/used for evaluation/i)).toBeInTheDocument();
     expect(within(row('Renewal due Friday')).getByText('No reason given')).toBeInTheDocument();
   });
 
@@ -174,10 +174,10 @@ describe('annotation purposes', () => {
     ).toBe('priority');
   });
 
-  it('confirms the selected ones and keeps going past a refused one', async () => {
+  it('keeps the entire selection pending if a group conflicts', async () => {
     const fetchMock = api({
       routes: {
-        '/api/annotations/32/confirm': () =>
+        '/api/annotations/confirm-batch': () =>
           refused(409, 'conflict', [{ code: 'cross_purpose_duplicate' }]),
       },
     });
@@ -188,17 +188,49 @@ describe('annotation purposes', () => {
 
     await userEvent.click(within(row('Renewal due Friday')).getByRole('checkbox'));
     await userEvent.click(within(row('Quote request')).getByRole('checkbox'));
-    await userEvent.click(segment('Example'));
+    await userEvent.click(segment('Training'));
     await userEvent.click(screen.getByRole('button', { name: /Confirm 2 annotations/ }));
 
-    expect(await screen.findByText('1 annotation was confirmed.')).toBeInTheDocument();
-    expect(await screen.findByText('1 annotation was not confirmed')).toBeInTheDocument();
-    expect(bodies(fetchMock, '/api/annotations/31/confirm')).toEqual([{ purpose: 'example' }]);
-    expect(bodies(fetchMock, '/api/annotations/32/confirm')).toEqual([{ purpose: 'example' }]);
-    expect(
-      await screen.findByRole('heading', { name: /1 annotation awaiting/ }),
-    ).toBeInTheDocument();
-    expect(screen.queryByText('Quote request')).not.toBeInTheDocument();
+    expect(await screen.findByText('2 annotations were not confirmed')).toBeInTheDocument();
+    expect(bodies(fetchMock, '/api/annotations/confirm-batch')).toEqual([
+      { annotation_ids: expect.arrayContaining([31, 32]), purpose: 'train' },
+    ]);
+    expect(screen.getByRole('heading', { name: /2 annotations awaiting/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Confirm 2 annotations/ })).toBeEnabled();
+  });
+
+  it('shows manual choices separately and submits one automatic batch', async () => {
+    const fetchMock = api({
+      pending: [
+        {
+          ...PENDING[0]!,
+          field: 'business_label',
+          is_license: true,
+          license_label: 'unclassified',
+        },
+        {
+          ...PENDING[1]!,
+          field: 'business_label',
+          is_license: false,
+          license_label: 'unclassified',
+          platform_label: 'quote_new',
+        },
+      ],
+      routes: {
+        '/api/annotations/confirm-batch': () =>
+          jsonResponse([confirmation(), confirmation({ annotation_id: 32, purpose: 'eval' })]),
+      },
+    });
+    renderApp('/optimization');
+    expect(await screen.findByText('License · Unclassified')).toBeInTheDocument();
+    expect(await screen.findByText('Non-License · Quote( New)')).toBeInTheDocument();
+    await userEvent.click(within(row('Quote request')).getByRole('checkbox'));
+    await userEvent.click(within(row('Renewal due Friday')).getByRole('checkbox'));
+    await userEvent.click(screen.getByRole('button', { name: /Confirm 2 annotations/ }));
+    expect(await screen.findByText('2 annotations were confirmed.')).toBeInTheDocument();
+    expect(bodies(fetchMock, '/api/annotations/confirm-batch')).toEqual([
+      { annotation_ids: expect.arrayContaining([31, 32]) },
+    ]);
   });
 
   it('leaves the purpose to the automatic split by default', async () => {

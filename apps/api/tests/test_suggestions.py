@@ -45,7 +45,7 @@ def correction(
     value: Any = "demo",
     old: Any = "quote_new",
     sender: str = "buyer@customer.example",
-    purpose: str | None = "example",
+    purpose: str | None = "train",
     tail: str = TAIL,
 ) -> dict:
     body = "Please arrange a demonstration for our team."
@@ -99,7 +99,7 @@ def test_thresholds_distinct_threads_and_deterministic_reruns(
 ) -> None:
     first = correction(admin, db_session, "one")
     assert mine(admin)["created"] == 0
-    confirm(admin, first, "example")
+    confirm(admin, first, "train")
     correction(admin, db_session, "two")
     assert mine(admin)["created"] == 0
     correction(admin, db_session, "three")
@@ -233,18 +233,14 @@ def test_cleaning_suggestions_do_not_persist_identifiers(
     assert listed(admin, "cleaning_rule") == []
 
 
-@pytest.mark.parametrize("invalid", ["pending", "eval_case", "withdrawn", "revoked", "old"])
+@pytest.mark.parametrize("invalid", ["pending", "eval", "withdrawn", "revoked", "old"])
 def test_ineligible_annotations_are_not_mined(
     admin: TestClient, db_session: Session, invalid: str
 ) -> None:
     annotations = batch(
         admin,
         db_session,
-        purpose=None
-        if invalid == "pending"
-        else "eval_case"
-        if invalid == "eval_case"
-        else "example",
+        purpose=None if invalid == "pending" else "eval" if invalid == "eval" else "train",
     )
     for annotation in annotations:
         if invalid == "withdrawn":
@@ -275,7 +271,7 @@ def test_acceptance_rechecks_evidence_and_mining_marks_stale_then_recovers(
     assert state(admin) == baseline
     assert mine(admin)["stale"] == 3
     assert {r["status"] for r in listed(admin)} == {"stale"}
-    confirm(admin, annotations[0], "example")
+    confirm(admin, annotations[0], "train")
     assert mine(admin)["created"] == 0
     assert {r["status"] for r in listed(admin)} == {"pending"}
 

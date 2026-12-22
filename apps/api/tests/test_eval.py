@@ -46,7 +46,7 @@ def test_confirming_a_held_out_case_freezes_the_cleaned_input(
     admin: TestClient, db_session: Session
 ) -> None:
     annotation = new_annotation(admin, db_session, key="held-out", value="demo")
-    decision = confirm(admin, annotation, "eval_case")
+    decision = confirm(admin, annotation, "eval")
 
     case = db_session.scalar(select(EvalCase).where(EvalCase.confirmation_id == decision["id"]))
     assert case is not None

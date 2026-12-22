@@ -53,11 +53,11 @@ logger = structlog.get_logger(__name__)
 def freeze_eval_case(
     session: Session, confirmation_id: int, *, settings: Settings, strict: bool = True
 ) -> EvalCase | None:
-    """Store the cleaned customer text and expected label. Example confirmations are ignored."""
+    """Store the cleaned customer text and expected label. Training confirmations are ignored."""
     try:
         confirmation = session.get(AnnotationConfirmation, confirmation_id)
-        if confirmation is None or not confirmation.active or confirmation.purpose != "eval_case":
-            if strict and (confirmation is None or confirmation.purpose == "eval_case"):
+        if confirmation is None or not confirmation.active or confirmation.purpose != "eval":
+            if strict and (confirmation is None or confirmation.purpose == "eval"):
                 raise conflict("eval_case_required")
             return None
         existing = session.scalar(
@@ -105,7 +105,10 @@ def freeze_eval_case(
     values = {
         "confirmation_id": confirmation.id,
         "thread_id": annotation.thread_id,
-        "category": confirmation.category,
+        "category": None if annotation.is_license else confirmation.category,
+        "business_line": "license" if annotation.is_license else "platform",
+        "license_label": annotation.license_label,
+        "subtype": annotation.subtype,
         "is_marketing": bool(classification.is_marketing) if classification else False,
         "subject": (subject or "")[:200] or None,
         "text": text,
@@ -313,7 +316,17 @@ def _eval_items(
     offered = offered_categories(session, effective)
     config = effective.snapshot if effective else None
     items: list[tuple[EvalCase, ClassificationRequest]] = []
-    query = select(EvalCase).where(EvalCase.disabled_at.is_(None)).order_by(EvalCase.id)
+    # The legacy evaluator scores platform categories only. Keep License targets separate.
+    query = (
+        select(EvalCase)
+        .join(AnnotationConfirmation)
+        .where(
+            EvalCase.disabled_at.is_(None),
+            EvalCase.business_line == "platform",
+            AnnotationConfirmation.active,
+        )
+        .order_by(EvalCase.id)
+    )
     if case_ids is not None:
         query = query.where(EvalCase.id.in_(case_ids))
     cases = session.scalars(query).all()

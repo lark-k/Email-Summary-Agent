@@ -96,7 +96,7 @@
   cursor: help;
 }
 
-.purpose[data-purpose='eval_case'] {
+.purpose[data-purpose='eval'] {
   background: #f5f0ff;
   color: #6d28d9;
 }

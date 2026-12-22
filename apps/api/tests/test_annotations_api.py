@@ -407,7 +407,7 @@ def test_reason_sanitized_and_never_logged_or_sent_to_model(
         {"stage": "parsing", "field": "cleaned_body", "value": "text"},
         {"stage": "priority", "field": "priority", "value": "high", "message_id": 1},
         {"stage": "summary", "field": "ask", "value": "text", "reason": "x" * 1001},
-        {"stage": "summary", "field": "ask", "value": "text", "purpose": "example"},
+        {"stage": "summary", "field": "ask", "value": "text", "purpose": "train"},
         {"stage": "priority", "field": "priority", "value": "high", "action": "accept"},
     ],
 )

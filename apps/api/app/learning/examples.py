@@ -45,10 +45,10 @@ def eligible_query() -> Select[tuple[Example]]:
         .join(Annotation, Annotation.id == AnnotationConfirmation.annotation_id)
         .where(
             AnnotationConfirmation.active,
-            AnnotationConfirmation.purpose == "example",
+            AnnotationConfirmation.purpose == "train",
             Annotation.status == "active",
             Annotation.confirmation_status == "confirmed",
-            Annotation.purpose == "example",
+            Annotation.purpose == "train",
             Annotation.thread_id == Example.thread_id,
             AnnotationConfirmation.category == Example.category,
         )
@@ -179,7 +179,11 @@ def _source(
         or annotation.confirmation_status != "confirmed"
     ):
         raise conflict("example_confirmation_inactive")
-    if confirmation.purpose != "example" or annotation.purpose != "example":
+    if (
+        annotation.field == "business_label"
+        or confirmation.purpose != "train"
+        or annotation.purpose != "train"
+    ):
         raise conflict("example_purpose_required")
     messages = session.scalars(
         select(Message)

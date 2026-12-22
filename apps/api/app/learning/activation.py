@@ -180,7 +180,7 @@ def _decision(
         same_held_out=_case_ids(session, baseline.id) == _case_ids(session, candidate_run.id),
         introduced=introduced_codes(active.snapshot, candidate.snapshot),
     )
-    # Evaluation cases currently carry platform labels only. A platform score cannot
+    # The current evaluation gate scores platform categories only. A platform score cannot
     # authorize a new routing model or a change in its dispatch thresholds.
     old = active.snapshot.get("workflows", {}).get("license")
     new = candidate.snapshot.get("workflows", {}).get("license")

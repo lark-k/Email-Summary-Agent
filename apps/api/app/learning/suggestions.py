@@ -75,9 +75,9 @@ def collect_proposals(session: Session, settings: Settings, now: datetime) -> li
         .where(
             Annotation.status == "active",
             Annotation.confirmation_status == "confirmed",
-            Annotation.purpose == "example",
+            Annotation.purpose == "train",
             AnnotationConfirmation.active,
-            AnnotationConfirmation.purpose == "example",
+            AnnotationConfirmation.purpose == "train",
             Annotation.field.in_(FIELDS),
             Annotation.created_at >= start,
             Annotation.created_at <= now,

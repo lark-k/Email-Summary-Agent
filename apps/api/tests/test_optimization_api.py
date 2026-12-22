@@ -33,7 +33,7 @@ def test_pending_lists_unconfirmed_corrections_across_threads(
     first = new_annotation(admin, db_session, "one")
     data = {"thread": first["thread_id"]}
     summary = annotate(admin, data, "summary_en", "Wants a demo")
-    confirm(admin, first, "eval_case")
+    confirm(admin, first, "eval")
     second = new_annotation(admin, db_session, "two", body="Another request for a demo.")
     replaced = annotate(admin, {"thread": second["thread_id"]}, "priority", "high")
     revoke(admin, replaced)
@@ -42,7 +42,7 @@ def test_pending_lists_unconfirmed_corrections_across_threads(
     assert result["total"] == 2
     assert [a["id"] for a in result["items"]] == [second["id"], summary["id"]]
     newest, oldest = result["items"]
-    assert (newest["thread_purpose"], oldest["thread_purpose"]) == (None, "eval_case")
+    assert (newest["thread_purpose"], oldest["thread_purpose"]) == (None, "eval")
     assert oldest["thread_id"] == first["thread_id"]
     assert newest["thread_subject"] == "Quote request"
     assert [a["id"] for a in pending(admin, stage="summary")["items"]] == [summary["id"]]
@@ -139,7 +139,7 @@ def test_diff_lists_example_changes_without_withdrawn_text(
     admin: TestClient, db_session: Session
 ) -> None:
     annotation = new_annotation(admin, db_session)
-    confirm(admin, annotation, "example")
+    confirm(admin, annotation, "train")
     with_example = diff(admin)
     assert with_example["changes"] == [
         {

@@ -19,9 +19,12 @@ import structlog
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.learning.grouping_v1 import lookup_keys, permanent_signature
 from app.learning.isolation import body_fingerprint, duplicate_reason, input_fingerprints
 from app.models import (
     AnnotationConfirmation,
+    DatasetFingerprint,
+    DatasetGroup,
     Example,
     ExampleSetMember,
     Exclusion,
@@ -185,7 +188,7 @@ def _selected(
     chosen = choose_examples(
         hits,
         query_fingerprints=input_fingerprints(thread, thread.messages),
-        held_out=_held_out(session),
+        held_out=_held_out(session, hits),
         distinctions=_distinctions(snapshot),
         query_domains=_domains(messages),
         policy=policy,
@@ -347,7 +350,8 @@ def _blocked(
 ) -> bool:
     if _shares_identity(hit.fingerprints, query_fingerprints):
         return True
-    return any(duplicate_reason(hit.fingerprints, dict(other)) for other in held_out)
+    signature = permanent_signature(hit.fingerprints)
+    return any(duplicate_reason(signature, dict(other)) for other in held_out)
 
 
 def _shares_identity(left: Mapping[str, Any], right: Mapping[str, Any]) -> bool:
@@ -387,12 +391,16 @@ def _category_names(snapshot: Mapping[str, Any]) -> dict[str, str]:
     return {str(row["code"]): str(row.get("name") or row["code"]) for row in categories}
 
 
-def _held_out(session: Session) -> list[dict[str, Any]]:
+def _held_out(session: Session, hits: Sequence[ScoredExample]) -> list[dict[str, Any]]:
+    keys = {key for hit in hits for key in lookup_keys(permanent_signature(hit.fingerprints))}
+    if not keys:
+        return []
     return list(
         session.scalars(
-            select(AnnotationConfirmation.fingerprints).where(
-                AnnotationConfirmation.active,
-                AnnotationConfirmation.purpose == "eval_case",
+            select(DatasetFingerprint.fingerprints)
+            .join(DatasetGroup)
+            .where(
+                DatasetGroup.purpose == "eval", DatasetFingerprint.lookup_keys.overlap(sorted(keys))
             )
         )
     )

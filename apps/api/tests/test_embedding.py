@@ -76,9 +76,9 @@ def test_retrieval_switches_to_vectors_and_ignores_a_stale_model(
     admin: TestClient, db_session: Session
 ) -> None:
     renewal = new_annotation(admin, db_session, "renew-v", RENEWAL, value="quote_extend")
-    confirm(admin, renewal, "example")
+    confirm(admin, renewal, "train")
     reset = new_annotation(admin, db_session, "reset-v", RESET, value="tech_support_reset")
-    confirm(admin, reset, "example")
+    confirm(admin, reset, "train")
     (query_id,) = prepare(
         db_session, msg("<query-v@x>", at(4, 9), subject="Renewal quote", body_text=QUERY)
     )

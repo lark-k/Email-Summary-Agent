@@ -37,7 +37,8 @@ export function confirmation(overrides: Partial<ConfirmationItem> = {}): Confirm
   return {
     id: 51,
     annotation_id: 31,
-    purpose: 'example',
+    group_id: 45,
+    purpose: 'train',
     category: 'quote_new',
     active: true,
     confirmed_by_id: 1,

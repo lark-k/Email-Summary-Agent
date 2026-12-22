@@ -3,7 +3,16 @@
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -14,13 +23,26 @@ class EvalCase(Base):
     """Minimal input and expected label, kept after the mail body is deleted."""
 
     __tablename__ = "eval_case"
+    __table_args__ = (
+        CheckConstraint(
+            "(business_line = 'platform' AND category IS NOT NULL AND "
+            "(license_label IS NULL OR license_label = 'unclassified')) OR "
+            "(business_line = 'license' AND category IS NULL AND license_label IS NOT NULL "
+            "AND license_label IN ('activation','reset','trial','renew','unclassified'))",
+            name="labels",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     confirmation_id: Mapped[int] = mapped_column(
         ForeignKey("annotation_confirmation.id", ondelete="CASCADE"), unique=True
     )
     thread_id: Mapped[int] = mapped_column(ForeignKey("thread.id", ondelete="CASCADE"), index=True)
-    category: Mapped[str] = mapped_column(String(64))
+    business_line: Mapped[str] = mapped_column(String(16), server_default="platform")
+    # Non-License cases carry both a platform target and a negative License target.
+    license_label: Mapped[str | None] = mapped_column(String(32))
+    subtype: Mapped[str | None] = mapped_column(String(100))
+    category: Mapped[str | None] = mapped_column(String(64))
     is_marketing: Mapped[bool]
     subject: Mapped[str | None] = mapped_column(Text)
     text: Mapped[str] = mapped_column(Text)

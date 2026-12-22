@@ -113,7 +113,7 @@ def test_confirmation_generates_minimal_redacted_candidate_only(
     thread.subject = "Demo for jane@example.com"
     db_session.flush()
     with capture_logs() as logs:
-        decision = confirm(admin, annotation, "example")
+        decision = confirm(admin, annotation, "train")
     (sample,) = items(admin)
     assert sample["confirmation_id"] == decision["id"]
     assert sample["category"] == "demo"
@@ -131,7 +131,7 @@ def test_confirmation_generates_minimal_redacted_candidate_only(
         {"example_id": sample["id"], "content_hash": sample["content_hash"]}
     ]
     assert "Request a demo" not in str(snapshot["snapshot"])
-    assert confirm(admin, annotation, "example")["id"] == decision["id"]
+    assert confirm(admin, annotation, "train")["id"] == decision["id"]
     assert items(admin) == [sample]
     built = admin.post(f"/api/examples/from-confirmation/{decision['id']}")
     assert built.status_code == 200 and built.json() == sample
@@ -149,7 +149,7 @@ def test_reason_requires_explicit_opt_in_and_creates_a_revision(
         "demo",
         reason="请联系jane@example.com，订单号SO123，电话13812345678",
     )
-    decision = confirm(admin, annotation, "example")
+    decision = confirm(admin, annotation, "train")
     before = version(admin)
     (original,) = items(admin, before)
     response = admin.post(
@@ -171,7 +171,7 @@ def test_eval_pending_and_missing_sources_cannot_build(
     admin: TestClient, db_session: Session
 ) -> None:
     annotation = new_annotation(admin, db_session)
-    decision = confirm(admin, annotation, "eval_case")
+    decision = confirm(admin, annotation, "eval")
     assert items(admin) == [] and configs(admin)["candidate"] is None
     assert admin.post(f"/api/examples/from-confirmation/{decision['id']}").status_code == 409
     assert admin.post("/api/examples/from-confirmation/999999999").status_code == 404
@@ -186,7 +186,7 @@ def test_raw_body_is_never_used_when_cleaned_source_is_unavailable(
     message = db_session.scalar(select(Message).where(Message.thread_id == annotation["thread_id"]))
     message.cleaned_body = None
     db_session.flush()
-    decision = confirm(admin, annotation, "example")
+    decision = confirm(admin, annotation, "train")
     assert decision["active"] and items(admin) == []
     response = admin.post(f"/api/examples/from-confirmation/{decision['id']}")
     assert response.status_code == 409, response.text
@@ -197,7 +197,7 @@ def test_policy_revision_masks_before_truncation_and_keeps_old_version(
     admin: TestClient, db_session: Session
 ) -> None:
     annotation = new_annotation(admin, db_session, body="A" * 90 + " jane@example.com " + "B" * 100)
-    decision = confirm(admin, annotation, "example")
+    decision = confirm(admin, annotation, "train")
     old = version(admin)
     (old_sample,) = items(admin, old)
     settings = SETTINGS.model_copy(update={"example_max_chars": 100})
@@ -221,19 +221,19 @@ def test_internal_messages_and_signatures_are_not_stored(
         db_session,
         internal("<staff@x>", at(2, 10), "<one@x>", body_text="Internal confidential pricing"),
     )
-    confirm(admin, annotation, "example")
+    confirm(admin, annotation, "train")
     (sample,) = items(admin)
     assert "Signature Secret" not in sample["text"]
     assert "Internal confidential" not in sample["text"]
     assert "Please arrange a demo" in sample["text"]
 
 
-@pytest.mark.parametrize("operation", ["withdraw", "revoke", "replace", "purpose", "new_mail"])
+@pytest.mark.parametrize("operation", ["withdraw", "revoke", "replace", "new_mail"])
 def test_source_invalidation_disables_historical_versions_immediately(
     admin: TestClient, db_session: Session, operation: str
 ) -> None:
     annotation = new_annotation(admin, db_session)
-    confirm(admin, annotation, "example")
+    confirm(admin, annotation, "train")
     old = version(admin)
     old_snapshot = copy.deepcopy(admin.get(f"/api/example-sets/{old}").json()["snapshot"])
     if operation == "withdraw":
@@ -242,13 +242,6 @@ def test_source_invalidation_disables_historical_versions_immediately(
         revoke(admin, annotation)
     elif operation == "replace":
         annotate(admin, {"thread": annotation["thread_id"]}, "category", "inquiry")
-    elif operation == "purpose":
-        assert (
-            admin.put(
-                f"/api/annotations/{annotation['id']}/purpose", json={"purpose": "eval_case"}
-            ).status_code
-            == 200
-        )
     else:
         prepare(db_session, reply("<new@x>", at(2, 11), "<one@x>", body_text="More details"))
     assert items(admin, old) == []
@@ -260,15 +253,22 @@ def test_source_invalidation_disables_historical_versions_immediately(
     assert items(admin, version(admin)) == []
 
 
-def test_purpose_change_back_to_example_and_settings_preserve_dataset(
+def test_no_conversion_to_training_and_settings_preserve_dataset(
     admin: TestClient, db_session: Session
 ) -> None:
     annotation = new_annotation(admin, db_session)
-    confirm(admin, annotation, "eval_case")
-    response = admin.put(
-        f"/api/annotations/{annotation['id']}/purpose", json={"purpose": "example"}
+    confirm(admin, annotation, "eval")
+    response = admin.put(f"/api/annotations/{annotation['id']}/purpose", json={"purpose": "train"})
+    assert response.status_code in (404, 405)
+    assert admin.post(f"/api/annotations/{annotation['id']}/unconfirm").is_success
+    assert (
+        admin.post(
+            f"/api/annotations/{annotation['id']}/confirm", json={"purpose": "train"}
+        ).status_code
+        == 409
     )
-    assert response.status_code == 200, response.text
+    assert items(admin) == []
+    confirm(admin, new_annotation(admin, db_session, "another", "Need an updated quote."), "train")
     (sample,) = items(admin)
     before = version(admin)
     response = admin.post(
@@ -284,12 +284,12 @@ def test_new_threads_extend_candidate_without_changing_previous_members(
     admin: TestClient, db_session: Session
 ) -> None:
     first = new_annotation(admin, db_session)
-    confirm(admin, first, "example")
+    confirm(admin, first, "train")
     before = version(admin)
     old = admin.get(f"/api/example-sets/{before}").json()
     baseline = configs(admin)["active"]
     second = new_annotation(admin, db_session, "two", "Renew the support contract next year.")
-    confirm(admin, second, "example")
+    confirm(admin, second, "train")
     after = version(admin)
     assert after != before
     assert len(items(admin, after)) == 2
@@ -302,9 +302,9 @@ def test_multiple_fields_use_one_revision_and_withdrawal_preserves_other_confirm
 ) -> None:
     first = new_annotation(admin, db_session)
     second = annotate(admin, {"thread": first["thread_id"]}, "summary_en", "Wants a demo")
-    confirm(admin, first, "example")
+    confirm(admin, first, "train")
     before = version(admin)
-    confirm(admin, second, "example")
+    confirm(admin, second, "train")
     after = version(admin)
     (newest,) = items(admin, after)
     assert newest["confirmation_id"] != items(admin, before)[0]["confirmation_id"]
@@ -320,7 +320,7 @@ def test_pipeline_input_changes_remove_samples_from_old_versions(
     admin: TestClient, db_session: Session, operation: str
 ) -> None:
     first = new_annotation(admin, db_session)
-    confirm(admin, first, "example")
+    confirm(admin, first, "train")
     before = version(admin)
     message = db_session.scalar(select(Message).where(Message.thread_id == first["thread_id"]))
     if operation == "clean":
@@ -336,7 +336,7 @@ def test_pipeline_input_changes_remove_samples_from_old_versions(
         )
     else:
         second = new_annotation(admin, db_session, "two", "Need a corrected invoice.")
-        confirm(admin, second, "eval_case")
+        confirm(admin, second, "eval")
         prepare(
             db_session,
             reply(
@@ -352,7 +352,7 @@ def test_message_limit_selects_recent_customer_context(
 ) -> None:
     annotation = new_annotation(admin, db_session, body="Old request details")
     prepare(db_session, reply("<latest@x>", at(2, 11), "<one@x>", body_text="Latest demo request"))
-    decision = confirm(admin, annotation, "example")
+    decision = confirm(admin, annotation, "train")
     sample = generate_example(
         db_session,
         decision["id"],
@@ -367,7 +367,7 @@ def test_old_confirmation_can_be_explicitly_built_and_changed_input_rejected(
 ) -> None:
     annotation = new_annotation(admin, db_session)
     decision = confirm_annotation(
-        db_session, annotation["id"], user_id=annotation["created_by_id"], purpose="example"
+        db_session, annotation["id"], user_id=annotation["created_by_id"], purpose="train"
     )
     assert items(admin) == []
     built = admin.post(f"/api/examples/from-confirmation/{decision.id}")
@@ -386,7 +386,7 @@ def test_database_guards_immutable_data_and_declared_members(
     admin: TestClient, db_session: Session
 ) -> None:
     annotation = new_annotation(admin, db_session)
-    confirm(admin, annotation, "example")
+    confirm(admin, annotation, "train")
     (sample,) = items(admin)
     version_id = version(admin)
     statements = [
@@ -425,9 +425,9 @@ def test_example_api_permissions_and_paging(api: TestClient, db_session: Session
     assert api.post("/api/examples/from-confirmation/1").status_code == 401
     sign_in(api, db_session, UserRole.ADMIN)
     first = new_annotation(api, db_session)
-    decision = confirm(api, first, "example")
+    decision = confirm(api, first, "train")
     second = new_annotation(api, db_session, "second", "Need license renewal for next year.")
-    confirm(api, second, "example")
+    confirm(api, second, "train")
     result = api.get("/api/examples", params={"page_size": 1}).json()
     assert len(result["items"]) == 1 and result["total"] == 2
     assert api.get("/api/examples?example_set_version_id=999999999").status_code == 404
@@ -444,7 +444,7 @@ def test_populated_downgrade_preserves_corrections_and_baseline(
     admin: TestClient, db_session: Session
 ) -> None:
     annotation = new_annotation(admin, db_session)
-    confirm(admin, annotation, "example")
+    confirm(admin, annotation, "train")
     baseline = configs(admin)["active"]
     connection = db_session.connection()
     try:
@@ -472,7 +472,7 @@ def test_populated_downgrade_preserves_corrections_and_baseline(
 
 def test_downgrade_refuses_active_example_config(admin: TestClient, db_session: Session) -> None:
     annotation = new_annotation(admin, db_session)
-    confirm(admin, annotation, "example")
+    confirm(admin, annotation, "train")
     state = db_session.get_one(ConfigState, 1, populate_existing=True)
     state.active_id = state.candidate_id
     state.candidate_id = None

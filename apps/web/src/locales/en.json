@@ -646,7 +646,7 @@
   },
   "annotations": {
     "title": "Annotations",
-    "subtitle": "Each reviewer records a separate choice. Only a final decision locks the field and can be confirmed for use as an example or evaluation case.",
+    "subtitle": "Each reviewer records a separate choice. A final decision locks the field and can be confirmed for training or evaluation.",
     "loading": "Loading annotations…",
     "menu": "Correct",
     "menuOf": "Correct {{part}}",
@@ -658,10 +658,10 @@
     "pending": "Awaiting confirmation",
     "pendingPurpose": "Awaiting purpose",
     "categoryAccepted": "Category confirmed · {{category}}",
-    "usedAs": "Used as {{purpose}}",
+    "usedAs": "Used for {{purpose}}",
     "purposes": {
-      "example": "example",
-      "eval_case": "evaluation case"
+      "train": "training",
+      "eval": "evaluation"
     },
     "statuses": {
       "active": "In effect",
@@ -718,41 +718,33 @@
     "confirm": {
       "open": "Confirm ({{count}})",
       "title": "Confirm annotations",
-      "intro": "Confirmed annotations become reference examples shown to the model, or held-out evaluation cases that measure its accuracy. A thread serves one purpose only.",
+      "intro": "Similar conversations share one purpose. The first assignment stays fixed even after withdrawal.",
       "which": "Annotations to confirm",
       "purpose": "Purpose",
-      "inherited": "New confirmations join the thread's current purpose. Change it from the panel to move all of them.",
+      "inherited": "This conversation already belongs to a group. New confirmations keep its original purpose.",
       "choices": {
         "auto": {
           "label": "Decide automatically (recommended)",
-          "hint": "About 80% of threads become examples and 20% evaluation cases, by a stable split within each category."
+          "hint": "Assign similar conversations together, prioritizing License evaluation coverage and then balancing platform categories."
         },
-        "example": {
-          "label": "Example",
-          "hint": "Shown to the model as a reference for similar threads."
+        "train": {
+          "label": "Training",
+          "hint": "Use this group for training. It will stay out of evaluation."
         },
-        "eval_case": {
-          "label": "Evaluation case",
-          "hint": "Kept out of prompts and used to measure accuracy."
+        "eval": {
+          "label": "Evaluation",
+          "hint": "Measure model performance. This group remains excluded from training after its text expires."
         }
       },
       "submit_one": "Confirm {{count}} annotation",
       "submit_other": "Confirm {{count}} annotations",
-      "done_one": "{{count}} annotation was confirmed as {{purpose}}.",
-      "done_other": "{{count}} annotations were confirmed as {{purpose}}."
-    },
-    "change": {
-      "action": "Change purpose",
-      "title": "Use this thread as {{purpose}}?",
-      "description_one": "Its confirmed annotation moves with it.",
-      "description_other": "All {{count}} confirmed annotations of the thread move together.",
-      "ok": "Change",
-      "done": "The thread is now used as {{purpose}}."
+      "done_one": "{{count}} annotation was confirmed for {{purpose}}.",
+      "done_other": "{{count}} annotations were confirmed for {{purpose}}."
     },
     "withdraw": {
       "action": "Withdraw confirmation",
       "title": "Withdraw this confirmation?",
-      "description": "The annotation stays in effect but is no longer used as {{purpose}}.",
+      "description": "The label stays in effect. Its use for {{purpose}} stops until you confirm it again. The group assignment stays fixed.",
       "ok": "Withdraw",
       "done": "The confirmation was withdrawn."
     },
@@ -767,13 +759,15 @@
     },
     "duplicate": {
       "title": "Not confirmed",
-      "hint": "Duplicates must serve the same purpose, so confirm this thread as {{purpose}} too, or withdraw the other confirmation.",
+      "hint": "Select {{purpose}} or use the automatic split. Withdrawal leaves the assignment in place.",
       "matches": {
-        "message_id": "This thread shares a message with a thread used as {{purpose}}.",
-        "gmail_thread_id": "This is the same Gmail thread as one used as {{purpose}}.",
-        "body_fingerprint": "This thread has the same text as one used as {{purpose}}.",
-        "near_duplicate": "This thread is nearly identical to one used as {{purpose}}.",
-        "same_thread": "This thread already has annotations used as {{purpose}}."
+        "message_id": "This message is already assigned to {{purpose}}.",
+        "gmail_thread_id": "This Gmail conversation is already assigned to {{purpose}}.",
+        "message_fingerprint": "The message fingerprint matches a message assigned to {{purpose}}.",
+        "body_fingerprint": "The text matches a message assigned to {{purpose}}.",
+        "near_duplicate": "The text is nearly identical to a message assigned to {{purpose}}.",
+        "same_template": "The sender domain, subject and body template match a conversation assigned to {{purpose}}.",
+        "same_thread": "This conversation is already assigned to {{purpose}}."
       }
     }
   },
@@ -1146,7 +1140,7 @@
     "sections": {
       "confirmations": {
         "title": "Annotation purposes",
-        "hint": "Confirm annotations as examples or evaluation cases"
+        "hint": "Confirm annotations for training or evaluation"
       },
       "suggestions": {
         "title": "Suggestions",
@@ -1201,7 +1195,7 @@
     "confirmations": {
       "title_one": "{{count}} annotation awaiting confirmation",
       "title_other": "{{count}} annotations awaiting confirmation",
-      "hint": "Choose whether to use an annotation as a reference example or a held-out evaluation case. All confirmed annotations of a thread serve the same purpose.",
+      "hint": "Similar conversations share one fixed assignment across License and platform. A conflict leaves the entire selection pending.",
       "stage": "Stage",
       "allStages": "All stages",
       "stages": {
@@ -1214,8 +1208,8 @@
       "purpose": "Purpose",
       "choices": {
         "auto": "Automatic split",
-        "example": "Example",
-        "eval_case": "Evaluation case"
+        "train": "Training",
+        "eval": "Evaluation"
       },
       "submit_one": "Confirm {{count}} annotation",
       "submit_other": "Confirm {{count}} annotations",
@@ -1233,12 +1227,12 @@
       "noReason": "No reason given",
       "empty": "No annotations are waiting",
       "emptyStage": "No annotations of this stage are waiting",
-      "emptyHint": "Corrections made on a thread appear here until an admin confirms what they are used for."
+      "emptyHint": "Final labels and field corrections appear here for an admin to confirm their purpose."
     },
     "suggestions": {
       "title_one": "{{count}} suggestion",
       "title_other": "{{count}} suggestions",
-      "hint": "Mined every day from corrections confirmed as examples. Accepting one changes only the candidate configuration.",
+      "hint": "Mined daily from corrections confirmed for training. Accepting one changes only the candidate configuration.",
       "mine": "Mine now",
       "mined": "Mining finished: {{created}} new, {{refreshed}} refreshed, {{stale}} out of date.",
       "status": "Status",
@@ -1314,7 +1308,7 @@
       "active": "Active",
       "candidate": "Candidate",
       "none": "No candidate configuration",
-      "noneHint": "Saving settings that shape processing, accepting a suggestion or confirming an example creates one. Until then, processing uses the active configuration.",
+      "noneHint": "Saving settings that shape processing, accepting a suggestion or confirming a correction for training creates one. Until then, processing uses the active configuration.",
       "stats": {
         "settings": "Setting changes",
         "examplesAdded": "Examples added",
@@ -1362,7 +1356,7 @@
         "other": "Configuration #{{id}}"
       },
       "noCandidate": "No candidate configuration",
-      "noCandidateHint": "Change a setting, accept a suggestion or confirm an example to create one, then evaluate it here.",
+      "noCandidateHint": "Change a setting, accept a suggestion or confirm a correction for training to create one, then evaluate it here.",
       "noCases": "No evaluation cases yet. Confirm corrections as evaluation cases first.",
       "estimate_one": "{{count}} evaluation case · up to {{tokens}} tokens",
       "estimate_other": "{{count}} evaluation cases · up to {{tokens}} tokens",
@@ -1483,7 +1477,7 @@
         "disabled": "Disabled"
       },
       "empty": "No examples yet",
-      "emptyHint": "Confirm corrections as examples under Annotation purposes.",
+      "emptyHint": "Confirm field corrections for training under Annotation purposes.",
       "emptyFiltered": "No examples here",
       "emptyFilteredHint": "Choose another filter.",
       "enabled": "The example will be used again by the next candidate.",
@@ -2122,7 +2116,8 @@
       "annotation_not_confirmed": "This annotation is not confirmed.",
       "confirmation_input_changed": "The thread changed after it was confirmed. Confirm it again.",
       "annotation_input_unavailable": "The thread has no messages to learn from.",
-      "cross_purpose_duplicate": "A duplicate of this thread already serves the other purpose.",
+      "cross_purpose_duplicate": "A similar conversation already has a different purpose. Use automatic assignment to keep it.",
+      "dataset_group_collision": "This conversation matches multiple permanent groups. Check its messages and merge history before confirming.",
       "suggestion_already_decided": "This suggestion was already accepted or rejected.",
       "suggestion_not_accepted": "Only an accepted suggestion can be revoked.",
       "candidate_missing": "There is no candidate configuration. Refresh to see the latest.",
