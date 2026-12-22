@@ -613,6 +613,7 @@
     }
   },
   "labeling": {
+    "viewThread": "View thread",
     "title": "Manual labeling",
     "description": "Read the email, decide whether it concerns License, then choose a subtype. Labels leave model predictions and dispatch unchanged.",
     "search": "Search subjects",

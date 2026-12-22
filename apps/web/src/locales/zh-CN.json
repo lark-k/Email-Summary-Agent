@@ -613,6 +613,7 @@
     }
   },
   "labeling": {
+    "viewThread": "查看会话",
     "title": "人工标注",
     "description": "阅读邮件，判断是否为 License，再选择对应的细类。标注不会改变模型分类或派发结果。",
     "search": "搜索会话主题",

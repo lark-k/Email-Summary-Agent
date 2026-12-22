@@ -71,8 +71,13 @@ def duplicate_reason(left: dict[str, Any], right: dict[str, Any]) -> str | None:
                 return "body_fingerprint"
             if min(a["length"], b["length"]) < MIN_NEAR_CHARS:
                 continue
-            aa, bb = set(a["shingles"]), set(b["shingles"])
-            if aa and bb and len(aa & bb) / len(aa | bb) >= NEAR_THRESHOLD:
+            aa, bb = a["shingles"], b["shingles"]
+            # Sorted unique shingles. The shorter set bounds the intersection,
+            # so we can skip most candidates before allocating a set.
+            if not aa or not bb or min(len(aa), len(bb)) / max(len(aa), len(bb)) < NEAR_THRESHOLD:
+                continue
+            common = len(set(aa).intersection(bb))
+            if common / (len(aa) + len(bb) - common) >= NEAR_THRESHOLD:
                 return "near_duplicate"
     if set(left.get("templates", ())) & set(right.get("templates", ())):
         return "same_template"

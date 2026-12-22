@@ -1,6 +1,7 @@
 """Assign complete similarity groups once, sharing the boundary across both classifiers."""
 
 from collections import Counter, defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from sqlalchemy import or_, select
@@ -31,10 +32,13 @@ MIN_PLATFORM_GROUPS = 5
 class Strata:
     license: set[str] = field(default_factory=set)
     platform: set[str] = field(default_factory=set)
+    with_text: set[str] = field(default_factory=set)
 
-    def add(self, annotation: Annotation) -> None:
+    def add(self, annotation: Annotation, *, has_text: bool = True) -> None:
         if annotation.license_label:
             self.license.add(annotation.license_label)
+            if has_text:
+                self.with_text.add(annotation.license_label)
         if annotation.platform_label:
             self.platform.add(annotation.platform_label)
 
@@ -49,6 +53,8 @@ def stratify(
     labels: dict[str, Strata],
     fixed: dict[str, Assignment],
     requested: Purpose | None = None,
+    *,
+    fixed_platform: bool = False,
 ) -> dict[str, Assignment]:
     """Count independent groups, not individual votes. Existing partitions always win.
 
@@ -72,10 +78,18 @@ def stratify(
         for label, count in total_p.items()
     }
 
+    # Historical trackers include subject-only cases. Protect enough usable
+    # groups for the License gate without filling a second platform cohort.
+    usable = Counter(label for item in labels.values() for label in item.with_text)
+    need_text = {label: min(MIN_EVAL, n - MIN_TRAIN_FOLDS) for label, n in usable.items()}
+
     room_l = {label: count - MIN_TRAIN_FOLDS for label, count in total_l.items()}
     room_p = {label: count - MIN_PLATFORM_GROUPS for label, count in total_p.items()}
 
     def reserve(key: str) -> None:
+        for label in labels[key].with_text:
+            need_text[label] -= 1
+            usable[label] -= 1
         for label in labels[key].license:
             need_l[label] -= 1
             room_l[label] -= 1
@@ -91,18 +105,27 @@ def stratify(
         buckets = defaultdict(list)
         for key in sorted(labels.keys() - fixed.keys()):
             item = labels[key]
-            buckets[frozenset(item.license), frozenset(item.platform)].append(key)
+            buckets[
+                frozenset(item.license), frozenset(item.platform), frozenset(item.with_text)
+            ].append(key)
 
-        def rank(bucket: tuple[frozenset[str], frozenset[str]]) -> tuple[int, int, int, str]:
-            license_labels, platform = bucket
+        def rank(bucket: tuple[frozenset[str], ...]) -> tuple[int, int, int, int, str]:
+            license_labels, platform, available = bucket
+            text_gain = sum(need_text[label] > 0 for label in available)
             license_gain = sum(need_l[label] > 0 for label in license_labels)
             platform_gain = sum(need_p[label] > 0 for label in platform)
             scarce = sum(room_p[label] <= 0 for label in platform)
-            if any(room_l[label] <= 0 for label in license_labels) or (
-                not license_gain and (scarce or not platform_gain)
+            if (
+                any(room_l[label] <= 0 for label in license_labels)
+                or any(usable[label] <= MIN_TRAIN_FOLDS for label in available)
+                or (
+                    not license_gain
+                    and not text_gain
+                    and (fixed_platform or scarce or not platform_gain)
+                )
             ):
-                return (0, 0, 0, "")
-            return (license_gain, -scarce, platform_gain, buckets[bucket][-1])
+                return (0, 0, 0, 0, "")
+            return (text_gain, license_gain, -scarce, platform_gain, buckets[bucket][-1])
 
         while buckets:
             best = max(buckets, key=rank)
@@ -145,6 +168,7 @@ class Sample:
     category: str
     fingerprints: dict
     split_key: str
+    has_text: bool = True
 
 
 def _matches(session: Session, thread_id: int, signature: dict):
@@ -156,6 +180,14 @@ def _matches(session: Session, thread_id: int, signature: dict):
     )
     rows = session.scalars(
         select(DatasetFingerprint)
+        .options(
+            load_only(
+                DatasetFingerprint.thread_id,
+                DatasetFingerprint.group_id,
+                DatasetFingerprint.fingerprints,
+            )
+        )
+        .execution_options(yield_per=64)
         .where(
             or_(
                 DatasetFingerprint.thread_id == thread_id,
@@ -216,7 +248,11 @@ def _existing(
 
 
 def assign_groups(
-    session: Session, entries: list[Sample], purpose: Purpose | None
+    session: Session,
+    entries: list[Sample],
+    purpose: Purpose | None,
+    *,
+    held_out: Collection[int] = (),
 ) -> dict[int, DatasetGroup]:
     """Called under the isolation lock. Keep every distinct input snapshot permanently."""
     samples = {
@@ -228,14 +264,19 @@ def assign_groups(
     labels: dict[str, Strata] = defaultdict(Strata)
     fixed = {}
     for indices in clusters(samples):
-        group = _existing(session, indices, samples, purpose)
+        protected = any(entries[i].annotation.id in held_out for i in indices)
+        if protected and purpose == "train":
+            raise conflict("cross_purpose_duplicate")
+        group = _existing(session, indices, samples, "eval" if protected else purpose)
         key = group.split_key if group else min(entries[i].split_key for i in indices)
         if group:
             groups[key] = group
             fixed[key] = Assignment(group.purpose, group.fold)
+        elif protected:
+            fixed[key] = Assignment("eval", int(digest(key), 16) % N_FOLDS)
         for i in indices:
             members[key].append(i)
-            labels[key].add(entries[i].annotation)
+            labels[key].add(entries[i].annotation, has_text=entries[i].has_text)
 
     # A non-classification correction may lack a human label. Use the
     # historical stable hash for that group, even in a mixed selection.
@@ -272,26 +313,26 @@ def assign_groups(
             fixed[group.split_key] = Assignment(group.purpose, group.fold)
             labels[group.split_key].add(annotation)
 
-    plan = stratify(labels, fixed, purpose)
+    plan = stratify(labels, fixed, purpose, fixed_platform=bool(held_out))
+    for key in sorted(members.keys() - groups.keys()):
+        groups[key] = DatasetGroup(split_key=key, purpose=plan[key].purpose, fold=plan[key].fold)
+        session.add(groups[key])
+    session.flush()
     assigned = {}
-    for key in sorted(members):
-        if key not in groups:
-            group = DatasetGroup(split_key=key, purpose=plan[key].purpose, fold=plan[key].fold)
-            session.add(group)
-            session.flush()
-            groups[key] = group
-        for i in members[key]:
+    fingerprints = []
+    for key, indices in members.items():
+        for i in indices:
             thread_id, signature = samples[i]
-            session.execute(
-                insert(DatasetFingerprint)
-                .values(
-                    thread_id=thread_id,
-                    group_id=groups[key].id,
-                    input_hash=signature_hash(signature),
-                    lookup_keys=lookup_keys(signature),
-                    fingerprints=signature,
-                )
-                .on_conflict_do_nothing()
+            fingerprints.append(
+                {
+                    "thread_id": thread_id,
+                    "group_id": groups[key].id,
+                    "input_hash": signature_hash(signature),
+                    "lookup_keys": lookup_keys(signature),
+                    "fingerprints": signature,
+                }
             )
             assigned[entries[i].annotation.id] = groups[key]
+    if fingerprints:
+        session.execute(insert(DatasetFingerprint).on_conflict_do_nothing(), fingerprints)
     return assigned
