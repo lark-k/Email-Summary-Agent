@@ -18,6 +18,7 @@ from app.llm import (
 )
 from app.pipeline.coordination import category_code, coordinate
 from app.pipeline.inference import OTHER, infer, ranked
+from app.pipeline.predictions import PredictionLog
 from app.pipeline.workflow_config import License, Platform, Workflow, Workflows
 
 logger = structlog.get_logger(__name__)
@@ -78,6 +79,7 @@ def platform_prediction(
     policy: Platform,
     request: ClassificationRequest,
     client: LLMClient,
+    history: PredictionLog | None = None,
 ) -> tuple[Prediction, TokenUsage]:
     result, usage = predict("platform", policy, request, client)
     reasons = result["reasons"]
@@ -102,8 +104,11 @@ def platform_prediction(
             reasons.append("insufficient_evidence")
     if threshold is not None and result["scores"].get(code, 0) < threshold:
         reasons.append("below_threshold")
-    result["code"] = code
     result["automatic"] = not reasons and code != OTHER
+    # Preserve the model label even if the fit or active-catalog gate abstains.
+    if history is not None:
+        history.record("platform", result)
+    result["code"] = code
     return result, usage
 
 
@@ -156,10 +161,13 @@ def preview(
     request: ClassificationRequest,
     client: LLMClient,
     workflows: Workflows,
+    history: PredictionLog | None = None,
 ) -> ClassificationResult:
     """Run both models for an evaluation or proposal, without any queue or session."""
-    platform, first = platform_prediction(workflows.platform, request, client)
+    platform, first = platform_prediction(workflows.platform, request, client, history)
     license_result, second = license_prediction(workflows.license, request, client)
+    if history is not None:
+        history.record("license", license_result)
     platform = coordinate(platform, license_result, request, workflows.platform)
     limit = (request.processing_config or {}).get("classification", {}).get("max_messages", 10)
     summary = request.model_copy(update={"messages": request.messages[-limit:]})

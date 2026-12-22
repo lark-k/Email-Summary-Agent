@@ -37,6 +37,7 @@ from app.models import Category, Classification, EffectiveConfig, LicenseDecisio
 from app.models.category import UNCLASSIFIED_CODE
 from app.models.enums import ResultSource, ReviewReason, SenderKind, Signal
 from app.pipeline.coordination import category_code, category_confidence, platform_review_flags
+from app.pipeline.predictions import PredictionLog
 
 # Below this, the yes-or-no "does any business category fit?" answer means unclassified.
 FIT_THRESHOLD = 0.70
@@ -228,6 +229,12 @@ def classify_threads(
             examples=tuple(_prompt_example(item) for item in retrieved),
             processing_config=effective.snapshot if effective else None,
         )
+        history = PredictionLog(
+            thread_id=thread.id,
+            message_id=customer[-1].id,
+            effective_config_id=effective.id if effective else None,
+            source="live",
+        )
         try:
             decided = None
             scores: list[dict[str, Any]] | None = None
@@ -243,6 +250,13 @@ def classify_threads(
                     logger.warning("classification_failed", thread_id=thread.id, stage="classifier")
                     continue
                 decided, scores, review_low = category_decision(distribution, policy)
+                history.single(
+                    classifier.provider,
+                    distribution.model,
+                    decided,
+                    review_low=review_low,
+                    scores=distribution.probabilities,
+                )
             elif category_locked and thread.classification is not None:
                 locked_code = next(
                     (
@@ -264,6 +278,8 @@ def classify_threads(
             ):
                 raise LLMError("client provider does not match active configuration")
             result = classify(client, request, decided=decided)
+            if decided is None and not category_locked:
+                history.summary(client.provider, result, policy)
         except TokenLimitExceeded:
             report.budget_exhausted = True
             break
@@ -271,6 +287,8 @@ def classify_threads(
             report.failed += 1
             logger.warning("classification_failed", thread_id=thread.id)
             continue
+        finally:
+            session.add_all(history.rows)
 
         report.usage += result.usage
         row = thread.classification

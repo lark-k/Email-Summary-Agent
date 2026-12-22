@@ -24,6 +24,7 @@ from app.models.license import LicenseDecision, LicenseTask
 from app.models.llm_usage import LLMUsage
 from app.models.mail_group import MailGroup, MessageGroup, in_unknown_group
 from app.models.message import ORIGINAL_TOO_LARGE, Message, MessageAttachment
+from app.models.model_prediction import ModelPrediction
 from app.models.recipient_rule import RecipientRule
 from app.models.reprocess import ReprocessProposal
 from app.models.retention import ContentRestriction, LegalHold
@@ -75,6 +76,7 @@ __all__ = [
     "Message",
     "MessageAttachment",
     "MessageGroup",
+    "ModelPrediction",
     "ORIGINAL_TOO_LARGE",
     "PriorityRule",
     "RecipientRule",

@@ -29,6 +29,7 @@ from app.models import (
 from app.models.enums import CategoryCode, UserRole
 from app.pipeline import inference
 from app.pipeline.classify import ClassificationPolicy, classify_threads, threads_to_classify
+from app.pipeline.predictions import prediction_history
 from app.pipeline.workflow_config import LICENSE_LABELS, License, Model, Platform, Workflows
 from tests.api_utils import sign_in
 from tests.test_classify import category_code, classification, prepare, quote
@@ -110,6 +111,85 @@ def run(session, active, **kwargs):
 
 def tasks(session):
     return list(session.scalars(select(LicenseTask)))
+
+
+def test_prediction_history_survives_coordination_followup_and_correction(
+    api, db_session, active, models
+):
+    from tests.test_annotations_api import annotate
+
+    sign_in(api, db_session)
+    models.platform, models.automatic = "inquiry", False
+    (tid,) = prepare(db_session, quote())
+    run(db_session, active)
+    assert thread_detail(db_session, tid).category == "free_trial_new"
+    assert run(db_session, active).cached == 1
+    models.platform, models.automatic, models.license = "demo", True, "unclassified"
+    prepare(db_session, reply("<followup@x>", at(3, 10), "<q@x>", body_text="Book a demo."))
+    run(db_session, active)
+    assert thread_detail(db_session, tid).category == "demo"
+    annotate(api, {"thread": tid}, "category", "quote_new")
+    db_session.expire_all()
+    current = thread_detail(db_session, tid)
+    assert current.category == "quote_new" and current.confidence is None
+
+    rows = prediction_history(db_session, tid)
+    assert [(p.workflow, p.predicted_category) for p in rows] == [
+        ("platform", "inquiry"),
+        ("license", "trial"),
+        ("platform", "demo"),
+        ("license", "unclassified"),
+    ]
+    first, license_result, second, last = rows
+    assert all(p.source == "live" and p.effective_config_id == active.id for p in rows)
+    assert all(p.provider == "f94" and p.created_at.tzinfo for p in rows)
+    assert first.message_id == license_result.message_id != second.message_id == last.message_id
+    assert first.model_version == Platform().models[0].version
+    assert first.confidence == first.scores["inquiry"] == 0.8 and len(first.scores) == 12
+    assert not first.automatic and first.needs_review
+    assert first.review_reasons == ["insufficient_evidence"]
+    assert second.automatic and not second.needs_review and second.confidence == 0.8
+    assert license_result.model_version == License().models[0].version
+    assert license_result.scores == {k: 1.4 if k == "trial" else -1.1 for k in LICENSE_LABELS}
+    assert license_result.confidence is None and license_result.automatic
+
+
+def test_batch_rerun_keeps_each_attempt_and_partial_results(db_session, active, models):
+    from app.learning.batch import BatchLimits
+    from app.learning.reprocess import run_reprocess
+    from app.models import ReprocessProposal
+
+    (tid,) = prepare(db_session, quote())
+    run(db_session, active)
+    models.platform = "inquiry"
+    models.fail = {"license"}
+    options = dict(
+        start=START,
+        end=END,
+        client=FakeLLM(),
+        effective=active,
+        policy=ClassificationPolicy(),
+        limits=BatchLimits(10, 2, 1024),
+    )
+    failed = run_reprocess(db_session, **options)
+    assert db_session.scalar(select(ReprocessProposal)) is None
+    models.fail.clear()
+    first = run_reprocess(db_session, **options)
+    models.platform = "quote_new"
+    second = run_reprocess(db_session, **options)
+    assert db_session.scalars(select(ReprocessProposal)).one().status == "pending"
+    assert thread_detail(db_session, tid).category == "demo" and len(tasks(db_session)) == 1
+    assert [
+        (p.batch_job_id, p.predicted_category)
+        for p in prediction_history(db_session, tid)
+        if p.source == "reprocess"
+    ] == [
+        (failed.id, "inquiry"),
+        (first.id, "inquiry"),
+        (first.id, "trial"),
+        (second.id, "quote_new"),
+        (second.id, "trial"),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -422,9 +502,17 @@ def test_failure_isolated_and_only_failed_work_retries(db_session, active, model
     assert len(tasks(db_session)) == int("license" not in failed)
     assert threads_to_classify(db_session, retry_license=True) == [tid]
     assert bool(threads_to_classify(db_session)) == ("platform" in failed)
+    assert {p.workflow for p in prediction_history(db_session, tid)} == {
+        "platform",
+        "license",
+    } - failed
     models.fail = set()
     run(db_session, active)
     assert models.calls == {k: 1 + (k in failed) for k in ("platform", "license")}
+    assert sorted(p.workflow for p in prediction_history(db_session, tid)) == [
+        "license",
+        "platform",
+    ]
     assert threads_to_classify(db_session, retry_license=True) == []
     assert len(tasks(db_session)) == 1
 
@@ -441,11 +529,14 @@ def test_summary_outage_reuses_both_successful_predictions(db_session, active, m
     assert category_code(db_session, row) == "demo"
     assert row.category_scores[0]["code"] == "demo"
     assert row.summary_en is None and row.classified_message_id is None
+    before = [p.id for p in prediction_history(db_session, tid)]
+    assert len(before) == 2
     assert threads_to_classify(db_session, retry_license=True) == [tid]
     assert run(db_session, active).classified == 1
     assert row.summary_zh.startswith("演示") and row.summary_en.startswith("Demo")
     assert models.calls == {"platform": 1, "license": 1} and len(tasks(db_session)) == 1
     assert "summary_pending_for" not in row.platform_result
+    assert [p.id for p in prediction_history(db_session, tid)] == before
     assert not threads_to_classify(db_session, retry_license=True)
 
 
@@ -525,6 +616,17 @@ def test_followup_and_manual_lock_do_not_duplicate_dispatch(db_session, active, 
     assert tasks(db_session) == [task] and task.status == "pending"
 
 
+def test_fit_gate_keeps_raw_model_label_in_history(db_session, active, models):
+    models.low = True
+    models.license = "unclassified"
+    (tid,) = prepare(db_session, quote())
+    run(db_session, active)
+    assert thread_detail(db_session, tid).category == "unclassified"
+    first, _ = prediction_history(db_session, tid)
+    assert first.predicted_category == "demo" and first.confidence == 0.8
+    assert not first.automatic and not first.needs_review
+
+
 @pytest.mark.parametrize(("sample", "queued"), [(0.049, True), (0.05, False), (0.75, False)])
 def test_low_match_sampling(db_session, active, models, sample, queued):
     models.low = True
@@ -533,6 +635,9 @@ def test_low_match_sampling(db_session, active, models, sample, queued):
     (tid,) = prepare(db_session, quote())
     run(db_session, active)
     assert classification(db_session, tid).needs_review is queued
+    platform, license_result = prediction_history(db_session, tid)
+    assert not platform.automatic and platform.needs_review is queued
+    assert not license_result.automatic and not license_result.needs_review
     assert tid not in queued_thread_ids(db_session)
     assert (tid in queued_thread_ids(db_session, QueueView.QUALITY)) is queued
 
@@ -649,6 +754,7 @@ def test_confirming_category_preserves_license_workflow(
     assert after.category == before.category and after.platform == before.platform
     assert after.category_scores == before.category_scores and after.confidence == before.confidence
     assert after.license == before.license
+    assert len(prediction_history(db_session, tid)) == 2
     assert [task.id for task in tasks(db_session)] == task_ids
     items = api.get("/api/review").json()["items"]
     assert [reason for item in items for reason in item["reasons"]] == remaining
@@ -815,6 +921,10 @@ def test_rerun_never_dispatches_even_when_applied(db_session, active, models):
     assert classification(db_session, tid).platform_result["model"] == Platform().models[0].version
     assert db_session.get(LicenseDecision, tid) is None
     assert tasks(db_session) == []
+    platform, license_result = prediction_history(db_session, tid)
+    assert platform.source == license_result.source == "reprocess"
+    assert platform.predicted_category == "inquiry" and platform.confidence == 0.8
+    assert license_result.predicted_category == "trial"
 
 
 @pytest.mark.parametrize(
@@ -877,7 +987,7 @@ def test_evaluation_records_both_models_without_queue(api, db_session, active, m
     sign_in(api, db_session)
     annotation = new_annotation(api, db_session, key="eval")
     prepare(db_session, reply("<later@x>", at(3, 11), "<eval@x>", body_text="Please send a trial"))
-    confirm(api, annotation, "eval_case")
+    confirmation = confirm(api, annotation, "eval_case")
     job = run_evaluation(
         db_session, client=FakeLLM(), effective=active, limits=BatchLimits(10, 1, 1024)
     )
@@ -887,8 +997,39 @@ def test_evaluation_records_both_models_without_queue(api, db_session, active, m
     assert row.predictions["platform"]["code"] == "inquiry"
     assert row.predictions["platform"]["model"] == Platform().models[0].version
     assert row.predictions["license"]["scores"]["trial"] == 1.4
+    platform, license_result = prediction_history(db_session, annotation["thread_id"])
+    assert platform.predicted_category == "inquiry" and platform.confidence == 0.8
+    assert license_result.predicted_category == "trial" and license_result.confidence is None
+    for item in (platform, license_result):
+        assert item.source == "eval" and item.batch_job_id == job.id
+        assert item.message_id is None and item.confirmation_id == confirmation["id"]
+        assert item.effective_config_id == active.id
     assert models.inputs["license"]["input"]["replies"] == ["Please send a trial"]
     assert db_session.scalar(select(LicenseDecision)) is None
+    assert not tasks(db_session)
+
+
+def test_failed_evaluation_keeps_predictions_without_publishing_scores(
+    api, db_session, active, models
+):
+    from app.learning.batch import BatchLimits
+    from app.learning.eval_cases import run_evaluation
+    from tests.test_annotation_confirmations import confirm, new_annotation
+
+    class OfflineSummary(FakeLLM):
+        def classify(self, *args, **kwargs):
+            raise LLMError("unavailable")
+
+    sign_in(api, db_session)
+    annotation = new_annotation(api, db_session)
+    confirm(api, annotation, "eval_case")
+    job = run_evaluation(
+        db_session, client=OfflineSummary(), effective=active, limits=BatchLimits(10, 1, 1024)
+    )
+    assert job.status == "failed" and job.eval_run_id is None
+    rows = prediction_history(db_session, annotation["thread_id"])
+    assert [p.workflow for p in rows] == ["platform", "license"]
+    assert all(p.batch_job_id == job.id for p in rows)
     assert not tasks(db_session)
 
 
@@ -921,6 +1062,7 @@ def test_fallback_records_actual_model_and_honors_language(db_session, models, m
     assert report.license_failed == 0
     info = thread_detail(db_session, tid).license
     assert info.model == "served-2" and info.status == "pending"
+    assert prediction_history(db_session, tid)[-1].model_version == "served-2"
     assert models.calls == {"platform": 1}
 
 
