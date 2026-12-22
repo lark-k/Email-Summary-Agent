@@ -424,6 +424,16 @@ function ReviewTable({
       title: t('review.columns.risk'),
       width: widths.risk,
       render: (_, item) => {
+        if (item.risk === null) {
+          const label = t('review.riskUnavailable');
+          return (
+            <Tooltip title={label} trigger={['hover', 'focus']}>
+              <span className={styles.muted} role="img" aria-label={label} tabIndex={0}>
+                —
+              </span>
+            </Tooltip>
+          );
+        }
         const level = riskLevel(item.risk);
         return (
           <Tooltip title={t('review.riskHint')}>
@@ -586,10 +596,13 @@ function ReviewTable({
       loading={loading}
       tableLayout="fixed"
       showHeader={!stacked}
-      onRow={(item) => ({
-        onClick: (event) => openRow(event, item),
-        className: `${styles.row} ${styles[riskLevel(item.risk)]}`,
-      })}
+      onRow={(item) => {
+        const level = riskLevel(item.risk);
+        return {
+          onClick: (event) => openRow(event, item),
+          className: level ? `${styles.row} ${styles[level]}` : styles.row,
+        };
+      }}
       onChange={(pagination) => {
         const pageSize = pagination.pageSize ?? state.pageSize;
         onChange({ pageSize, page: pageSize !== state.pageSize ? 1 : (pagination.current ?? 1) });

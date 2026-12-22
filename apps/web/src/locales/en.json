@@ -1075,6 +1075,7 @@
       "low": "Low"
     },
     "riskHint": "How likely the result is wrong",
+    "riskUnavailable": "No risk score available",
     "columns": {
       "risk": "Risk",
       "thread": "Thread",

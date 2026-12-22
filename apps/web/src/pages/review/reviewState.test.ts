@@ -56,6 +56,10 @@ describe('review queue address', () => {
 });
 
 describe('risk level', () => {
+  it('does not assign a level without a score', () => {
+    expect(riskLevel(null)).toBeNull();
+  });
+
   it.each([
     [1, 'high'],
     [0.8, 'high'],

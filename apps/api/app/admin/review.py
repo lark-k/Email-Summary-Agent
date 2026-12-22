@@ -42,8 +42,8 @@ _RISK = {
 class ReviewItem(ThreadSummary):
     # Most likely wrong first.
     reasons: list[QueueReason]
-    # 0 to 1; how likely the result is wrong.
-    risk: float
+    # Highest available reason score (0 to 1), or null when none can be scored.
+    risk: float | None
 
 
 class ReviewPage(Page[ReviewItem]):
@@ -54,7 +54,7 @@ class ReviewPage(Page[ReviewItem]):
     counts: dict[QueueReason, int]
 
 
-def _risk(queue: ReviewSet, unclassified_id: int) -> ColumnElement[float]:
+def _risk(queue: ReviewSet, unclassified_id: int) -> ColumnElement[float | None]:
     # Preserve the existing category risk for a pure sample. When mandatory work
     # also exists, the audit is informational and cannot outrank that work.
     conditions = queue.reasons.copy()
@@ -65,18 +65,14 @@ def _risk(queue: ReviewSet, unclassified_id: int) -> ColumnElement[float]:
         and_(quality, Classification.category_id == unclassified_id),
     )
     disagreements = queue.disagreements
-    low = 1.0 - func.coalesce(Classification.confidence, 0.0)
+    # PostgreSQL GREATEST ignores NULL inputs and returns NULL if all are absent.
+    # A non-matching reason must not contribute a real zero to the maximum.
     scores: list[ColumnElement[Any]] = [
-        case((conditions[QueueReason.LOW_CONFIDENCE], low), else_=0.0)
+        case((conditions[QueueReason.LOW_CONFIDENCE], 1.0 - Classification.confidence))
     ]
-    scores += [case((conditions[r], score), else_=0.0) for r, score in _RISK.items()]
+    scores += [case((conditions[r], score)) for r, score in _RISK.items()]
     if disagreements:
-        scores.append(
-            case(
-                *[(Thread.id == thread_id, score) for thread_id, score in disagreements.items()],
-                else_=0.0,
-            )
-        )
+        scores.append(case(disagreements, value=Thread.id))
     return cast(func.greatest(*scores), Float)
 
 
@@ -120,7 +116,7 @@ def review_queue(
         .outerjoin(Classification, Classification.thread_id == Thread.id)
         .where(filtered)
         .order_by(
-            risk.desc(),
+            risk.desc().nulls_last(),
             count.desc(),
             Classification.confidence.asc().nulls_first(),
             *LATEST_FIRST,
@@ -156,7 +152,7 @@ def review_queue(
                 row.Thread,
                 queue.disagreements.get(row.Thread.id, 0.0),
             ),
-            risk=round(min(1.0, row.risk), 2),
+            risk=round(min(1.0, row.risk), 2) if row.risk is not None else None,
         )
         for row in rows
     ]
@@ -178,13 +174,12 @@ def queued_thread_ids(session: Session, view: QueueView = QueueView.PENDING) -> 
 def _ordered(reasons: list[QueueReason], thread: Thread, disagreement: float) -> list[QueueReason]:
     """The riskiest reason of this thread first."""
     confidence = thread.classification.confidence if thread.classification else None
-    low = 1.0 - (confidence or 0.0)
 
     def score(reason: QueueReason) -> float:
         if reason == QueueReason.LOW_MATCH_SAMPLE:
-            return -1.0  # Always offer any mandatory action first.
+            return -2.0  # Even an unscored mandatory action comes before a sample.
         if reason == QueueReason.LOW_CONFIDENCE:
-            return low
+            return 1.0 - confidence if confidence is not None else -1.0
         if reason == QueueReason.EXAMPLE_DISAGREEMENT:
             return disagreement
         return _RISK[reason]

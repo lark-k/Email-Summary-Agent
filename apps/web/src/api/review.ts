@@ -29,8 +29,8 @@ export function isQueueReason(value: unknown): value is QueueReason {
 export interface ReviewItem extends ThreadSummary {
   /** The riskiest first. */
   reasons: QueueReason[];
-  /** 0 to 1; how likely the result is wrong. */
-  risk: number;
+  /** Highest available reason score (0 to 1), or null when none can be scored. */
+  risk: number | null;
 }
 
 export interface ReviewPage extends Page<ReviewItem> {

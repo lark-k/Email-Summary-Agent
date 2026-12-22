@@ -78,6 +78,73 @@ const backLink = () =>
   screen.getAllByRole('link', { name: 'Review queue' }).find((link) => !link.closest('nav'))!;
 
 describe('review queue page', () => {
+  it.each([
+    ['en', 'No risk score available', 'High', 'Low'],
+    ['zh-CN', '暂无可用风险评分', '高', '低'],
+  ] as const)(
+    'distinguishes unscored risk from both endpoints in %s',
+    async (language, label, high, low) => {
+      await act(() => i18n.changeLanguage(language));
+      api({
+        language,
+        queue: () =>
+          jsonResponse(
+            reviewPage([
+              reviewItem({ id: 8, subject: 'Real zero confidence', confidence: 0, risk: 1 }),
+              reviewItem({ id: 9, subject: 'Real zero risk', confidence: 1, risk: 0 }),
+              reviewItem({ subject: 'Missing confidence', confidence: null, risk: null }),
+            ]),
+          ),
+      });
+      renderApp('/review');
+      const dash = await screen.findByRole('img', { name: label });
+      const cell = dash.closest('td')!;
+      expect(cell.textContent).toBe('—');
+      expect(cell.querySelector('[data-level], [style*="width"]')).toBeNull();
+      expect(row('Missing confidence')).not.toHaveTextContent('%');
+      expect(row('Real zero confidence').cells[0]).toHaveTextContent(`${high}100%`);
+      expect(row('Real zero risk').cells[0]).toHaveTextContent(`${low}0%`);
+      await userEvent.hover(dash);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(label);
+    },
+  );
+
+  it.each([
+    ['/review', 'Correct Groups'],
+    ['/review?reason=low_confidence', 'Review category'],
+  ])('uses the first scored reason unless a reason is selected at %s', async (url, title) => {
+    api({
+      queue: () =>
+        jsonResponse(
+          reviewPage([
+            reviewItem({
+              confidence: null,
+              risk: 0.4,
+              reasons: ['unknown_group', 'low_confidence'],
+              groups: [],
+            }),
+          ]),
+        ),
+      detail: () =>
+        jsonResponse(
+          threadDetail({ confidence: null, groups: [], messages: [message({ groups: [] })] }),
+        ),
+    });
+    renderApp(url);
+    await userEvent.click(await screen.findByRole('button', { name: /Annotate/ }));
+    expect(await screen.findByRole('dialog', { name: title })).toBeInTheDocument();
+  });
+
+  it('keeps the category action available without a score', async () => {
+    api({
+      queue: () => jsonResponse(reviewPage([reviewItem({ confidence: null, risk: null })])),
+      detail: () => jsonResponse(threadDetail({ confidence: null, needs_review: true })),
+    });
+    renderApp('/review');
+    await userEvent.click(await screen.findByRole('button', { name: /Annotate/ }));
+    expect(await screen.findByRole('dialog', { name: 'Review category' })).toBeInTheDocument();
+  });
+
   it('shows at most three category probabilities for unclassified and wide-gap results', async () => {
     await act(() => i18n.changeLanguage('zh-CN'));
     api({

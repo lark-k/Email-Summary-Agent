@@ -1075,6 +1075,7 @@
       "low": "低"
     },
     "riskHint": "结果出错的可能性",
+    "riskUnavailable": "暂无可用风险评分",
     "columns": {
       "risk": "风险",
       "thread": "会话",

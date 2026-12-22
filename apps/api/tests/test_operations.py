@@ -119,6 +119,13 @@ def test_review_flags_a_category_the_prompt_examples_did_not_show(
     assert items[0]["reasons"][0] == "example_disagreement"
     assert items[0]["risk"] > 0
 
+    row.confidence = None
+    row.review_reasons = ["low_confidence"]
+    db_session.flush()
+    (mixed,) = admin.get("/api/review?reason=example_disagreement").json()["items"]
+    assert mixed["reasons"] == [*items[0]["reasons"], "low_confidence"]
+    assert mixed["risk"] == items[0]["risk"]
+
     settled = admin.post(
         f"/api/threads/{thread_id}/annotations",
         json={"stage": "classification", "field": "category", "value": "demo"},
