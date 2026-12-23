@@ -7,6 +7,7 @@ Summary, search and detail must use the same projection and visibility rules.
 from typing import Literal
 
 from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session, aliased
 
 from app.learning.history_baselines import AUTOMATIC, LICENSE
@@ -42,6 +43,7 @@ def _labels(user: AppUser, line: Line, thread_id: int | None):
             func.coalesce(Thread.last_customer_message_at, Thread.last_message_at).label("last_at"),
             Annotation.id.label("annotation_id"),
             Annotation.field,
+            Annotation.subtype,
             # The platform target is a JSON scalar, including plain category corrections.
             (
                 Annotation.new_value[()].astext if line == "platform" else Annotation.license_label
@@ -117,12 +119,13 @@ def _labels(user: AppUser, line: Line, thread_id: int | None):
     return query.cte("dataset_labels")
 
 
-def _source_text(labels, limit: int):
+def _source_text(labels, limit: int, *, include_text: bool):
     """Mirror customer_parts(keep_opening=True) without loading bodies into the API."""
     order = (Message.internal_date, Message.dedup_key)
     ranked = (
         select(
             Message.thread_id,
+            *([Message.cleaned_body] if include_text else []),
             Message.cleaned_body.is_(None).label("missing"),
             Message.bodies_expired_at.is_not(None).label("expired"),
             func.row_number().over(partition_by=Message.thread_id, order_by=order).label("first"),
@@ -138,13 +141,17 @@ def _source_text(labels, limit: int):
         )
         .subquery()
     )
-    return (
-        select(
-            ranked.c.thread_id,
-            func.bool_or(ranked.c.expired).label("expired"),
-            func.bool_and(~ranked.c.missing).label("has_body"),
+    query = select(
+        ranked.c.thread_id,
+        func.bool_or(ranked.c.expired).label("expired"),
+        func.bool_and(~ranked.c.missing).label("has_body"),
+    )
+    if include_text:
+        query = query.add_columns(
+            func.array_agg(aggregate_order_by(ranked.c.cleaned_body, ranked.c.first)).label("parts")
         )
-        .where(or_(ranked.c.first == 1, ranked.c.last < limit))
+    return (
+        query.where(or_(ranked.c.first == 1, ranked.c.last < limit))
         .group_by(ranked.c.thread_id)
         .subquery()
     )
@@ -175,10 +182,16 @@ def _blocked(rules: Restrictions, thread_id):
 
 
 def members(
-    session: Session, user: AppUser, line: Line, *, limit: int, thread_id: int | None = None
+    session: Session,
+    user: AppUser,
+    line: Line,
+    *,
+    limit: int,
+    thread_id: int | None = None,
+    include_text: bool = False,
 ):
     labels = _labels(user, line, thread_id)
-    source = _source_text(labels, limit)
+    source = _source_text(labels, limit, include_text=include_text)
     confirm = AnnotationConfirmation
     # Holdout membership belongs to the conversation, including after a new
     # vote replaces the original imported label or the use is reconfirmed.
@@ -213,11 +226,13 @@ def members(
             labels,
             partition.label("dataset"),
             availability.label("availability"),
+            confirm.id.label("confirmation_id"),
             confirm.confirmed_at,
             DatasetGroup.id.label("group_id"),
             DatasetGroup.fold,
             history.c.held,
             EvalCase.id.label("case_id"),
+            *([source.c.parts] if include_text else []),
         )
         .select_from(labels)
         .outerjoin(source, source.c.thread_id == labels.c.thread_id)

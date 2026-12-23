@@ -102,9 +102,9 @@ async function toApiError(response: Response): Promise<ApiError> {
   return new ApiError({ status: response.status, code: UNEXPECTED_RESPONSE, requestId });
 }
 
-async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+async function send(method: string, path: string, options: RequestOptions, accept: string) {
   const { query, body, signal } = options;
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { Accept: accept };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
   let response: Response;
@@ -122,12 +122,19 @@ async function request<T>(method: string, path: string, options: RequestOptions 
   }
 
   if (!response.ok) throw await toApiError(response);
+  return response;
+}
+
+async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await send(method, path, options, 'application/json');
   if (response.status === 204) return undefined as T;
   const type = response.headers.get('Content-Type') ?? '';
   return (type.includes('application/json') ? response.json() : response.text()) as Promise<T>;
 }
 
 export const api = {
+  download: (method: 'GET' | 'POST', path: string, options: RequestOptions) =>
+    send(method, path, options, 'application/x-ndjson'),
   get: <T>(path: string, options?: Omit<RequestOptions, 'body'>) =>
     request<T>('GET', path, options),
   post: <T>(path: string, body?: unknown, options?: RequestOptions) =>

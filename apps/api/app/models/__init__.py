@@ -33,6 +33,7 @@ from app.models.retention import ContentRestriction, LegalHold
 from app.models.scope import DepartmentScope
 from app.models.suggestion import Suggestion
 from app.models.thread import Thread
+from app.models.training_export import TrainingExport, TrainingExportItem
 from app.models.user import AppUser, UserSession
 
 __all__ = [
@@ -89,6 +90,8 @@ __all__ = [
     "ReprocessProposal",
     "DepartmentScope",
     "Thread",
+    "TrainingExport",
+    "TrainingExportItem",
     "UserSession",
     "in_unknown_group",
 ]

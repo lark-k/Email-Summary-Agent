@@ -139,7 +139,7 @@ Field corrections can cover group assignment, customer/sender identity, cleaning
 
 Confirming a label for use is a separate action. The [grouping rules](../apps/api/app/learning/grouping_v1.py) compare message and thread identifiers, exact fingerprints, templates with identifiers masked, and similar normalized customer text. Near matches require at least 48 characters and a five-character shingle Jaccard similarity of 0.85 or more. Both lines share the [group assignment](../apps/api/app/learning/partitions.py). Automatic splitting targets about 20% of independent groups per label for evaluation. Existing assignments take precedence. Where feasible, preserve at least 3 License training groups per label across folds and 5 groups per platform label. The resulting conversation counts can differ from a fixed ratio.
 
-- `train` supplies eligible confirmed corrections for suggestion mining and offline training. A training export includes group and fold identifiers. Convert approved data to the [per-workflow JSONL schemas](../evals/classification/README.md#jsonl-输入) and retain the original turn boundaries. Exporting a row does not prove a particular model used it.
+- `train` supplies eligible confirmed corrections for suggestion mining and offline training. Administrators can download [per-workflow JSONL](../evals/classification/README.md#jsonl-输入) from **Training & evaluation → Training exports**. The file preserves the opening and the most recent customer turns within `EVAL_MAX_MESSAGES`.
 - `eval` freezes input and labels for evaluation. The default limit is three cleaned customer messages and 2,000 characters. Historical import keeps the opening when available. Cases lacking customer text stay isolated and cannot contribute a body-based score. Revoking a confirmation, relabeling or expiring the body does not make a held-out group eligible for training. Permanent fingerprints protect against reintroduction.
 
 The [historical import](../integrations/license-lab/README.md#一次性导入历史人工标注) consolidated 3,846 annotated conversations into 3,480 similarity groups. This is an import snapshot. The following rows overlap and must never be added together.
@@ -161,6 +161,12 @@ The example library, retrieval jobs, vector updates, example management and Jev 
 
 **Before upgrading an old database**, preserve a backup if derived text or membership must be retained. The [migration](../apps/api/app/models/migrations/versions/20261223_04dc32a2eeca_retire_example_library.py) stops for unexpired examples under an active legal hold. Database downgrade recreates empty structures only. The PostgreSQL image still supports older migrations. Frozen model features in private bundles are independent of the retired store.
 
+### Disagreements and training files
+
+The comparison uses each conversation's latest recorded prediction for the workflow, optionally within a selected version. It follows merged mail and confirmation records. Only resolved labels count. Platform decisions supply negative License examples with an explicit `unclassified` target and the platform subtype. A platform-only correction carries no License judgment. Missing predictions leave training eligibility unchanged.
+
+The preview and file share the same selection. Filters narrow the checklist only. `POST /api/datasets/training-exports` accepts a `business_line` of `platform` or `license`. Eligible disagreements appear first, then other eligible rows, in conversation ID order within each group. The file SHA-256 identifies the data version. Each batch retains the selection, file positions and exclusions without copying subjects or bodies. A new download of a previous batch requires the original confirmations, eligible inputs and matching file digest. A batch establishes file membership. Verify actual training use against model records.
+
 ### Offline training and evaluation
 
 Use the [training guide](../evals/classification/README.md) for runnable examples. Work on approved training groups only. Keep near duplicates in the same fold. Use cross-validation to choose a configuration, fit the final bundle on the permitted training population, then evaluate a frozen version on a separate holdout. A historical model can have seen conversations later reserved for testing. Check training provenance before claiming independent results.
@@ -179,7 +185,7 @@ For each run, keep the code revision, data and fold versions, sample counts, exc
 3. `GET /api/evaluations/comparison` compares the latest runs for active and candidate versions. Both must cover the same case IDs and summary model settings, with results from both classifiers. Missing evidence makes the runs incomparable. Under the [gate](../apps/api/app/learning/gate.py), higher ad false positives or an available parsing score below 100% or worse than baseline block release. Missing parsing data is reported as unknown. Run [parsing regressions](../evals/parsing/README.md) separately.
 4. Default thresholds require at least 20 cases for each represented expected category and any new category. Sparse data or unavailable macro F1 requires a signature. With enough evidence, the gate fails if macro F1 drops by more than 1 percentage point or recall in a covered class drops by more than 3 points. A License workflow change requires a signature even after a passing platform comparison. Failed or incomparable runs cannot be signed through.
 
-The console currently has no automatic splitting, independent License scorecard or per-conversation training and test browser. Weekly correction and review trends measure operations. Use held-out results for release decisions.
+Automatic batching and independent License scorecards are planned. Weekly correction and review trends measure operations. Use held-out results for release decisions.
 
 ## Daily and weekly digests
 

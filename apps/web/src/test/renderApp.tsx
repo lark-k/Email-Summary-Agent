@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react';
+import { flushSync } from 'react-dom';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 
 import type { ErrorReporter } from '@/api/queryClient';
@@ -27,7 +28,7 @@ export function renderApp(path = '/') {
           reporter = report;
         }}
       />
-      <RouterProvider router={router} />
+      <RouterProvider router={router} flushSync={(update) => void flushSync(update)} />
     </Providers>,
   );
   return { ...view, router, queryClient };
