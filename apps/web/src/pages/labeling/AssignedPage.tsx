@@ -13,6 +13,7 @@ import {
 import { PageHeader } from '@/components/PageHeader';
 import { Panel } from '@/components/Panel';
 import { useCurrentLanguage } from '@/i18n/useLanguage';
+import { DatasetStatsButton } from '@/pages/datasets';
 
 import { AssignmentFilters, AssignmentProgress, ResultSummary } from './AssignmentFilters';
 import { Conversation } from './Conversation';
@@ -105,7 +106,11 @@ export default function AssignedPage({ userId }: { userId: number }) {
 
   return (
     <>
-      <PageHeader title={t('assignments.mine')} description={t('assignments.hint')} />
+      <PageHeader
+        title={t('assignments.mine')}
+        description={t('assignments.hint')}
+        extra={<DatasetStatsButton />}
+      />
       <div className={styles.workspace} data-fill-viewport>
         <Queue
           title={t('assignments.queue')}

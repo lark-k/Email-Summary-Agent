@@ -243,6 +243,22 @@ The [training export](app/learning/operations.py) includes group, fold, old and 
 
 `model_prediction` captures a successful raw output and its version before coordination or manual changes. Inspect origin, input, workflow, scores and review reasons when comparing a prediction to a label. A training export alone cannot identify the rows used by a particular trained bundle.
 
+### Training and evaluation conversations
+
+All three read endpoints require `business_line=platform` or `business_line=license`. Administrators see all eligible conversations. Annotators see a conversation only while assigned to it and after submitting every active pass of their own. This rule applies before counting, searching and paging. Annotators receive no author names, review names, reasons or archive filenames.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/datasets/summary` | Current counts by category, usable text counts, distinct usable training groups or folds and remaining coverage gaps. |
+| `GET /api/datasets/threads` | One row per conversation in `dataset=train\|eval\|pending\|isolated`. Optional filters include `category`, `review_status=labeled\|reviewed`, `usable=true\|false`, subject or exact ID in `q`, `page` and `page_size`. |
+| `GET /api/datasets/threads/{thread_id}` | Retained cleaned messages, final decision, source, review, similarity group, membership and availability. A conversation outside the requested line or assignment scope returns 404. |
+
+The current final human decision selects the category. An active confirmation selects its use. Unresolved disputes have no final label. A standalone platform category correction supplies no License label. A non-License business decision also contributes an **Unclassified** negative to License. Historical platform peers outside the fixed evaluation list stay isolated on the platform side.
+
+Coverage requires usable customer input. Training counts distinct similarity groups for automatic platform categories and Unclassified, and distinct folds for License. Evaluation uses the saved input while it remains enabled, even when original mail has expired. Pending and isolated rows are outside both shares.
+
+For evaluation links, pass `run_id` with optional `result=correct\|incorrect`, `expected` and `predicted`. Only saved platform results are currently available. License report links reserve these parameters and return no rows until License results are stored.
+
 ### Console settings
 
 Admins edit a working copy. Processing changes create candidates. Send time, retention and recipient rules take effect independently. See the [settings defaults](../../.env.example).

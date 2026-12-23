@@ -3,6 +3,7 @@ import {
   Ban,
   CalendarDays,
   CalendarRange,
+  Database,
   History,
   LayoutDashboard,
   ListChecks,
@@ -17,6 +18,7 @@ import { matchPath } from 'react-router';
 import type { UserRole } from '@/api/session';
 
 export const LABELING_PATH = '/annotations';
+export const DATASETS_PATH = '/datasets';
 
 export type SectionKey = 'monitor' | 'digests' | 'operations' | 'configure';
 export type NavKey =
@@ -24,6 +26,7 @@ export type NavKey =
   | 'threads'
   | 'review'
   | 'labeling'
+  | 'datasets'
   | 'dailyDigest'
   | 'weeklyDigest'
   | 'deliveries'
@@ -56,6 +59,7 @@ export const navigation: NavSection[] = [
       { key: 'threads', path: '/threads', icon: MessagesSquare },
       { roles: ['admin'], key: 'review', path: '/review', icon: ListChecks },
       { roles: ['admin', 'annotator'], key: 'labeling', path: LABELING_PATH, icon: Tags },
+      { roles: ['admin', 'annotator'], key: 'datasets', path: DATASETS_PATH, icon: Database },
     ],
   },
   {

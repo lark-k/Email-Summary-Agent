@@ -20,6 +20,7 @@ import { useReportError } from '@/app/useReportError';
 import { PageHeader } from '@/components/PageHeader';
 import { Panel } from '@/components/Panel';
 import { useCategoryName } from '@/i18n/useCategoryName';
+import { DatasetStatsButton } from '@/pages/datasets';
 
 import { ConversationFilters, ResultSummary, type ThreadFilters } from './AssignmentFilters';
 import { Conversation } from './Conversation';
@@ -61,6 +62,7 @@ export function LabelingPage() {
             </Button>
           ) : (
             <>
+              <DatasetStatsButton />
               <Button icon={<Scale size={16} />} onClick={() => setParams({ view: 'disputes' })}>
                 {t('labeling.review')}
               </Button>

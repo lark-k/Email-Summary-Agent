@@ -57,6 +57,14 @@ New conversations stay **Unlabeled** until a person labels them. **Model suggest
 
 Administrators can open **Manual labeling → Review disputes**, compare the authors' labels and reasons side by side, and confirm **Adopt this choice**. The decision clears the dispute and updates the review status for everyone who submitted a label.
 
+## Training and evaluation conversations
+
+Open **Monitor → Training & evaluation** (`/datasets`) to browse the current split. Choose **Platform** or **License**, then select a dataset. Search for a subject or an exact conversation ID, with or without a leading `#`. The category filter updates the counts and percentages. Open a row to see the decision, the reason for inclusion or isolation, and the cleaned conversation. Closing the details returns to the same filters and page.
+
+**Training & evaluation stats** in **Manual labeling** and **Improvement center** opens the same breakdown as **Category stats** on the list. Select a count or percentage for the matching conversations. The second number in each count pair selects only usable text. Percentages divide each dataset by the combined training and evaluation count. Pending confirmations and isolated platform peers appear separately.
+
+This page is read-only. Administrators can open the original conversation. Annotators only see their active assignments once they have submitted all their own passes on a conversation. A platform conversation can also appear as an Unclassified negative in the License dataset.
+
 ## Languages
 
 The console is English by default and switches to Chinese with `EN` / `中文` in the top bar, without a reload; Ant Design and dayjs switch with it. The first visit is always English, whatever the browser language. The choice is kept in `localStorage` and, once signed in, saved to the user's profile, which wins when it loads.

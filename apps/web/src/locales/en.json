@@ -13,6 +13,7 @@
     "overview": "Overview",
     "threads": "Threads",
     "labeling": "Manual labeling",
+    "datasets": "Training & evaluation",
     "review": "Review queue",
     "dailyDigest": "Daily digest",
     "weeklyDigest": "Weekly digest",
@@ -655,6 +656,114 @@
     "rename": "Rename batch",
     "saveName": "Save",
     "selectThreads": "Choose conversations"
+  },
+  "datasets": {
+    "stats": "Training & evaluation stats",
+    "statsByCategory": "Category stats",
+    "description": "Inspect human labels, usable text and dataset membership for each workflow.",
+    "assigned": "Only your active assignments with all your labeling passes complete are shown.",
+    "line": "Workflow",
+    "platform": "Platform",
+    "license": "License",
+    "set": "Dataset",
+    "part": {
+      "train": "Training",
+      "eval": "Evaluation",
+      "pending": "Pending",
+      "isolated": "Isolated"
+    },
+    "drill": "Select a count or percentage to see its conversations.",
+    "minimum": {
+      "platform": "Each automatic category and Unclassified need {{train}} training groups. Formal evaluation needs {{evaluation}} cases per category. Only usable inputs count toward these thresholds.",
+      "license": "Training must cover {{train}} folds per class. Formal evaluation needs {{evaluation}} cases per class. Only usable inputs count toward these thresholds."
+    },
+    "denominator": "Percentages include training and evaluation only.",
+    "scope": {
+      "platform": "Peers outside the fixed holdout are isolated.",
+      "license": "Platform conversations also count as negative examples for the Unclassified License class."
+    },
+    "gap": "Shortfall",
+    "trainGap": {
+      "platform": "Training groups needed · {{amount}}",
+      "license": "Training folds needed · {{amount}}"
+    },
+    "evalGap": "Eval cases needed · {{amount}}",
+    "met": "Met",
+    "shortfall": "Below target · {{amount}}",
+    "total": "Total",
+    "trainCounts": "Train / usable",
+    "evalCounts": "Eval / usable",
+    "split": "Train / eval share",
+    "category": "Category",
+    "allCategories": "All categories",
+    "review": "Review status",
+    "allReviews": "All review states",
+    "text": "Text availability",
+    "allText": "All text states",
+    "usable": "Usable text",
+    "unusable": "Unusable text",
+    "usableCount": "{{amount}} usable",
+    "search": "Subject or ID",
+    "filters": "Filter conversations",
+    "filtered": "Showing {{amount}} of {{total}} conversations",
+    "reset": "Reset",
+    "matches": "Conversations · {{amount}}",
+    "noData": "No conversations to show in this dataset",
+    "conversation": "Subject and ID",
+    "time": "Last message",
+    "final": "Final human label",
+    "detail": "Conversation details",
+    "original": "Open original",
+    "availability": {
+      "available": "Usable",
+      "missing": "Missing text",
+      "expired": "Text expired",
+      "disabled": "Case disabled",
+      "not_frozen": "No saved case",
+      "restricted": "Restricted"
+    },
+    "reason": {
+      "missing": "There is no usable customer text. Subjects, internal messages and blank messages cannot be used on their own.",
+      "expired": "The retention period for the original message has ended.",
+      "disabled": "This case has been disabled and is no longer evaluated.",
+      "not_frozen": "No input was saved for this evaluation case.",
+      "restricted": "A content restriction prevents training or evaluation on this conversation."
+    },
+    "frozen": "Some original messages have expired. The saved input is still usable for evaluation.",
+    "membership": {
+      "pending": "A human label is available. Its use has yet to be confirmed, so it does not count toward training or evaluation.",
+      "train": "Confirmed for training. Conversations in this similarity group stay out of evaluation.",
+      "eval": "Confirmed for evaluation. Conversations in this similarity group stay out of training.",
+      "holdout": "This conversation is in the fixed platform holdout. Its similarity group stays out of training.",
+      "isolated": "This conversation shares a similarity group with a holdout case but is outside the fixed list. It is excluded from both platform datasets to prevent overlap.",
+      "negative": "The human label is a platform category. This counts as an Unclassified negative example in License evaluation."
+    },
+    "originalPlatform": "Platform · {{category}}",
+    "negative": "License · Unclassified negative",
+    "sourceLabel": "Label source",
+    "source": {
+      "import": "Historical import",
+      "label": "Manual labeling",
+      "correction": "Category correction"
+    },
+    "sourceRow": "{{file}} · row {{row}}",
+    "group": "Similarity group",
+    "noGroup": "Not grouped yet",
+    "fold": "Training fold {{fold}}",
+    "confirmed": "Use confirmed",
+    "messages": "Cleaned messages",
+    "run": "Evaluation run #{{id}}",
+    "expected": "Expected · {{category}}",
+    "predicted": "Predicted · {{category}}",
+    "clearRun": "Clear run filters",
+    "result": {
+      "correct": "Correct",
+      "incorrect": "Incorrect",
+      "correct_dispatch": "Correct dispatch",
+      "missed": "Missed dispatch",
+      "wrong_class": "Wrong class",
+      "false_dispatch": "False dispatch"
+    }
   },
   "labeling": {
     "viewThread": "View thread",
