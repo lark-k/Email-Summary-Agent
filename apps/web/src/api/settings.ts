@@ -14,7 +14,6 @@ export const MAX_RECIPIENT_RULE_SCOPE = 200;
 
 export const RETENTION_FIELDS = [
   'body_retention_days',
-  'example_retention_days',
   'eval_retention_days',
   'log_retention_days',
   'audit_retention_days',
@@ -200,8 +199,8 @@ export interface Workflow {
 export type Workflows = Record<'platform' | 'license', Workflow>;
 export interface WorkflowSettings {
   defaults: Workflows;
-  active: Workflows | null;
-  working: Workflows | null;
+  active: Workflows;
+  working: Workflows;
 }
 const workflowPath = '/api/settings/classification';
 export function useWorkflows() {

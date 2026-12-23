@@ -2,23 +2,21 @@ import { Tooltip } from 'antd';
 import dayjs from 'dayjs';
 import { ArrowRight, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
 
-import type { ConfigRef, ExampleChange, SnapshotChange } from '@/api/configs';
+import type { ConfigRef, SnapshotChange } from '@/api/configs';
 import { useConfigDiff } from '@/api/configs';
 import { ListEmpty } from '@/components/ListPanel';
 import { Panel } from '@/components/Panel';
 import { useFormat } from '@/i18n/format';
 import settingsStyles from '@/pages/settings/SettingsPage.module.css';
 import { SectionError, SectionHead, SectionLoading } from '@/pages/settings/SettingsParts';
-import { useValueLabel } from '@/pages/threads/useValueLabel';
 
 import styles from './OptimizationPage.module.css';
 import { groupByArea, isConfigArea, listDelta, valueText } from './optimizationState';
 
 const HASH_PREVIEW = 8;
 
-/** What activating the candidate configuration would change, settings and examples apart. */
+/** What activating the candidate configuration would change. */
 export function ChangesSection() {
   const { t } = useTranslation();
   const format = useFormat();
@@ -38,7 +36,7 @@ export function ChangesSection() {
     );
   }
 
-  const { base, target, changes, examples_added, examples_removed, examples_kept } = diff.data;
+  const { base, target, changes } = diff.data;
   const versions = (
     <dl className={styles.versions}>
       <Version label={t('optimization.changes.active')} config={base} />
@@ -71,9 +69,10 @@ export function ChangesSection() {
 
   const stats = [
     { key: 'settings', value: changes.length },
-    { key: 'examplesAdded', value: examples_added.length },
-    { key: 'examplesRemoved', value: examples_removed.length },
-    { key: 'examplesKept', value: examples_kept },
+    ...(['added', 'changed', 'removed'] as const).map((key) => ({
+      key,
+      value: changes.filter((change) => change.kind === key).length,
+    })),
   ] as const;
 
   return (
@@ -120,22 +119,6 @@ export function ChangesSection() {
           </div>
         )}
       </Panel>
-
-      <Panel index={2} className={settingsStyles.card} aria-labelledby="optimization-examples">
-        <SectionHead
-          id="optimization-examples"
-          title={t('optimization.changes.examples')}
-          hint={t('optimization.changes.examplesHint')}
-        />
-        {examples_added.length + examples_removed.length === 0 ? (
-          <p className={styles.quiet}>{t('optimization.changes.noExamples')}</p>
-        ) : (
-          <div className={styles.exampleColumns}>
-            <ExampleList kind="added" items={examples_added} />
-            <ExampleList kind="removed" items={examples_removed} />
-          </div>
-        )}
-      </Panel>
     </>
   );
 }
@@ -174,7 +157,9 @@ function ChangeRow({ change }: { change: SnapshotChange }) {
           {(['added', 'removed'] as const).flatMap((side) =>
             delta[side].map((value) => (
               <li key={`${side}:${String(value)}`} data-delta={side}>
-                <span className={styles.visuallyHidden}>{t(`optimization.changes.${side}`)}: </span>
+                <span className={styles.visuallyHidden}>
+                  {t(`optimization.changes.kinds.${side}`)}:{' '}
+                </span>
                 {String(value)}
               </li>
             )),
@@ -203,49 +188,5 @@ function Value({ value, tone }: { value: unknown; tone: 'before' | 'after' }) {
       </span>
       {text ?? t('optimization.changes.noValue')}
     </pre>
-  );
-}
-
-function ExampleList({ kind, items }: { kind: 'added' | 'removed'; items: ExampleChange[] }) {
-  const { t } = useTranslation();
-  const label = useValueLabel();
-  return (
-    <section
-      className={styles.exampleGroup}
-      data-kind={kind}
-      aria-label={t(`optimization.changes.${kind}`)}
-    >
-      <h3 className={styles.areaTitle}>
-        {t(`optimization.changes.${kind}`)}
-        <span className={settingsStyles.filterCount}>{items.length}</span>
-      </h3>
-      {items.length === 0 ? (
-        <p className={styles.quiet}>{t('optimization.changes.noneOfKind')}</p>
-      ) : (
-        <ul className={styles.examples}>
-          {items.map(({ example_id, example }) => (
-            <li key={example_id} className={styles.example}>
-              {example ? (
-                <>
-                  <span className={styles.exampleHead}>
-                    <span className={styles.categoryTag}>
-                      {label('category', example.category)}
-                    </span>
-                    <Link to={`/threads/${example.thread_id}`} className={styles.exampleSubject}>
-                      {example.subject || t('threads.noSubject')}
-                    </Link>
-                  </span>
-                  <span className={styles.exampleText}>{example.text}</span>
-                </>
-              ) : (
-                <span className={settingsStyles.muted}>
-                  {t('optimization.changes.withdrawn', { id: example_id })}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

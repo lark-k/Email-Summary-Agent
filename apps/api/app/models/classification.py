@@ -56,10 +56,6 @@ class Classification(TimestampMixin, Base):
     # Immutable processing configuration; legacy results remain unattributed.
     effective_config_hash: Mapped[str | None] = mapped_column(String(64))
     effective_config_id: Mapped[int | None] = mapped_column(ForeignKey("effective_config.id"))
-    # Example ids, example set version, retrieval method and scores used in the prompt.
-    examples_used: Mapped[list[dict[str, Any]]] = mapped_column(
-        default=list, server_default=EMPTY_JSON_ARRAY
-    )
 
     thread: Mapped["Thread"] = relationship(back_populates="classification")
     category: Mapped["Category | None"] = relationship()

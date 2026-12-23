@@ -15,6 +15,9 @@ import { useUnsavedGuard } from './useUnsavedGuard';
 
 const counts = { single: 1, fallback: 2, top3: 2, vote: 3 };
 const providers = ['f94', 'gliner', 'llm'] as const;
+const isDemoModel = (model: WorkflowModel) =>
+  model.provider === 'llm' && model.version === 'fake-keywords';
+const isDemo = (flow: Workflow) => flow.strategy === 'single' && flow.models.every(isDemoModel);
 
 export function ClassificationSection() {
   const settings = useWorkflows();
@@ -37,19 +40,19 @@ function WorkflowForm({ settings }: { settings: WorkflowSettings }) {
   const { message } = App.useApp();
   const update = useUpdateWorkflows();
   const [draft, setDraft] = useState<Workflows>();
-  const working = settings.working ?? settings.active ?? settings.defaults;
+  const working = settings.working;
   const value = draft ?? working;
   const dirty = JSON.stringify(value) !== JSON.stringify(working);
-  const pending =
-    !!settings.working && JSON.stringify(settings.working) !== JSON.stringify(settings.active);
+  const pending = JSON.stringify(settings.working) !== JSON.stringify(settings.active);
   const standardActive = JSON.stringify(settings.active) === JSON.stringify(settings.defaults);
+  const demoActive = isDemo(settings.active.platform) && isDemo(settings.active.license);
   const status = pending
     ? 'workflow.pending'
     : standardActive
       ? 'workflow.active'
-      : settings.active
-        ? 'workflow.customActive'
-        : 'workflow.legacy';
+      : demoActive
+        ? 'workflow.demoActive'
+        : 'workflow.customActive';
   useUnsavedGuard(dirty);
   const valid = Object.values(value).every(
     (flow) =>
@@ -65,29 +68,39 @@ function WorkflowForm({ settings }: { settings: WorkflowSettings }) {
   );
   return (
     <>
-      <div
-        className={styles.banner}
-        data-pending={pending || !settings.active || undefined}
-        role="status"
-      >
+      <div className={styles.banner} data-pending={pending || undefined} role="status">
         <span className={styles.bannerIcon} aria-hidden="true">
-          {pending || !settings.active ? <GitBranch size={18} /> : <ShieldCheck size={18} />}
+          {pending ? <GitBranch size={18} /> : <ShieldCheck size={18} />}
         </span>
         <div className={styles.bannerText}>
           <strong>{t(status)}</strong>
-          <p>{t(settings.active ? 'workflow.scope' : 'workflow.legacyHint')}</p>
+          <p>{t(demoActive ? 'workflow.demoScope' : 'workflow.scope')}</p>
         </div>
       </div>
       {(['platform', 'license'] as const).map((task, index) => {
         const flow = value[task];
         const standard = JSON.stringify(flow) === JSON.stringify(settings.defaults[task]);
         const scheme = t(task === 'platform' ? 'workflow.ensemble' : 'workflow.lr');
+        const offline = t(task === 'platform' ? 'workflow.demoPlatform' : 'workflow.demoLicense');
+        const modelName = (model: WorkflowModel) => {
+          if (isDemoModel(model)) return offline;
+          if (model.provider === 'f94') return scheme;
+          return model.provider === 'gliner' ? 'GLiNER' : 'LLM';
+        };
         return (
           <Panel key={task} index={index + 1}>
             <SectionHead
               id={task}
               title={t(`workflow.${task}`)}
-              hint={t(task === 'platform' ? 'workflow.platformHint' : 'workflow.licenseHint')}
+              hint={
+                isDemo(flow)
+                  ? t(
+                      task === 'platform'
+                        ? 'workflow.demoPlatformHint'
+                        : 'workflow.demoLicenseHint',
+                    )
+                  : t(task === 'platform' ? 'workflow.platformHint' : 'workflow.licenseHint')
+              }
               extra={
                 !standard && (
                   <Button
@@ -102,13 +115,11 @@ function WorkflowForm({ settings }: { settings: WorkflowSettings }) {
             <strong className={styles.fieldGroupTitle}>
               {standard
                 ? scheme
-                : t('workflow.custom', {
-                    models: flow.models
-                      .map((m) =>
-                        m.provider === 'f94' ? scheme : m.provider === 'gliner' ? 'GLiNER' : 'LLM',
-                      )
-                      .join(' + '),
-                  })}
+                : isDemo(flow)
+                  ? offline
+                  : t('workflow.custom', {
+                      models: flow.models.map(modelName).join(' + '),
+                    })}
             </strong>
             <details className={styles.advanced}>
               <summary>{t('workflow.advanced')}</summary>

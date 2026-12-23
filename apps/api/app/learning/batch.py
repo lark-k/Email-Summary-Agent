@@ -9,8 +9,7 @@ sends a digest; a new revision is still required for that.
 
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
-from typing import Any
+from dataclasses import dataclass
 
 import structlog
 from sqlalchemy import func, select
@@ -19,19 +18,19 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
 from app.learning.annotations import conflict
+from app.learning.configs import runtime_snapshot
 from app.llm import (
     CategoryInput,
     ClassificationRequest,
     ClassificationResult,
-    Classifier,
     ClassifierError,
+    FakeLLM,
     LLMClient,
     LLMError,
     PromptRules,
     TokenBudget,
     TokenLimitExceeded,
     build_messages,
-    classify,
     load_prompt_rules,
 )
 from app.models import BatchJob, EffectiveConfig
@@ -101,7 +100,7 @@ def estimate_request_tokens(request: ClassificationRequest, *, max_output_tokens
         # primary would normally avoid a second call. F94 and GLiNER are local.
         for line in workflows.values():
             for model in line["models"]:
-                if model["provider"] == "llm":
+                if model["provider"] == "llm" and model["version"] != FakeLLM.model:
                     total += prompt + estimate_text_tokens(model["prompt"]) + max_output_tokens
     return total
 
@@ -183,40 +182,20 @@ def classify_one(
     client: LLMClient,
     request: ClassificationRequest,
     *,
-    classifier: Classifier | None = None,
-    policy: Any = None,
     history: PredictionLog | None = None,
 ) -> ClassificationResult:
-    """One summary call. A classifier, when given, chooses the category first."""
-    workflows = (request.processing_config or {}).get("workflows")
-    if workflows:
-        from app.pipeline.workflow_config import Workflows
-        from app.pipeline.workflows import preview
+    """Both lines run on the same request. A preview cannot enqueue License work."""
+    from app.pipeline.workflow_config import Workflows
+    from app.pipeline.workflows import preview
 
-        return preview(request, client, Workflows.model_validate(workflows), history)
-    from app.pipeline.classify import ClassificationPolicy, category_decision
-
-    policy = policy or ClassificationPolicy()
-    decided = None
-    scores: tuple[dict[str, Any], ...] = ()
-    if classifier is not None:
-        distribution = classifier.distribute(request)
-        decided, score_list, review_low = category_decision(distribution, policy)
-        if history is not None:
-            history.single(
-                classifier.provider,
-                distribution.model,
-                decided,
-                review_low=review_low,
-                scores=distribution.probabilities,
-            )
-        scores = tuple(score_list)
-    result = classify(client, request, decided=decided)
-    if scores:
-        result = replace(result, category_scores=scores)
-    elif history is not None:
-        history.summary(client.provider, result, policy)
-    return result
+    config = request.processing_config
+    if config is None:
+        workflows = Workflows.offline()
+    else:
+        config = runtime_snapshot(config)
+        request = request.model_copy(update={"processing_config": config})
+        workflows = Workflows.model_validate(config["workflows"])
+    return preview(request, client, workflows, history)
 
 
 def execute(
@@ -228,8 +207,6 @@ def execute(
     limits: BatchLimits,
     budget: TokenBudget | None,
     checkpoint: Callable[[], None] | None = None,
-    classifier: Classifier | None = None,
-    policy: Any = None,
 ) -> BatchExecution:
     """Call the model under the concurrency cap. The caller applies the results.
 
@@ -247,7 +224,7 @@ def execute(
             except TokenLimitExceeded:
                 return BatchExecution(tuple(calls), "budget")
         wave = list(requests[index : index + max(limits.concurrency, 1)])
-        results = _call_wave(client, wave, limits.concurrency, classifier, policy)
+        results = _call_wave(client, wave, limits.concurrency)
         for entry in wave:
             # Save successful predictions even if a later model failed or the
             # evaluation cannot be scored. Never touch the session in a worker.
@@ -320,15 +297,9 @@ def _cancel_requested(session: Session, job_id: int) -> bool:
 def _call_one(
     client: LLMClient,
     entry: BatchInput,
-    classifier: Classifier | None,
-    policy: Any,
 ) -> CallResult:
     try:
-        return CallResult(
-            classify_one(
-                client, entry.request, classifier=classifier, policy=policy, history=entry.history
-            )
-        )
+        return CallResult(classify_one(client, entry.request, history=entry.history))
     except TokenLimitExceeded:
         return CallResult(error="budget")
     except (LLMError, ClassifierError):
@@ -339,14 +310,10 @@ def _call_wave(
     client: LLMClient,
     requests: Sequence[BatchInput],
     concurrency: int,
-    classifier: Classifier | None,
-    policy: Any,
 ) -> list[CallResult]:
     if concurrency <= 1 or len(requests) <= 1:
-        return [_call_one(client, request, classifier, policy) for request in requests]
+        return [_call_one(client, request) for request in requests]
     workers = min(concurrency, len(requests))
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [
-            pool.submit(_call_one, client, request, classifier, policy) for request in requests
-        ]
+        futures = [pool.submit(_call_one, client, request) for request in requests]
         return [future.result() for future in futures]

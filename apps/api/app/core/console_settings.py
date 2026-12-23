@@ -25,7 +25,6 @@ class ConsoleSettings:
     company_domains: tuple[str, ...]
     digest_send_time: time
     body_retention_days: int
-    example_retention_days: int
     eval_retention_days: int
     log_retention_days: int
     audit_retention_days: int

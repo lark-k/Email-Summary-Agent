@@ -7,7 +7,6 @@ const NO_COUNTS: Record<QueueReason, number> = {
   unclassified: 0,
   invalid_output: 0,
   possible_marketing: 0,
-  example_disagreement: 0,
   unknown_group: 0,
   restricted: 0,
   license_review: 0,

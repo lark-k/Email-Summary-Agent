@@ -21,7 +21,6 @@ export interface BatchJob {
   started_at: string;
   finished_at: string | null;
   effective_config_id: number | null;
-  example_set_version_id: number | null;
   /** The saved evaluation run, once an evaluation finishes. */
   eval_run_id: number | null;
   created_by_id: number | null;

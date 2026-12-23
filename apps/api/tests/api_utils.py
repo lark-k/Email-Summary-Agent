@@ -1,16 +1,13 @@
 from datetime import date
-from typing import Any
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.llm import ClassificationRequest
-from app.models import AppUser, MailGroup, Message
+from app.models import AppUser, Category, Classification, MailGroup, Message, Thread
 from app.models.enums import Priority, UserRole
 from app.pipeline.priority import BoostRules, prioritize_threads
-from tests.test_classify import VALID, Recorder, all_threads, prepare
-from tests.test_classify import run as classify
+from tests.test_classify import VALID, all_threads, prepare
 from tests.test_digest_daily import set_default
 from tests.test_threads import at, internal, msg, reply
 
@@ -65,11 +62,6 @@ def sign_in(
     return user
 
 
-def _by_subject(request: ClassificationRequest) -> dict[str, Any]:
-    assert request.subject is not None
-    return VALID | {"category": CATEGORY_BY_SUBJECT[request.subject]}
-
-
 def seed_threads(session: Session) -> dict[str, MailGroup]:
     """Mail of 1 and 2 November, classified and prioritized; returns the groups by address.
 
@@ -104,7 +96,21 @@ def seed_threads(session: Session) -> dict[str, MailGroup]:
         msg("<b@x>", at(2, 15), from_address="mailer-daemon@x.example", to_addresses=[SUPPORT]),
         internal("<q2@x>", at(2, 16), "<q@x>", subject="Re: Quote"),
     )
-    classify(session, Recorder(*[_by_subject] * len(CATEGORY_BY_SUBJECT)))
+    # These API fixtures represent existing results from before workflow evidence
+    # and snapshot attribution. New predictions are exercised in test_workflows.
+    categories = {cat.code: cat.id for cat in session.scalars(select(Category))}
+    fields = {key: value for key, value in VALID.items() if key != "category"}
+    for thread in session.scalars(select(Thread).where(Thread.subject.in_(CATEGORY_BY_SUBJECT))):
+        latest = next(
+            m
+            for m in reversed(thread.messages)
+            if m.internal_date == thread.last_customer_message_at
+        )
+        thread.classification = Classification(
+            classified_message_id=latest.id,
+            category_id=categories[CATEGORY_BY_SUBJECT[thread.subject]],
+            **fields,
+        )
     set_default(session, "quote_new", Priority.HIGH)
     set_default(session, "demo", Priority.LOW)
     prioritize_threads(session, all_threads(session), rules=BoostRules())

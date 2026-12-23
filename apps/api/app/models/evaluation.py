@@ -61,7 +61,6 @@ class EvalRun(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     effective_config_id: Mapped[int | None] = mapped_column(ForeignKey("effective_config.id"))
-    example_set_version_id: Mapped[int | None] = mapped_column(ForeignKey("example_set_version.id"))
     macro_f1: Mapped[float | None]
     ad_false_kill_rate: Mapped[float | None]
     parsing_pass_rate: Mapped[float | None]

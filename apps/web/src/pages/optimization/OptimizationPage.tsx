@@ -1,7 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   BadgeCheck,
-  BookOpen,
   FlaskConical,
   GitCompareArrows,
   Lightbulb,
@@ -18,7 +17,6 @@ import layout from '@/pages/settings/SettingsPage.module.css';
 import { ChangesSection } from './ChangesSection';
 import { ConfirmationsSection } from './ConfirmationsSection';
 import { EvaluationSection } from './EvaluationSection';
-import { ExamplesSection } from './ExamplesSection';
 import type { OptimizationSection } from './optimizationState';
 import { OPTIMIZATION_SECTIONS, readSection, sectionSearch } from './optimizationState';
 import { ReprocessSection } from './ReprocessSection';
@@ -30,7 +28,6 @@ const ICONS: Record<OptimizationSection, LucideIcon> = {
   suggestions: Lightbulb,
   changes: GitCompareArrows,
   evaluation: FlaskConical,
-  examples: BookOpen,
   reprocess: RefreshCcw,
   trend: LineChart,
 };
@@ -40,7 +37,6 @@ const SECTIONS: Record<OptimizationSection, ComponentType> = {
   suggestions: SuggestionsSection,
   changes: ChangesSection,
   evaluation: EvaluationSection,
-  examples: ExamplesSection,
   reprocess: ReprocessSection,
   trend: TrendSection,
 };

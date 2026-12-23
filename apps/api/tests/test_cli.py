@@ -271,6 +271,33 @@ class TestRun:
         assert "classified 28," in lines[5]
         assert count(db_session, Classification) == 28
 
+    def test_run_keeps_the_configuration_used_to_create_the_client(
+        self, factory: sessionmaker[Session], db_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from app.learning.configs import ensure_active, save_snapshot
+        from app.llm import FakeLLM
+        from app.models import ConfigState
+
+        original = ensure_active(db_session, SETTINGS)
+
+        def switch_after_client_selection(settings, session_factory, *, effective_config):
+            assert effective_config == original.snapshot
+            next_snapshot = {**effective_config, "company_domains": ["changed.example"]}
+            state = db_session.get_one(ConfigState, 1)
+            state.active_id = save_snapshot(db_session, next_snapshot).id
+            db_session.flush()
+            return FakeLLM()
+
+        monkeypatch.setattr("app.cli.create_llm_client", switch_after_client_selection)
+        code, _ = run(factory, "run", str(SYNTHETIC_DIR / "customer" / "demo_1.eml"))
+        assert code == EXIT_OK
+        row = db_session.scalars(select(Classification)).one()
+        assert (
+            row.effective_config_id == original.id
+            and row.effective_config_hash == original.content_hash
+        )
+        assert db_session.get_one(ConfigState, 1).active_id != original.id
+
     def test_without_paths_processes_pending_mail(
         self, factory: sessionmaker[Session], db_session: Session
     ) -> None:

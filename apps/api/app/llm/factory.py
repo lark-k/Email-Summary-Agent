@@ -1,4 +1,4 @@
-"""Pick the `LLMClient` and the category `Classifier` from settings."""
+"""Build the LLM client from pinned settings and deployment credentials."""
 
 from typing import Any
 
@@ -7,11 +7,25 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import Settings
 from app.llm.base import LLMClient
 from app.llm.budget import DbTokenBudget
-from app.llm.classifier import Classifier, FakeClassifier
 from app.llm.fake import FakeLLM
-from app.llm.jev import JevClassifier
 from app.llm.openai_compat import OpenAICompatClient
 from app.llm.prompt import PromptRules, load_prompt_rules
+
+MODEL_FIELDS = (
+    "llm_provider",
+    "llm_base_url",
+    "llm_model",
+    "llm_region",
+    "llm_temperature",
+    "llm_max_output_tokens",
+    "llm_timeout_seconds",
+    "llm_max_retries",
+)
+
+
+def pinned_model(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Read only supported model settings, even from an older snapshot."""
+    return {k: v for k, v in snapshot["model"].items() if k in MODEL_FIELDS}
 
 
 def create_llm_client(
@@ -23,7 +37,7 @@ def create_llm_client(
     """`session_factory` keeps the daily token count of the real client; FakeLLM needs none."""
     if effective_config is not None:
         # Credentials stay in the current environment; behavioral parameters are pinned.
-        settings = settings.model_copy(update=effective_config["model"])
+        settings = settings.model_copy(update=pinned_model(effective_config))
     if settings.llm_provider == "fake":
         return FakeLLM()
     if settings.llm_api_key is None:
@@ -43,30 +57,4 @@ def create_llm_client(
         temperature=settings.llm_temperature,
         max_output_tokens=settings.llm_max_output_tokens,
         region=settings.llm_region,
-    )
-
-
-def create_classifier(
-    settings: Settings, effective_config: dict[str, Any] | None = None
-) -> Classifier | None:
-    """The category model named by the snapshot. Its key stays in the environment."""
-    if effective_config and effective_config.get("workflows"):
-        # The new workflows resolve their own classifiers. Do not require an unused Jev key.
-        return None
-    provider = settings.classifier_provider
-    model = settings.classifier_model
-    recorded = (effective_config or {}).get("model") or {}
-    if isinstance(recorded, dict):
-        if recorded.get("classifier_provider") in ("fake", "jev"):
-            provider = recorded["classifier_provider"]
-        if isinstance(recorded.get("classifier_model"), str) and recorded["classifier_model"]:
-            model = recorded["classifier_model"]
-    if provider == "fake" or model == FakeClassifier.model:
-        return FakeClassifier()
-    if settings.typesafe_api_key is None:
-        raise ValueError("TYPESAFE_API_KEY is required when CLASSIFIER_PROVIDER=jev")
-    return JevClassifier(
-        base_url=settings.typesafe_base_url,
-        api_key=settings.typesafe_api_key.get_secret_value(),
-        model=model,
     )

@@ -74,7 +74,6 @@ describe('annotation fields', () => {
     expect(reviewTarget('low_confidence', thread)).toEqual({ field: 'category' });
     expect(reviewTarget('invalid_output', thread)).toEqual({ field: 'category' });
     expect(reviewTarget('unclassified', thread)).toEqual({ field: 'category' });
-    expect(reviewTarget('example_disagreement', thread)).toEqual({ field: 'category' });
     expect(reviewTarget('restricted', thread)).toEqual({ field: 'category' });
     expect(reviewTarget('possible_marketing', thread)).toEqual({ field: 'is_marketing' });
   });

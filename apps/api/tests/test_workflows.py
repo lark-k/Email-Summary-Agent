@@ -168,7 +168,6 @@ def test_batch_rerun_keeps_each_attempt_and_partial_results(db_session, active, 
         end=END,
         client=FakeLLM(),
         effective=active,
-        policy=ClassificationPolicy(),
         limits=BatchLimits(10, 2, 1024),
     )
     failed = run_reprocess(db_session, **options)
@@ -553,7 +552,11 @@ def test_summary_outage_reuses_both_successful_predictions(db_session, active, m
 
 def test_cached_legacy_mail_never_backfills_a_task(db_session, active, models):
     (tid,) = prepare(db_session, quote())
-    classify_threads(db_session, [tid], client=FakeLLM(), policy=ClassificationPolicy())
+    from app.models import Classification
+
+    message = db_session.scalars(select(Message).where(Message.thread_id == tid)).one()
+    db_session.add(Classification(thread_id=tid, classified_message_id=message.id))
+    db_session.flush()
     assert not threads_to_classify(db_session, retry_license=True)
     assert run(db_session, active).cached == 1
     assert not models.calls and not tasks(db_session)
@@ -880,12 +883,15 @@ def test_install_rebases_only_existing_edits_and_preserves_rollback(api, db_sess
         **before,
         "workflows": workflows,
     }
-    assert "workflows" not in original.snapshot and "workflows" not in draft.snapshot
+    assert original.snapshot["workflows"] == Workflows.offline().model_dump(mode="json")
+    assert draft.snapshot["workflows"] == original.snapshot["workflows"]
     assert ensure_active(db_session, local).id == active.id
     assert db_session.scalars(select(ConfigAudit)).one().from_config_id == original.id
     response = api.post("/api/configs/rollback", json={"effective_config_id": original.id})
     assert response.status_code == 200, response.text
-    assert api.get("/api/settings/classification").json()["active"] is None
+    assert (
+        api.get("/api/settings/classification").json()["active"] == original.snapshot["workflows"]
+    )
     assert api.get("/api/configs").json()["active"]["id"] == original.id
 
 
@@ -894,25 +900,27 @@ def test_install_never_creates_a_candidate_or_enables_gmail(db_session):
     local = Settings(_env_file=None, classification_url="http://classifiers:8090")
     gmail = local.model_copy(update={"mail_source": "gmail"})
     assert ensure_active(db_session, gmail) == original
-    assert "workflows" not in working_snapshot(db_session, gmail)
+    assert active_config(db_session).snapshot["workflows"] == Workflows.offline().model_dump(
+        mode="json"
+    )
     new = ensure_active(db_session, local)
     assert new.snapshot["workflows"] == Workflows().model_dump(mode="json")
     assert db_session.get_one(ConfigState, 1).candidate_id is None
 
 
-def test_candidate_preserves_legacy_until_approval(api, db_session):
+def test_candidate_preserves_active_workflows_until_approval(api, db_session):
     sign_in(api, db_session)
     baseline = ensure_active(db_session, SETTINGS)
     path = "/api/settings/classification"
     data = api.get(path).json()
-    assert data["active"] is data["working"] is None
+    assert data["active"] == data["working"] == baseline.snapshot["workflows"]
     candidate = data["defaults"]
     candidate["license"]["thresholds"] = {"trial": -0.25}
     saved = api.put(path, json={"workflows": candidate})
     assert saved.status_code == 200, saved.text
     assert saved.json()["working"] == candidate
     assert active_config(db_session).id == baseline.id
-    assert "workflows" not in baseline.snapshot
+    assert baseline.snapshot["workflows"] == Workflows.offline().model_dump(mode="json")
     assert db_session.get_one(ConfigState, 1).candidate_id is not None
     candidate["license"]["renewal_cut"] = -0.4
     assert api.put(path, json={"workflows": candidate}).status_code == 422
@@ -936,7 +944,6 @@ def test_rerun_never_dispatches_even_when_applied(db_session, active, models):
         end=END,
         client=FakeLLM(),
         effective=active,
-        policy=ClassificationPolicy(),
     )
     assert proposal.proposed["predictions"]["license"]["code"] == "trial"
     assert proposal.proposed["predictions"]["platform"]["code"] == "inquiry"
@@ -978,13 +985,11 @@ def test_config_rejects_invalid_strategies_and_prompts():
         License(specialist_cut=1)
 
 
-def test_switch_and_rollback_preserve_legacy_snapshot(api, db_session):
+def test_switch_and_rollback_preserve_offline_snapshot(api, db_session):
     from tests.test_activation import _runs
 
     sign_in(api, db_session)
     baseline = working_snapshot(db_session, SETTINGS)
-    baseline["model"].pop("classifier_model")
-    baseline["model"].pop("classifier_provider")
     original = save_snapshot(db_session, baseline)
     db_session.add(ConfigState(id=1, active_id=original.id))
     db_session.flush()

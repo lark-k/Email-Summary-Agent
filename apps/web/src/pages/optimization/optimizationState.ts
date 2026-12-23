@@ -6,7 +6,6 @@ export const OPTIMIZATION_SECTIONS = [
   'suggestions',
   'changes',
   'evaluation',
-  'examples',
   'reprocess',
   'trend',
 ] as const;

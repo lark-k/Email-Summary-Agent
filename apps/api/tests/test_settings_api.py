@@ -22,7 +22,6 @@ DEFAULTS = {
     "company_domains": ["example.com"],
     "digest_send_time": "08:00:00",
     "body_retention_days": 90,
-    "example_retention_days": 90,
     "eval_retention_days": 180,
     "log_retention_days": 365,
     "audit_retention_days": 730,

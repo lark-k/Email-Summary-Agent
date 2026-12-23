@@ -10,12 +10,12 @@ from structlog.testing import capture_logs
 from app.core.config import Settings
 from app.models import Annotation, Classification, Message
 from app.models.enums import ResultSource, SenderKind, UserRole
-from app.pipeline.classify import ClassificationPolicy, classify_threads, threads_to_classify
+from app.pipeline.classify import ClassificationPolicy, threads_to_classify
 from app.pipeline.cleaning import clean_messages, load_cleaning_rules
 from app.pipeline.filters import FilterRules, apply_filters
 from app.pipeline.priority import BoostRules, prioritize_threads
 from tests.api_utils import SALES, SUPPORT, seed_threads, sign_in, thread_of
-from tests.test_classify import VALID, Recorder, prepare
+from tests.test_classify import VALID, Recorder, classify_local, prepare, set_platform
 from tests.test_threads import COMPANY_DOMAINS, at, reply
 
 
@@ -260,18 +260,23 @@ def test_thread_fields(admin: TestClient, data: dict, field: str, value: Any) ->
 
 @pytest.mark.parametrize("needs_reply", [True, False])
 def test_locks_survive_new_mail_and_unlocked_fields_update(
-    admin: TestClient, db_session: Session, data: dict, needs_reply: bool
+    admin: TestClient,
+    db_session: Session,
+    data: dict,
+    needs_reply: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     annotate(admin, data, "summary_en", "Manual summary")
     annotate(admin, data, "needs_reply", needs_reply)
     annotate(admin, data, "priority", "low")
     prepare(db_session, reply("<new@x>", at(3, 9), "<q@x>", body_text="New request"))
+    set_platform(monkeypatch, {"demo": 0.9, "quote_new": 0.1})
     response = VALID | {
         "category": "demo",
         "summary_en": "Model summary",
         "signals": ["follow_up"] + ([] if needs_reply else ["awaiting_reply"]),
     }
-    classify_threads(
+    classify_local(
         db_session, [data["thread"]], client=Recorder(response), policy=ClassificationPolicy()
     )
     prioritize_threads(db_session, [data["thread"]], rules=BoostRules())
@@ -290,7 +295,7 @@ def test_category_lock_preserves_manual_result_and_confidence(
 ) -> None:
     annotate(admin, data, "category", "demo")
     prepare(db_session, reply("<later@x>", at(3, 9), "<q@x>", body_text="More details"))
-    classify_threads(
+    classify_local(
         db_session, [data["thread"]], client=Recorder(VALID), policy=ClassificationPolicy()
     )
     prioritize_threads(db_session, [data["thread"]], rules=BoostRules())
@@ -392,7 +397,7 @@ def test_reason_sanitized_and_never_logged_or_sent_to_model(
     assert secret not in str(logs)
     prepare(db_session, reply("<later@x>", at(3, 9), "<q@x>", body_text="New mail"))
     recorder = Recorder()
-    classify_threads(db_session, [data["thread"]], client=recorder, policy=ClassificationPolicy())
+    classify_local(db_session, [data["thread"]], client=recorder, policy=ClassificationPolicy())
     assert secret not in repr(recorder.requests)
 
 

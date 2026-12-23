@@ -153,8 +153,8 @@ class TestOrder:
     ) -> None:
         prepare(
             db_session,
-            msg("<i1@x>", at(2, 9), subject="Inquiry A"),
-            msg("<i2@x>", at(2, 9), subject="Inquiry B"),
+            msg("<i1@x>", at(2, 9), subject="Inquiry A", body_text="Product question"),
+            msg("<i2@x>", at(2, 9), subject="Inquiry B", body_text="Another question"),
             msg("<t1@x>", at(2, 10), subject="Reset"),
         )
         finish(db_session, answer("inquiry"), answer("inquiry"), answer("tech_support_reset"))

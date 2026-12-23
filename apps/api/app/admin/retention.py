@@ -38,7 +38,6 @@ class HoldInfo(BaseModel):
 class DeletionInfo(BaseModel):
     thread_id: int
     messages: int
-    examples: int
     eval_cases: int
     # Digests already sent stay sent. This system cannot recall them.
     sent_digests: int

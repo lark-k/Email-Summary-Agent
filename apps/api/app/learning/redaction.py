@@ -1,11 +1,9 @@
-"""Deterministic minimization policy; only redacted text is persisted as an example."""
+"""Redact identifiers before turning corrections into reusable rules."""
 
 import re
 import unicodedata
 
-from pydantic import BaseModel, ConfigDict, Field
-
-from app.core.config import Settings
+from pydantic import BaseModel, ConfigDict
 
 EMAIL = re.compile(r"(?<![\w.+-])[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[\w-]+", re.UNICODE)
 # Labelled identifiers can be alphabetic after an explicit delimiter. Without one,
@@ -38,20 +36,7 @@ class RedactionPolicy(BaseModel):
     phone: bool = True
     account: bool = True
     order: bool = True
-    max_chars: int = Field(default=2000, ge=100, le=10000)
-    max_messages: int = Field(default=3, ge=1, le=10)
     version: str = "redaction-v1"
-
-    @classmethod
-    def from_settings(cls, settings: Settings) -> "RedactionPolicy":
-        return cls(
-            email=settings.example_redact_email,
-            phone=settings.example_redact_phone,
-            account=settings.example_redact_account,
-            order=settings.example_redact_order,
-            max_chars=settings.example_max_chars,
-            max_messages=settings.example_max_messages,
-        )
 
     def redact(self, value: str) -> str:
         text = readable(value)

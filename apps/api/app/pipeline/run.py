@@ -13,7 +13,6 @@ The worker runs the two halves as separate jobs: `prepare_messages` on every syn
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from time import perf_counter
-from typing import Any
 
 import structlog
 from sqlalchemy import select
@@ -25,7 +24,7 @@ from app.core.config import Settings
 from app.core.db import session_scope
 from app.customers.assign import assign_customers
 from app.learning.configs import cleaning_rules, filter_rules, processing_config
-from app.llm import Classifier, LLMClient
+from app.llm import LLMClient
 from app.models import Classification, EffectiveConfig, MailGroup, Message
 from app.models.enums import Signal
 from app.pipeline.classify import (
@@ -109,10 +108,9 @@ def run_pipeline(
     *,
     config: PipelineConfig,
     client: LLMClient,
-    classifier: Classifier | None = None,
 ) -> PipelineReport:
     report = prepare_messages(factory, items, config=config)
-    classify_pending(factory, config=config, client=client, report=report, classifier=classifier)
+    classify_pending(factory, config=config, client=client, report=report)
     logger.info(
         "pipeline_finished",
         complete=report.complete,
@@ -140,7 +138,6 @@ def classify_pending(
     config: PipelineConfig,
     client: LLMClient,
     report: PipelineReport | None = None,
-    classifier: Classifier | None = None,
     effective: EffectiveConfig | None = None,
 ) -> PipelineReport:
     """Classify pending threads using the snapshot that created the clients, if supplied."""
@@ -148,32 +145,14 @@ def classify_pending(
     started = perf_counter()
     with session_scope(factory) as session:
         config = _effective_pipeline(session, config, effective=effective)
-        dual = bool(config.effective and config.effective.snapshot.get("workflows"))
-        pending = threads_to_classify(session, retry_license=dual)
-    from app.llm.embedding import create_embedding_client
-
-    embedder = create_embedding_client(
-        config.effective.snapshot if config.effective is not None else None, config.settings
-    )
-    try:
-        for thread_id in pending:
-            part = _classify_one(
-                factory,
-                thread_id,
-                client,
-                config.classification,
-                report,
-                config.effective,
-                embedder,
-                classifier,
-            )
-            if part is not None:
-                report.classification.merge(part)
-                if part.budget_exhausted and not dual:
-                    break
-    finally:
-        if embedder is not None:
-            embedder.close()
+        assert config.effective is not None
+        pending = threads_to_classify(session, retry_license=True)
+    for thread_id in pending:
+        part = _classify_one(
+            factory, thread_id, client, config.classification, report, config.effective
+        )
+        if part is not None:
+            report.classification.merge(part)
     c = report.classification
     _record(
         report,
@@ -292,9 +271,7 @@ def _classify_one(
     client: LLMClient,
     policy: ClassificationPolicy,
     report: PipelineReport,
-    effective: EffectiveConfig | None = None,
-    embedder: Any = None,
-    classifier: Classifier | None = None,
+    effective: EffectiveConfig,
 ) -> ClassificationReport | None:
     try:
         with session_scope(factory) as session:
@@ -304,8 +281,6 @@ def _classify_one(
                 client=client,
                 policy=policy,
                 effective=effective,
-                embedder=embedder,
-                classifier=classifier,
             )
     except OperationalError:
         raise
@@ -332,7 +307,7 @@ def _record(
 def _effective_pipeline(
     session: Session, config: PipelineConfig, *, effective: EffectiveConfig | None = None
 ) -> PipelineConfig:
-    current = effective or processing_config(session, config.settings)
+    current = effective or config.effective or processing_config(session, config.settings)
     data = current.snapshot
     boost = data["priority"]["boost"]
     return replace(

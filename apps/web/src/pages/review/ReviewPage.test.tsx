@@ -282,7 +282,7 @@ describe('review queue page', () => {
 
     const tabs = screen.getByRole('radiogroup', { name: 'Reason' });
     expect(tabs).toHaveTextContent(
-      'All2Low confidence1Unclassified1Invalid output1Example disagrees0Possible ad0Unknown group3Restricted0',
+      'All2Low confidence1Unclassified1Invalid output1Possible ad0Unknown group3Restricted0',
     );
     expect(screen.getByText(/2 for standard review only/)).toBeInTheDocument();
     expect(queries(fetchMock)).toEqual([{ page: '1', page_size: '20' }]);

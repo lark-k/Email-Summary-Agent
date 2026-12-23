@@ -7,6 +7,10 @@ from typing import Any, ClassVar, Self
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NonNegativeInt
 
 
+class ClassifierError(Exception):
+    """A workflow model failed. The short error code contains no customer data."""
+
+
 class LLMError(Exception):
     """The model service could not be reached or refused the call.
 
@@ -39,18 +43,6 @@ class CategoryInput(BaseModel):
     description_zh: str = ""
 
 
-class PromptExample(BaseModel):
-    """One retrieved example. It is data in the user message, never a system instruction."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    example_id: int
-    category: str
-    subject: str | None = None
-    text: str
-    note: str | None = None
-
-
 class ClassificationRequest(BaseModel):
     """Everything one classification sees; nothing else of the mail reaches the model."""
 
@@ -64,7 +56,6 @@ class ClassificationRequest(BaseModel):
     subject: str | None = None
     messages: tuple[MessageInput, ...] = Field(min_length=1)
     categories: tuple[CategoryInput, ...] = Field(min_length=1)
-    examples: tuple[PromptExample, ...] = ()
 
     @property
     def has_attachments(self) -> bool:

@@ -36,10 +36,9 @@ from app.llm import (
 )
 from app.models import BatchJob, Delivery, Digest, EvalRun, ReprocessProposal
 from app.models.enums import CategoryCode, UserRole
-from app.pipeline.classify import classify_threads
 from tests.api_utils import sign_in
 from tests.test_annotation_confirmations import confirm, new_annotation
-from tests.test_classify import POLICY, VALID, Recorder, classification, prepare
+from tests.test_classify import VALID, Recorder, classification, classify_local, prepare
 from tests.test_reprocess import END, START
 from tests.test_threads import at, msg
 
@@ -77,19 +76,27 @@ def two_quotes(session: Session) -> None:
 
 
 class Exploding(LLMClient):
-    provider = "exploding"
+    provider = "fake"
 
     def classify(
-        self, request: ClassificationRequest, *, errors: Sequence[str] = ()
+        self,
+        request: ClassificationRequest,
+        *,
+        errors: Sequence[str] = (),
+        decision: str | None = None,
     ) -> LLMResponse:
         raise AssertionError("the model was called")
 
 
 class Failing(LLMClient):
-    provider = "failing"
+    provider = "fake"
 
     def classify(
-        self, request: ClassificationRequest, *, errors: Sequence[str] = ()
+        self,
+        request: ClassificationRequest,
+        *,
+        errors: Sequence[str] = (),
+        decision: str | None = None,
     ) -> LLMResponse:
         raise LLMError("down")
 
@@ -97,14 +104,18 @@ class Failing(LLMClient):
 class Spend(LLMClient):
     """Uses up the whole daily budget on the first call."""
 
-    provider = "spend"
+    provider = "fake"
 
     def __init__(self, budget: MemoryTokenBudget) -> None:
         self.budget = budget
         self.calls = 0
 
     def classify(
-        self, request: ClassificationRequest, *, errors: Sequence[str] = ()
+        self,
+        request: ClassificationRequest,
+        *,
+        errors: Sequence[str] = (),
+        decision: str | None = None,
     ) -> LLMResponse:
         self.budget.check()
         self.calls += 1
@@ -113,14 +124,18 @@ class Spend(LLMClient):
 
 
 class CancelAfterFirst(LLMClient):
-    provider = "cancel"
+    provider = "fake"
 
     def __init__(self, session: Session) -> None:
         self.session = session
         self.calls = 0
 
     def classify(
-        self, request: ClassificationRequest, *, errors: Sequence[str] = ()
+        self,
+        request: ClassificationRequest,
+        *,
+        errors: Sequence[str] = (),
+        decision: str | None = None,
     ) -> LLMResponse:
         self.calls += 1
         if self.calls == 1:
@@ -132,7 +147,7 @@ class CancelAfterFirst(LLMClient):
 
 
 class Blocking(LLMClient):
-    provider = "blocking"
+    provider = "fake"
 
     def __init__(self, parties: int) -> None:
         self.barrier = Barrier(parties)
@@ -141,7 +156,11 @@ class Blocking(LLMClient):
         self._in_flight = 0
 
     def classify(
-        self, request: ClassificationRequest, *, errors: Sequence[str] = ()
+        self,
+        request: ClassificationRequest,
+        *,
+        errors: Sequence[str] = (),
+        decision: str | None = None,
     ) -> LLMResponse:
         with self.lock:
             self._in_flight += 1
@@ -192,15 +211,11 @@ def test_reprocess_estimate_counts_both_threads_without_calling_the_model(
 ) -> None:
     two_quotes(db_session)
 
-    estimate = estimate_reprocess(
-        db_session, start=START, end=END, effective=None, policy=POLICY, limits=limits()
-    )
+    estimate = estimate_reprocess(db_session, start=START, end=END, effective=None, limits=limits())
 
     assert estimate.conversations == 2
     assert estimate.tokens > 0
-    again = estimate_reprocess(
-        db_session, start=START, end=END, effective=None, policy=POLICY, limits=limits()
-    )
+    again = estimate_reprocess(db_session, start=START, end=END, effective=None, limits=limits())
     assert again == estimate
 
 
@@ -213,7 +228,6 @@ def test_an_oversized_reprocess_is_rejected_before_any_call(db_session: Session)
         end=END,
         client=Exploding(),
         effective=None,
-        policy=POLICY,
         limits=limits(batch_size=1),
     )
 
@@ -233,7 +247,6 @@ def test_reprocess_stops_when_the_daily_budget_runs_out(db_session: Session) -> 
         end=END,
         client=client,
         effective=None,
-        policy=POLICY,
         limits=limits(),
         budget=budget,
     )
@@ -248,13 +261,17 @@ def test_reprocess_range_stops_on_the_token_limit_too(db_session: Session) -> No
     two_quotes(db_session)
 
     class LimitOnSecond(LLMClient):
-        provider = "limit"
+        provider = "fake"
 
         def __init__(self) -> None:
             self.calls = 0
 
         def classify(
-            self, request: ClassificationRequest, *, errors: Sequence[str] = ()
+            self,
+            request: ClassificationRequest,
+            *,
+            errors: Sequence[str] = (),
+            decision: str | None = None,
         ) -> LLMResponse:
             self.calls += 1
             if self.calls == 2:
@@ -262,9 +279,7 @@ def test_reprocess_range_stops_on_the_token_limit_too(db_session: Session) -> No
             return FakeLLM().classify(request)
 
     client = LimitOnSecond()
-    proposals = reprocess_range(
-        db_session, start=START, end=END, client=client, effective=None, policy=POLICY
-    )
+    proposals = reprocess_range(db_session, start=START, end=END, client=client, effective=None)
 
     assert client.calls == 2
     assert len(proposals) == 1
@@ -280,7 +295,6 @@ def test_a_running_reprocess_can_be_cancelled_between_calls(db_session: Session)
         end=END,
         client=client,
         effective=None,
-        policy=POLICY,
         limits=limits(concurrency=1),
     )
 
@@ -299,7 +313,6 @@ def test_model_calls_stay_within_the_concurrency_cap(db_session: Session) -> Non
         end=END,
         client=client,
         effective=None,
-        policy=POLICY,
         limits=limits(concurrency=2),
     )
 
@@ -310,7 +323,7 @@ def test_model_calls_stay_within_the_concurrency_cap(db_session: Session) -> Non
 
 def test_reprocess_keeps_the_current_result_and_does_not_send(db_session: Session) -> None:
     (thread_id,) = prepare(db_session, msg("<q1@x>", at(2, 10), body_text="Please send a quote."))
-    classify_threads(db_session, [thread_id], client=Recorder(VALID), policy=POLICY)
+    classify_local(db_session, [thread_id], client=Recorder(VALID))
     kept = classification(db_session, thread_id).summary_en
 
     job = run_reprocess(
@@ -319,7 +332,6 @@ def test_reprocess_keeps_the_current_result_and_does_not_send(db_session: Sessio
         end=END,
         client=FakeLLM(),
         effective=None,
-        policy=POLICY,
         limits=limits(),
     )
 
@@ -340,7 +352,6 @@ def test_cancel_is_refused_once_the_job_is_not_running(db_session: Session) -> N
         end=END,
         client=Exploding(),
         effective=None,
-        policy=POLICY,
         limits=limits(batch_size=1),
     )
 

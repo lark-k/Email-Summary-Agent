@@ -14,8 +14,6 @@ from app.models.enums import CategoryCode, Signal
 
 MailSourceKind = Literal["file", "gmail"]
 LLMProviderKind = Literal["fake", "openai"]
-ClassifierProviderKind = Literal["fake", "jev"]
-EmbeddingProviderKind = Literal["none", "fake", "openai"]
 EmailSenderKind = Literal["file", "gmail"]
 AuthModeKind = Literal["dev", "google"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
@@ -38,11 +36,6 @@ class Settings(BaseSettings):
 
     mail_source: MailSourceKind = "file"
     llm_provider: LLMProviderKind = "fake"
-    # Category probabilities. `fake` stays on this machine. `jev` calls TypeSafe.
-    # Local runs and tests use `fake`; a deployment sets `jev`.
-    classifier_provider: ClassifierProviderKind = "fake"
-    # Recorded in the effective configuration. `fake` runs record `fake-keywords` instead.
-    classifier_model: str = "jev-1.14.0"
     # A local installation with the trained bundles uses both workflows by default.
     # Keep the offline demo usable without the optional inference service.
     classification_url: str = ""
@@ -131,18 +124,13 @@ class Settings(BaseSettings):
     # Body cleaning rules (TOML); the bundled `app/pipeline/cleaning_rules.toml` when unset.
     cleaning_rules_file: Path | None = None
 
-    # Retention in days: mail bodies, example texts, held-out evaluation snapshots, delivery
+    # Retention in days: mail bodies, held-out evaluation snapshots, delivery
     # and job logs, admin audit records. The daily retention job applies them.
     body_retention_days: int = Field(default=90, ge=1, le=MAX_RETENTION_DAYS)
-    example_retention_days: int = Field(default=90, ge=1, le=MAX_RETENTION_DAYS)
     eval_retention_days: int = Field(default=180, ge=1, le=MAX_RETENTION_DAYS)
     log_retention_days: int = Field(default=365, ge=1, le=MAX_RETENTION_DAYS)
     audit_retention_days: int = Field(default=730, ge=1, le=MAX_RETENTION_DAYS)
 
-    # TypeSafe Jev, used when `CLASSIFIER_PROVIDER=jev`. The key is never copied
-    # into an effective configuration. The endpoint is `<TYPESAFE_BASE_URL>/v1/systemone`.
-    typesafe_base_url: str = "https://api.typesafe.ai"
-    typesafe_api_key: SecretStr | None = None
     # OpenAI-compatible model service, used when `LLM_PROVIDER=openai`. The chat
     # completions endpoint is `<LLM_BASE_URL>/chat/completions`.
     llm_base_url: str = "https://api.deepseek.com"
@@ -167,32 +155,16 @@ class Settings(BaseSettings):
     # when unset.
     llm_prompt_file: Path | None = None
 
-    # Minimal example content. Each revision records the exact generation policy.
-    example_redact_email: bool = True
-    example_redact_phone: bool = True
-    example_redact_account: bool = True
-    example_redact_order: bool = True
-    example_max_chars: int = Field(default=2000, ge=100, le=10000)
-    example_max_messages: int = Field(default=3, ge=1, le=10)
-    # Full-text retrieval from the activated example set. Copied into new snapshots.
-    example_retrieval_limit: int = Field(default=5, ge=1, le=20)
-    example_retrieval_min_score: float = Field(default=0.4, ge=0.0, le=1.0)
-    example_retrieval_per_category: int = Field(default=2, ge=1, le=10)
-    example_retrieval_pool: int = Field(default=40, ge=1, le=200)
-    # Vector retrieval. `none` keeps full-text search. The key is never written into a snapshot.
-    embedding_provider: EmbeddingProviderKind = "none"
-    embedding_base_url: str = "https://api.openai.com/v1"
-    embedding_api_key: SecretStr | None = None
-    embedding_model: str = "text-embedding-3-small"
-    embedding_timeout_seconds: float = Field(default=30.0, gt=0)
-    embedding_interval_minutes: int = Field(default=5, ge=1, le=1440)
+    # Bound the cleaned customer text frozen in each evaluation case.
+    eval_max_chars: int = Field(default=2000, ge=100, le=10000)
+    eval_max_messages: int = Field(default=3, ge=1, le=10)
     # Release gate. Classification metrics wait until every expected category has this
     # many held-out cases; fewer cases require a person to sign. Drops are fractions.
     eval_min_cases_per_category: int = Field(default=20, ge=1, le=10000)
     eval_macro_f1_drop: float = Field(default=0.01, ge=0.0, le=1.0)
     eval_recall_drop: float = Field(default=0.03, ge=0.0, le=1.0)
 
-    # Daily deterministic mining, counting distinct confirmed example-purpose threads.
+    # Daily deterministic mining, counting distinct confirmed training threads.
     suggestion_lookback_days: int = Field(default=30, ge=1, le=365)
     suggestion_min_support: int = Field(default=3, ge=2, le=1000)
     suggestion_min_agreement: float = Field(default=0.8, gt=0.5, le=1)
@@ -302,7 +274,6 @@ class Settings(BaseSettings):
         "cleaning_rules_file",
         "llm_prompt_file",
         "llm_api_key",
-        "typesafe_api_key",
         "mail_import_dir",
         "google_service_account_file",
         "google_client_secret",
@@ -316,7 +287,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("llm_base_url", "typesafe_base_url", "console_base_url")
+    @field_validator("llm_base_url", "console_base_url")
     @classmethod
     def _check_base_url(cls, value: str) -> str:
         url = value.strip().rstrip("/")

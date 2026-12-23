@@ -6,18 +6,18 @@ from sqlalchemy.exc import IntegrityError
 
 from app.learning.batch import BatchLimits
 from app.learning.reprocess import run_reprocess
-from app.llm import FakeClassifier, FakeLLM, TokenLimitExceeded
+from app.llm import FakeLLM, TokenLimitExceeded
 from app.models import ModelPrediction, ReprocessProposal
-from app.pipeline.classify import ClassificationPolicy, classify_threads
+from app.pipeline.classify import ClassificationPolicy
 from app.pipeline.predictions import prediction_history
-from tests.test_classify import VALID, Recorder, prepare, quote
+from tests.test_classify import VALID, Recorder, classify_local, prepare, quote
 from tests.test_reprocess import END, START
 from tests.test_threads import at, msg, reply
 
 
 def test_predictions_are_insert_only_even_outside_the_orm(db_session):
     (tid,) = prepare(db_session, quote())
-    classify_threads(db_session, [tid], client=Recorder(VALID), policy=ClassificationPolicy())
+    classify_local(db_session, [tid], client=Recorder(VALID), policy=ClassificationPolicy())
     for statement in (
         "UPDATE model_prediction SET predicted_category = 'demo'",
         "DELETE FROM model_prediction",
@@ -28,22 +28,22 @@ def test_predictions_are_insert_only_even_outside_the_orm(db_session):
             db_session.begin_nested(),
         ):
             db_session.execute(text(statement))
-    (row,) = prediction_history(db_session, tid)
-    assert row.model_version == "recorder-1" and row.predicted_category == "quote_new"
-    assert row.confidence == 0.9 and row.scores == {"quote_new": 0.9}
+    row, license_row = prediction_history(db_session, tid)
+    assert row.provider == license_row.provider == "fake"
+    assert row.model_version == "fake-keywords" and row.predicted_category == "quote_new"
+    assert row.confidence == row.scores["quote_new"] == 0.9
+    assert license_row.workflow == "license" and license_row.predicted_category == "unclassified"
 
 
 def test_late_thread_merge_keeps_both_original_predictions(db_session):
     ids = prepare(db_session, quote(), msg("<d@x>", at(2, 11), body_text="Book a demo."))
-    classify_threads(
+    classify_local(
         db_session,
         ids,
         client=FakeLLM(),
-        classifier=FakeClassifier(),
-        policy=ClassificationPolicy(),
     )
     old = list(db_session.scalars(select(ModelPrediction).order_by(ModelPrediction.id)))
-    assert len(old) == 2 and all(len(row.scores) > 1 for row in old)
+    assert len(old) == 4 and all(len(row.scores) > 1 for row in old)
     (merged,) = prepare(
         db_session, reply("<bridge@x>", at(4, 9), "<q@x>", "<d@x>", body_text="Joining threads")
     )
@@ -69,11 +69,12 @@ def test_concurrent_budget_refusal_does_not_move_a_prediction_to_another_thread(
         end=END,
         client=Limited(),
         effective=None,
-        policy=ClassificationPolicy(),
         limits=BatchLimits(10, 2, 1024),
     )
     assert job.status == "budget_exhausted" and job.processed_count == 1
-    assert not prediction_history(db_session, blocked)
-    (prediction,) = prediction_history(db_session, other)
-    assert prediction.batch_job_id == job.id and prediction.predicted_category == "demo"
+    for thread_id in (blocked, other):
+        platform, license_row = prediction_history(db_session, thread_id)
+        assert platform.batch_job_id == license_row.batch_job_id == job.id
+        assert platform.predicted_category == ("demo" if thread_id == other else "quote_new")
+        assert license_row.workflow == "license"
     assert db_session.scalars(select(ReprocessProposal)).one().thread_id == other

@@ -211,9 +211,7 @@ describe('thread detail page', () => {
     expect(within(config).getByText('3f9a1c0e7b2d…')).toBeInTheDocument();
     expect(within(config).getByText('Snapshot #4')).toBeInTheDocument();
 
-    expect(
-      within(region('Reference examples')).getByText(/once example retrieval is turned on/),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Reference examples' })).not.toBeInTheDocument();
     expect(within(region('Timeline')).getByText('First message')).toBeInTheDocument();
   });
 
@@ -324,17 +322,6 @@ describe('thread detail page', () => {
             review_reasons: ['low_confidence'],
             locked_fields: ['category'],
             source: 'annotation_override',
-            examples_used: [
-              {
-                example_id: 12,
-                example_set_version_id: 3,
-                method: 'fulltext',
-                score: 0.82,
-                category: 'quote_extend',
-                category_name: 'Quote( Extend)',
-                subject: 'Renewal for 50 seats',
-              },
-            ],
           },
           messages: [
             message({ locked_fields: ['cleaned_body'], result_source: 'annotation_override' }),
@@ -351,12 +338,6 @@ describe('thread detail page', () => {
     expect(within(model).getByLabelText('Locked')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Confidence 41%' })).toBeInTheDocument();
     expect(within(messageCard('Nina Buyer')).getByText('Corrected')).toBeInTheDocument();
-
-    const examples = region('Reference examples');
-    expect(within(examples).getByText('Example #12')).toBeInTheDocument();
-    expect(within(examples).getByText('fulltext · Set v3')).toBeInTheDocument();
-    expect(within(examples).getByText('Quote( Extend) · Renewal for 50 seats')).toBeInTheDocument();
-    expect(within(examples).getByText('0.82')).toBeInTheDocument();
   });
 
   it('waits for classification and says when the body is past retention', async () => {

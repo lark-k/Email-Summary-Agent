@@ -93,7 +93,7 @@ def invalidate_confirmations(
     user_id: int | None = None,
     labels_only: bool = False,
 ) -> None:
-    """Disable use by future examples/evaluations while retaining every decision's history.
+    """Disable use by future training/evaluation while retaining every decision's history.
 
     Callers already hold the isolation lock, acquired before any row locks. M2 consumers
     must reference the confirmation id and require it to remain active.
@@ -118,7 +118,3 @@ def invalidate_confirmations(
         annotation.confirmation_status = "pending"
         annotation.purpose = None
     session.flush()
-    if rows and not labels_only:
-        from app.learning.examples import refresh_candidate
-
-        refresh_candidate(session, user_id=user_id)

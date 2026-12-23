@@ -6,7 +6,6 @@ from sqlalchemy import ColumnElement, Select, and_, false, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.admin.common import kept_customer_mail
-from app.learning.operations import thread_disagreements
 from app.models import Classification, LicenseDecision, Message, Thread, in_unknown_group
 from app.models.enums import ReviewReason
 
@@ -21,7 +20,6 @@ class QueueReason(StrEnum):
     INVALID_OUTPUT = "invalid_output"
     LOW_CONFIDENCE = "low_confidence"
     UNCLASSIFIED = "unclassified"
-    EXAMPLE_DISAGREEMENT = "example_disagreement"
     POSSIBLE_MARKETING = "possible_marketing"
     UNKNOWN_GROUP = "unknown_group"
     RESTRICTED = "restricted"
@@ -37,9 +35,7 @@ def _unlocked(field: str) -> ColumnElement[bool]:
     return ~func.coalesce(Classification.locked_fields.contains([field]), false())
 
 
-def _conditions(
-    unclassified_id: int, disagreements: dict[int, float]
-) -> dict[QueueReason, ColumnElement[bool]]:
+def _conditions(unclassified_id: int) -> dict[QueueReason, ColumnElement[bool]]:
     in_unknown = select(Message.thread_id).where(
         *kept_customer_mail(None, None),
         in_unknown_group(),
@@ -71,9 +67,6 @@ def _conditions(
         ),
         QueueReason.UNKNOWN_GROUP: Thread.id.in_(in_unknown),
         QueueReason.RESTRICTED: _flagged(ReviewReason.RESTRICTED),
-        QueueReason.EXAMPLE_DISAGREEMENT: (
-            Thread.id.in_(disagreements) if disagreements else false()
-        ),
         QueueReason.LOW_MATCH_SAMPLE: sample,
     }
 
@@ -83,8 +76,7 @@ class ReviewSet:
 
     def __init__(self, session: Session, unclassified_id: int, *scope: ColumnElement[bool]):
         scope = (Thread.last_customer_message_at.is_not(None), *scope)
-        self.disagreements = thread_disagreements(session, *scope)
-        conditions = _conditions(unclassified_id, self.disagreements)
+        conditions = _conditions(unclassified_id)
         flags = (
             select(Thread.id, *[condition.label(r) for r, condition in conditions.items()])
             .outerjoin(Classification, Classification.thread_id == Thread.id)

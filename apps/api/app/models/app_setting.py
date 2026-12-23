@@ -9,7 +9,6 @@ from app.models.base import Base, TimestampMixin
 SETTINGS_ROW_ID = 1
 RETENTION_FIELDS = (
     "body_retention_days",
-    "example_retention_days",
     "eval_retention_days",
     "log_retention_days",
     "audit_retention_days",
@@ -32,15 +31,13 @@ class AppSetting(TimestampMixin, Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
-    # Null inherits the installed defaults. An empty object preserves a rollback
-    # to a historical snapshot that explicitly used the old classifier.
+    # Null inherits the deployment defaults.
     workflows: Mapped[dict[str, Any] | None]
     # Stored lowercase.
     company_domains: Mapped[list[str] | None]
     # Local time in `TIMEZONE`.
     digest_send_time: Mapped[time | None]
     body_retention_days: Mapped[int | None]
-    example_retention_days: Mapped[int | None]
     eval_retention_days: Mapped[int | None]
     log_retention_days: Mapped[int | None]
     audit_retention_days: Mapped[int | None]

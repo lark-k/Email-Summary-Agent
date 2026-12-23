@@ -13,7 +13,6 @@ export const QUEUE_REASONS = [
   'low_confidence',
   'unclassified',
   'invalid_output',
-  'example_disagreement',
   'possible_marketing',
   'unknown_group',
   'restricted',

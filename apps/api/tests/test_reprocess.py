@@ -8,33 +8,34 @@ from app.learning.batch import classify_one
 from app.learning.reprocess import apply_proposal, reprocess_range
 from app.llm import (
     CategoryInput,
-    CategoryProbabilities,
     ClassificationRequest,
-    FakeClassifier,
     MessageInput,
 )
-from app.llm.classifier import Classifier
 from app.models import Category, Classification, Message
-from app.pipeline.classify import ClassificationPolicy, classify_threads
-from tests.test_classify import VALID, Recorder, classification, prepare, quote
+from tests.test_classify import (
+    VALID,
+    Recorder,
+    classification,
+    classify_local,
+    prepare,
+    quote,
+    set_platform,
+)
 
 START = datetime(2026, 11, 1, tzinfo=ZoneInfo("Asia/Shanghai"))
 END = datetime(2026, 11, 30, tzinfo=ZoneInfo("Asia/Shanghai"))
-POLICY = ClassificationPolicy()
 
 
 def test_reprocess_bypasses_the_cache_and_waits_for_confirmation(db_session: Session) -> None:
     (thread_id,) = prepare(db_session, quote())
     client = Recorder(VALID, {**VALID, "summary_en": "A different summary."})
 
-    classify_threads(db_session, [thread_id], client=client, policy=POLICY)
+    classify_local(db_session, [thread_id], client=client)
     assert len(client.requests) == 1
-    classify_threads(db_session, [thread_id], client=client, policy=POLICY)
+    classify_local(db_session, [thread_id], client=client)
     assert len(client.requests) == 1
 
-    (proposal,) = reprocess_range(
-        db_session, start=START, end=END, client=client, effective=None, policy=POLICY
-    )
+    (proposal,) = reprocess_range(db_session, start=START, end=END, client=client, effective=None)
 
     assert len(client.requests) == 2
     current = classification(db_session, thread_id)
@@ -51,17 +52,16 @@ def test_reprocess_bypasses_the_cache_and_waits_for_confirmation(db_session: Ses
     assert classification(db_session, thread_id).summary_en == "A different summary."
 
 
-def test_a_locked_category_is_shown_and_kept(db_session: Session) -> None:
+def test_a_locked_category_is_shown_and_kept(db_session: Session, monkeypatch) -> None:
     (thread_id,) = prepare(db_session, quote())
-    classify_threads(db_session, [thread_id], client=Recorder(VALID), policy=POLICY)
+    classify_local(db_session, [thread_id], client=Recorder(VALID))
     row = classification(db_session, thread_id)
     row.locked_fields = ["category"]
     kept = row.category_id
+    set_platform(monkeypatch, {"demo": 0.8, "quote_new": 0.2})
     client = Recorder({**VALID, "category": "demo", "summary_en": "Now a demo."})
 
-    (proposal,) = reprocess_range(
-        db_session, start=START, end=END, client=client, effective=None, policy=POLICY
-    )
+    (proposal,) = reprocess_range(db_session, start=START, end=END, client=client, effective=None)
 
     by_field = {item["field"]: item for item in proposal.diff}
     assert by_field["category"]["locked"] is True
@@ -77,10 +77,7 @@ def test_a_locked_category_is_shown_and_kept(db_session: Session) -> None:
 
 def test_live_reprocess_and_eval_share_the_fake_probabilities(db_session: Session) -> None:
     (thread_id,) = prepare(db_session, quote())
-    classifier = FakeClassifier()
-    classify_threads(
-        db_session, [thread_id], client=Recorder(VALID), policy=POLICY, classifier=classifier
-    )
+    classify_local(db_session, [thread_id], client=Recorder(VALID))
     live = classification(db_session, thread_id)
     message = db_session.scalar(select(Message).where(Message.thread_id == thread_id))
     assert message is not None
@@ -91,8 +88,6 @@ def test_live_reprocess_and_eval_share_the_fake_probabilities(db_session: Sessio
         end=END,
         client=Recorder(VALID),
         effective=None,
-        policy=POLICY,
-        classifier=classifier,
     )
     evaluated = classify_one(
         Recorder(VALID),
@@ -110,8 +105,6 @@ def test_live_reprocess_and_eval_share_the_fake_probabilities(db_session: Sessio
                 for row in db_session.scalars(select(Category).order_by(Category.sort_order))
             ),
         ),
-        classifier=classifier,
-        policy=POLICY,
     )
 
     assert proposal.proposed["category_scores"] == live.category_scores
@@ -120,30 +113,17 @@ def test_live_reprocess_and_eval_share_the_fake_probabilities(db_session: Sessio
     assert evaluated.output is not None and evaluated.output.category == "quote_new"
 
 
-class Different(Classifier):
-    provider = "fixed"
-
-    def distribute(self, request: ClassificationRequest) -> CategoryProbabilities:
-        return CategoryProbabilities(
-            probabilities={"demo": 0.8, "quote_new": 0.2},
-            fits=0.9,
-            is_marketing=False,
-            model="fixed",
-        )
-
-
-def test_a_locked_category_keeps_its_scores(db_session: Session) -> None:
+def test_a_locked_category_keeps_its_scores(db_session: Session, monkeypatch) -> None:
     (thread_id,) = prepare(db_session, quote())
-    classify_threads(
+    classify_local(
         db_session,
         [thread_id],
         client=Recorder(VALID),
-        policy=POLICY,
-        classifier=FakeClassifier(),
     )
     row = classification(db_session, thread_id)
     kept_scores = list(row.category_scores)
     kept_id = row.category_id
+    set_platform(monkeypatch, {"demo": 0.8, "quote_new": 0.2})
     row.locked_fields = ["category"]
     row.confidence = None
     db_session.flush()
@@ -154,8 +134,6 @@ def test_a_locked_category_keeps_its_scores(db_session: Session) -> None:
         end=END,
         client=Recorder(VALID | {"summary_en": "Now a demo."}),
         effective=None,
-        policy=POLICY,
-        classifier=Different(),
     )
     by_field = {item["field"]: item for item in proposal.diff}
     assert by_field["category"]["locked"] is True

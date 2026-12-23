@@ -7,9 +7,9 @@ from sqlalchemy.orm import Session
 from structlog.testing import capture_logs
 
 from app.core.config import Settings
+from app.learning.configs import active_config, ensure_active, save_snapshot, working_snapshot
 from app.llm import (
     ClassificationRequest,
-    Classifier,
     ClassifierError,
     FakeLLM,
     LLMClient,
@@ -45,7 +45,7 @@ Answer = Callable[[ClassificationRequest], dict[str, Any]] | dict[str, Any] | Ex
 class Recorder(LLMClient):
     """Answers with FakeLLM unless told otherwise and keeps every request."""
 
-    provider = "recorder"
+    provider = "fake"
 
     def __init__(self, *answers: Answer) -> None:
         self.answers = list(answers)
@@ -95,8 +95,18 @@ def category_code(session: Session, row: Classification) -> str:
     return session.get_one(Category, row.category_id).code
 
 
+def classify_local(
+    session: Session, ids: list[int], *, client: LLMClient, policy: ClassificationPolicy = POLICY
+) -> Any:
+    # A stand-alone classification should not activate other working-copy settings.
+    effective = active_config(session) or save_snapshot(
+        session, working_snapshot(session, Settings(_env_file=None))
+    )
+    return classify_threads(session, ids, client=client, policy=policy, effective=effective)
+
+
 def run(session: Session, client: LLMClient, policy: ClassificationPolicy = POLICY) -> Any:
-    return classify_threads(session, all_threads(session), client=client, policy=policy)
+    return classify_local(session, all_threads(session), client=client, policy=policy)
 
 
 def quote(**overrides: Any) -> Any:
@@ -105,47 +115,48 @@ def quote(**overrides: Any) -> Any:
     )
 
 
-class BrokenClassifier(Classifier):
-    provider = "jev"
+def set_platform(
+    monkeypatch: pytest.MonkeyPatch,
+    scores: dict[str, float] | None,
+    fit: float = 1.0,
+    *,
+    marketing: bool = False,
+) -> None:
+    """Stub only the platform adapter. Keep the actual workflow, policy and summary."""
+    from app.pipeline import workflows
 
-    def distribute(self, request: ClassificationRequest) -> Any:
-        raise ClassifierError("http_401")
+    infer = workflows.infer
 
+    def predict(task, model, client, request, shortlist):
+        if task != "platform":
+            return infer(task, model, client, request, shortlist)
+        if scores is None:
+            raise ClassifierError("unavailable")
+        return {
+            "provider": "llm",
+            "model": "fixture",
+            "code": max(scores, key=scores.get),
+            "fit": fit,
+            "scores": scores,
+            "is_marketing": marketing,
+        }, TokenUsage()
 
-class FixedClassifier(Classifier):
-    provider = "fixed"
-
-    def __init__(
-        self, probabilities: dict[str, float], fits: float, marketing: bool = False
-    ) -> None:
-        self.probabilities = probabilities
-        self.fits = fits
-        self.marketing = marketing
-
-    def distribute(self, request: ClassificationRequest) -> Any:
-        from app.llm import CategoryProbabilities
-
-        return CategoryProbabilities(
-            probabilities=self.probabilities,
-            fits=self.fits,
-            is_marketing=self.marketing,
-            model="fixed",
-        )
+    monkeypatch.setattr(workflows, "infer", predict)
 
 
 class TestClassifierDecision:
-    def test_close_categories_keep_the_leader_and_need_review(self, db_session: Session) -> None:
+    def test_close_categories_keep_the_leader_and_need_review(
+        self, db_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         (thread_id,) = prepare(db_session, quote())
         client = Recorder(VALID)
 
-        report = classify_threads(
+        set_platform(monkeypatch, {"quote_new": 0.46, "quote_extend": 0.41, "demo": 0.13}, 0.9)
+        report = classify_local(
             db_session,
             [thread_id],
             client=client,
             policy=POLICY,
-            classifier=FixedClassifier(
-                {"quote_new": 0.46, "quote_extend": 0.41, "demo": 0.13}, fits=0.9
-            ),
         )
 
         row = classification(db_session, thread_id)
@@ -158,15 +169,17 @@ class TestClassifierDecision:
         assert client.decisions == ["quote_new"]
         assert row.summary_en == "Wants a quote."
 
-    def test_a_poor_fit_is_unclassified(self, db_session: Session) -> None:
+    def test_a_poor_fit_is_unclassified(
+        self, db_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_platform(monkeypatch, {"quote_new": 0.8, "demo": 0.2}, 0.4)
         (thread_id,) = prepare(db_session, quote())
 
-        classify_threads(
+        classify_local(
             db_session,
             [thread_id],
             client=Recorder(VALID),
             policy=POLICY,
-            classifier=FixedClassifier({"quote_new": 0.8, "demo": 0.2}, fits=0.4),
         )
 
         row = classification(db_session, thread_id)
@@ -174,15 +187,17 @@ class TestClassifierDecision:
         assert row.confidence == 0.8
         assert row.review_reasons == ["low_confidence"]
 
-    def test_a_clear_winner_is_accepted(self, db_session: Session) -> None:
+    def test_a_clear_winner_is_accepted(
+        self, db_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_platform(monkeypatch, {"demo": 0.08, "quote_new": 0.92}, 0.95)
         (thread_id,) = prepare(db_session, quote())
 
-        classify_threads(
+        classify_local(
             db_session,
             [thread_id],
             client=Recorder(VALID),
             policy=POLICY,
-            classifier=FixedClassifier({"demo": 0.08, "quote_new": 0.92}, fits=0.95),
         )
 
         row = classification(db_session, thread_id)
@@ -191,14 +206,16 @@ class TestClassifierDecision:
         assert row.needs_review is False
         assert [item["code"] for item in row.category_scores] == ["quote_new", "demo"]
 
-    def test_a_locked_category_keeps_its_scores(self, db_session: Session) -> None:
+    def test_a_locked_category_keeps_its_scores(
+        self, db_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_platform(monkeypatch, {"quote_new": 0.9, "demo": 0.1}, 0.9)
         (thread_id,) = prepare(db_session, quote())
-        classify_threads(
+        classify_local(
             db_session,
             [thread_id],
             client=Recorder(VALID),
             policy=POLICY,
-            classifier=FixedClassifier({"quote_new": 0.9, "demo": 0.1}, fits=0.9),
         )
         row = classification(db_session, thread_id)
         kept = list(row.category_scores)
@@ -208,12 +225,11 @@ class TestClassifierDecision:
         db_session.flush()
         prepare(db_session, reply("<f@x>", at(2, 11), "<q@x>", body_text="Any update?"))
 
-        classify_threads(
+        classify_local(
             db_session,
             [thread_id],
             client=Recorder(VALID | {"summary_zh": "新的摘要。"}),
             policy=POLICY,
-            classifier=FixedClassifier({"invoice_new": 0.7, "demo": 0.3}, fits=0.2),
         )
 
         row = classification(db_session, thread_id)
@@ -224,16 +240,18 @@ class TestClassifierDecision:
 
 
 class TestClassifierFailure:
-    def test_a_failed_classifier_does_not_ask_the_language_model(self, db_session: Session) -> None:
+    def test_a_failed_classifier_does_not_ask_the_language_model(
+        self, db_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_platform(monkeypatch, None)
         (thread_id,) = prepare(db_session, quote())
         client = Recorder()
 
-        report = classify_threads(
+        report = classify_local(
             db_session,
             [thread_id],
             client=client,
             policy=POLICY,
-            classifier=BrokenClassifier(),
         )
 
         assert report.failed == 1
@@ -447,16 +465,17 @@ class TestReview:
         self, db_session: Session, threshold: float, review: bool
     ) -> None:
         (thread_id,) = prepare(db_session, quote())
-        policy = ClassificationPolicy(thresholds={CategoryCode.QUOTE_NEW: threshold})
+        ensure_active(
+            db_session, Settings(_env_file=None, low_confidence_overrides={"quote_new": threshold})
+        )
 
-        run(db_session, Recorder(VALID), policy)
+        run(db_session, Recorder(VALID))
 
         assert classification(db_session, thread_id).needs_review is review
 
     def test_model_marketing_is_reviewed_not_excluded(self, db_session: Session) -> None:
-        (thread_id,) = prepare(db_session, quote())
-
-        run(db_session, Recorder(VALID | {"is_marketing": True}))
+        (thread_id,) = prepare(db_session, quote(body_text="Join our webinar about prices."))
+        run(db_session, Recorder(VALID))
 
         row = classification(db_session, thread_id)
         assert row.is_marketing is True
@@ -464,33 +483,39 @@ class TestReview:
         assert (row.needs_review, row.review_reasons) == (True, ["possible_marketing"])
         assert db_session.scalar(select(func.count()).select_from(Exclusion)) == 0
 
-    def test_reasons_add_up(self, db_session: Session) -> None:
+    def test_reasons_add_up(self, db_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         (thread_id,) = prepare(db_session, quote())
-        run(db_session, Recorder(VALID | {"is_marketing": True, "confidence": 0.3}))
+        set_platform(monkeypatch, {"quote_new": 0.3}, marketing=True)
+        run(db_session, Recorder(VALID))
         assert classification(db_session, thread_id).review_reasons == [
             "low_confidence",
             "possible_marketing",
         ]
 
-    def test_invalid_output_is_unclassified_and_not_retried_later(
+    def test_invalid_summary_keeps_platform_result_and_is_not_retried_later(
         self, db_session: Session
     ) -> None:
         (thread_id,) = prepare(db_session, quote())
-        bad = VALID | {"category": "Quote New"}
+        bad = VALID | {"summary_en": None}
 
         report = run(db_session, Recorder(bad, bad))
 
         row = classification(db_session, thread_id)
-        assert category_code(db_session, row) == "unclassified"
-        assert (row.confidence, row.summary_en, row.signals) == (None, None, [])
+        assert category_code(db_session, row) == "quote_new"
+        assert (row.confidence, row.summary_en, row.signals) == (0.9, None, [])
         assert (row.needs_review, row.review_reasons) == (True, ["invalid_output"])
         assert report.by_review_reason == {"invalid_output": 1}
         client = Recorder()
         assert run(db_session, client).cached == 1 and client.requests == []
 
-    def test_review_is_cleared_by_a_good_reclassification(self, db_session: Session) -> None:
+    def test_review_is_cleared_by_a_good_reclassification(
+        self, db_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         (thread_id,) = prepare(db_session, quote())
-        run(db_session, Recorder(VALID | {"confidence": 0.3}))
+        set_platform(monkeypatch, {"quote_new": 0.3})
+        run(db_session, Recorder(VALID))
+        assert classification(db_session, thread_id).needs_review
+        set_platform(monkeypatch, {"quote_new": 0.9})
         prepare(db_session, reply("<f@x>", at(2, 11), "<q@x>", body_text="Any update?"))
 
         run(db_session, Recorder(VALID))
@@ -535,22 +560,21 @@ class TestServiceErrors:
 
         assert (report.failed, report.classified) == (1, 1)
         assert report.thread_ids == [second]
-        assert {"event": "classification_failed", "thread_id": first, "log_level": "warning"} in (
-            logs
-        )
+        assert any(log["event"] == "platform_failed" and log["thread_id"] == first for log in logs)
         client = Recorder()
         assert run(db_session, client).classified == 1
         assert len(client.requests) == 1
 
-    def test_token_limit_stops_the_run(self, db_session: Session) -> None:
+    def test_token_limit_does_not_block_independent_predictions(self, db_session: Session) -> None:
         prepare(db_session, quote(), msg("<d@x>", at(2, 11), subject="Demo please", body_text="Hi"))
         client = Recorder(TokenLimitExceeded("limit"))
 
         report = run(db_session, client)
 
         assert report.budget_exhausted
-        assert (report.classified, report.failed, len(client.requests)) == (0, 0, 1)
-        assert db_session.scalar(select(func.count()).select_from(Classification)) == 0
+        assert (report.classified, report.failed, len(client.requests)) == (1, 1, 2)
+        assert report.license_classified == 2
+        assert len(threads_to_classify(db_session)) == 1
 
 
 class TestPolicy:
@@ -567,4 +591,4 @@ class TestPolicy:
         assert policy.max_messages == 4
 
     def test_no_threads(self, db_session: Session) -> None:
-        assert classify_threads(db_session, [], client=Recorder(), policy=POLICY).checked == 0
+        assert classify_local(db_session, [], client=Recorder(), policy=POLICY).checked == 0

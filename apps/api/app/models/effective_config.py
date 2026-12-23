@@ -23,8 +23,6 @@ class EffectiveConfig(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     pipeline_version_id: Mapped[int] = mapped_column(ForeignKey("pipeline_version.id"))
-    # None denotes the initial empty set.
-    example_set_version_id: Mapped[int | None] = mapped_column(ForeignKey("example_set_version.id"))
     content_hash: Mapped[str] = mapped_column(String(64), unique=True)
     snapshot: Mapped[dict[str, Any]]
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))

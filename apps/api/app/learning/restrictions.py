@@ -1,4 +1,4 @@
-"""Mail that must stay with a person: no external model, examples or evaluation cases."""
+"""Mail that must stay with a person: no external model, training or evaluation cases."""
 
 from dataclasses import dataclass, field
 
@@ -52,7 +52,7 @@ class Restrictions:
 
 
 def ensure_allowed(session: Session, thread_id: int) -> None:
-    """Refuse example and evaluation use of a restricted thread."""
+    """Refuse training and evaluation use of a restricted thread."""
     thread = session.get(Thread, thread_id)
     if thread is None or not Restrictions.load(session).blocks(thread):
         return

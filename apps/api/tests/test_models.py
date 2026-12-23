@@ -114,7 +114,7 @@ class TestDefaults:
         row = db_session.execute(
             text(
                 "INSERT INTO classification (thread_id) VALUES (:thread_id) "
-                "RETURNING source, needs_review, locked_fields, signals, examples_used"
+                "RETURNING source, needs_review, locked_fields, signals"
             ),
             {"thread_id": thread_id},
         ).one()
@@ -127,7 +127,6 @@ class TestDefaults:
         assert row.needs_review is False
         assert row.locked_fields == []
         assert row.signals == []
-        assert row.examples_used == []
 
     def test_thread_and_results_defaults(self, db_session: Session) -> None:
         message = make_message()
@@ -140,7 +139,6 @@ class TestDefaults:
         assert classification.source is ResultSource.LIVE
         assert classification.needs_review is False
         assert classification.locked_fields == []
-        assert classification.examples_used == []
         assert classification.effective_config_id is None
         assert exclusion.source is ResultSource.LIVE
 

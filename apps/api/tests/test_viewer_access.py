@@ -24,8 +24,6 @@ REFUSED = (
     "/api/configs/history",
     "/api/suggestions",
     "/api/suggestions/1",
-    "/api/examples",
-    "/api/example-sets/1",
     "/api/evaluations",
     "/api/evaluations/comparison",
     "/api/evaluations/estimate?target=active",

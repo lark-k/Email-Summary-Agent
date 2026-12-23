@@ -128,18 +128,6 @@ export interface MessageDetail {
   exclusion: ExclusionInfo | null;
 }
 
-/** One retrieved example the prompt used. */
-export interface ExampleUsed {
-  example_id?: number;
-  example_set_version_id?: number;
-  method?: string;
-  score?: number;
-  category?: string;
-  category_name?: string;
-  subject?: string | null;
-  [key: string]: unknown;
-}
-
 export interface CategoryScore {
   code: string;
   probability: number;
@@ -156,7 +144,6 @@ export interface ClassificationDetail {
   locked_fields: string[];
   effective_config_hash: string | null;
   effective_config_id: number | null;
-  examples_used: ExampleUsed[];
   updated_at: string;
 }
 

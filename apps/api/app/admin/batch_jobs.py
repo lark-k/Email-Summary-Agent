@@ -44,7 +44,6 @@ class BatchJobInfo(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     effective_config_id: int | None
-    example_set_version_id: int | None
     eval_run_id: int | None
     created_by_id: int | None
     params: dict[str, Any]

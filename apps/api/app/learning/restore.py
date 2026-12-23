@@ -15,16 +15,13 @@ from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.learning.configs import json_value, working_snapshot
-from app.learning.diff import Change, set_members, snapshot_changes
-from app.learning.examples import eligible_query, working_example_set
+from app.learning.configs import json_value, runtime_snapshot, working_snapshot
+from app.learning.diff import Change, snapshot_changes
 from app.learning.suggestion_rules import apply_rule, rule_in_snapshot
-from app.llm.embedding import embedding_settings
 from app.models import (
     AppSetting,
     Category,
     EffectiveConfig,
-    Example,
     FilterEntry,
     MailGroup,
     MessageGroup,
@@ -53,30 +50,22 @@ def restore_working_copy(
     session: Session, settings: Settings, target: EffectiveConfig, *, user_id: int
 ) -> list[Change]:
     """Call under `lock_confirmation_changes`. Returns what still differs from `target`."""
-    snapshot = target.snapshot
+    snapshot = runtime_snapshot(target.snapshot)
     now = datetime.now(UTC)
     _company_domains(session, settings, snapshot["company_domains"])
     row = session.get(AppSetting, SETTINGS_ROW_ID)
-    if row is None and ("workflows" in snapshot or settings.classification_url):
+    if row is None:
         row = AppSetting(id=SETTINGS_ROW_ID)
         session.add(row)
-    if row is not None:
-        row.workflows = snapshot.get("workflows", {})
+    row.workflows = snapshot["workflows"]
     _categories(session, snapshot["pipeline"]["categories"], now)
     _groups(session, snapshot["groups"])
     _filters(session, settings, snapshot["filters"])
     _priorities(session, snapshot["priority"]["defaults"])
     _suggestions(session, settings, snapshot, user_id=user_id, now=now)
-    _examples(session, target.example_set_version_id, user_id=user_id, now=now)
     session.flush()
 
     working = working_snapshot(session, settings)
-    version = working_example_set(
-        session, user_id=user_id, keep_empty=target.example_set_version_id is not None
-    )
-    working["example_set_version_id"] = version.id if version is not None else None
-    if embedding_settings(settings) is None:
-        working["embedding"] = snapshot.get("embedding")
     unresolved = snapshot_changes(snapshot, working)
     logger.info(
         "working_copy_restored",
@@ -259,25 +248,3 @@ def _suggestions(
         row.revoked_by_id = None
         row.revoked_at = None
         row.revocation_note = None
-
-
-def _examples(session: Session, version_id: int | None, *, user_id: int, now: datetime) -> None:
-    """Enable the set's members and disable newer revisions that would replace them."""
-    members = set(set_members(session, version_id))
-    by_thread: dict[int, list[Example]] = {}
-    for example in session.scalars(
-        eligible_query()
-        .order_by(Example.id)
-        .with_for_update(of=Example)
-        .execution_options(populate_existing=True)
-    ):
-        by_thread.setdefault(example.thread_id, []).append(example)
-    for examples in by_thread.values():
-        member = next((e for e in reversed(examples) if e.id in members), None)
-        for example in examples:
-            if example is member:
-                example.disabled_at = None
-                example.disabled_by_id = None
-            elif example.disabled_at is None and (member is None or example.id > member.id):
-                example.disabled_at = now
-                example.disabled_by_id = user_id

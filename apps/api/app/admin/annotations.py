@@ -24,7 +24,6 @@ from app.learning.annotations import (
 )
 from app.learning.confirmations import confirm_annotations, withdraw_confirmation
 from app.learning.eval_cases import freeze_eval_case
-from app.learning.examples import generate_example
 from app.learning.isolation import Purpose
 from app.learning.operations import annotation_jsonl, export_parsing_case
 from app.models import (
@@ -392,8 +391,6 @@ def _confirm(
         )
         if row.purpose == "eval":
             freeze_eval_case(session, row.id, settings=settings, strict=False)
-        elif session.get_one(Annotation, row.annotation_id).field != "business_label":
-            generate_example(session, row.id, settings=settings, user_id=user.id, strict=False)
     result = [ConfirmationInfo.model_validate(row) for row in rows]
     session.commit()
     return result

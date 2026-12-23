@@ -17,17 +17,15 @@ from app.models import (
     Classification,
     ContentRestriction,
     EvalCase,
-    Example,
     JobRun,
     LegalHold,
     Message,
     MessageAttachment,
 )
 from app.models.enums import ReviewReason, UserRole
-from app.pipeline.classify import classify_threads
 from tests.api_utils import sign_in
 from tests.test_annotation_confirmations import confirm, new_annotation
-from tests.test_classify import POLICY, Recorder, prepare, quote
+from tests.test_classify import POLICY, Recorder, classify_local, prepare, quote
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 OLD = datetime(2024, 1, 1, tzinfo=UTC)
@@ -76,8 +74,6 @@ def test_retention_clears_expired_text_and_keeps_a_held_thread(
     )
     recent = db_session.get_one(Message, _message(db_session, "case"))
     recent.internal_date = datetime(2027, 12, 1, tzinfo=UTC)
-    example = db_session.scalar(select(Example).where(Example.thread_id == dropped["thread_id"]))
-    assert example is not None
     case = db_session.scalars(select(EvalCase)).one()
     db_session.add(JobRun(job_name="sync", started_at=OLD, error_detail="stack trace"))
     db_session.add(
@@ -92,7 +88,6 @@ def test_retention_clears_expired_text_and_keeps_a_held_thread(
     counts = apply_retention(db_session, SETTINGS, now=datetime(2028, 1, 1, tzinfo=UTC))
 
     assert counts["bodies"] == 1
-    assert counts["examples"] == 1
     assert counts["eval_cases"] == 1
     assert counts["logs"] == 1
     assert held.body_text == "secret body"
@@ -103,9 +98,6 @@ def test_retention_clears_expired_text_and_keeps_a_held_thread(
     assert expired.original_block is None
     assert expired.original_attachments == []
     assert expired.message_id_hash
-    assert example.text == ""
-    assert example.embedding is None
-    assert example.expired_at is not None
     assert case.text == ""
     assert case.disabled_at is not None
     assert db_session.scalars(select(JobRun.error_detail)).one() is None
@@ -180,7 +172,7 @@ def test_a_restricted_sender_is_not_sent_to_the_model(db_session: Session) -> No
     db_session.flush()
     client = Recorder()
 
-    classify_threads(db_session, [thread_id], client=client, policy=POLICY)
+    classify_local(db_session, [thread_id], client=client, policy=POLICY)
 
     assert client.requests == []
     row = db_session.scalar(select(Classification).where(Classification.thread_id == thread_id))

@@ -4,30 +4,34 @@ from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 
 from app.admin.auth import AdminUser, AppSettings, DbSession
 from app.admin.common import unique
-from app.admin.examples import ExampleInfo
 from app.core.errors import AppError, ErrorCode
 from app.learning.activation import activate_config, discard_candidate, rollback_config
-from app.learning.configs import begin_settings_change, finish_settings_change
-from app.learning.diff import Change, ChangeKind, set_members, snapshot_changes
-from app.learning.examples import eligible_query
-from app.models import ConfigAudit, ConfigState, EffectiveConfig, Example
+from app.learning.configs import begin_settings_change, finish_settings_change, runtime_snapshot
+from app.learning.diff import Change, ChangeKind, snapshot_changes
+from app.models import ConfigAudit, ConfigState, EffectiveConfig
 
 
 class ConfigItem(BaseModel):
+    """The recorded id/hash identify the immutable original. Show its usable settings."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     pipeline_version_id: int
-    example_set_version_id: int | None
     content_hash: str
     snapshot: dict[str, Any]
     created_by_id: int | None
     created_at: datetime
+
+    @field_validator("snapshot")
+    @classmethod
+    def current_settings(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return runtime_snapshot(value)
 
 
 class ConfigStatus(BaseModel):
@@ -60,7 +64,6 @@ class ConfigRef(BaseModel):
 
     id: int
     content_hash: str
-    example_set_version_id: int | None
     created_by_id: int | None
     created_at: datetime
 
@@ -81,19 +84,10 @@ class RestoreResult(BaseModel):
     unresolved: list[SnapshotChange]
 
 
-class ExampleChange(BaseModel):
-    example_id: int
-    # None once the example's source is withdrawn; its text is never returned then.
-    example: ExampleInfo | None
-
-
 class ConfigDiff(BaseModel):
     base: ConfigRef
     target: ConfigRef
     changes: list[SnapshotChange]
-    examples_added: list[ExampleChange]
-    examples_removed: list[ExampleChange]
-    examples_kept: int
 
 
 class AuditEntry(BaseModel):
@@ -153,25 +147,15 @@ def diff(
     )
     if base is None or target is None:
         raise AppError(ErrorCode.NOT_FOUND, 404)
-    old = set_members(session, base.example_set_version_id)
-    new = set_members(session, target.example_set_version_id)
-    added = [i for i in new if i not in set(old)]
-    removed = [i for i in old if i not in set(new)]
-    kept = len(set(old) & set(new))
-    usable = {
-        e.id: ExampleInfo.model_validate(e)
-        for e in session.scalars(eligible_query().where(Example.id.in_(added + removed)))
-    }
     return ConfigDiff(
         base=ConfigRef.model_validate(base),
         target=ConfigRef.model_validate(target),
         changes=[
             SnapshotChange(path=list(c.path), kind=c.kind, before=c.before, after=c.after)
-            for c in snapshot_changes(base.snapshot, target.snapshot)
+            for c in snapshot_changes(
+                runtime_snapshot(base.snapshot), runtime_snapshot(target.snapshot)
+            )
         ],
-        examples_added=[ExampleChange(example_id=i, example=usable.get(i)) for i in added],
-        examples_removed=[ExampleChange(example_id=i, example=usable.get(i)) for i in removed],
-        examples_kept=kept,
     )
 
 
@@ -225,7 +209,7 @@ def activate(body: ActivateRequest, user: AdminUser, session: DbSession) -> Acti
 def rollback(
     body: RollbackRequest, user: AdminUser, session: DbSession, settings: AppSettings
 ) -> RestoreResult:
-    """Activate an earlier snapshot; settings, rules and examples return to it as well."""
+    """Activate an earlier snapshot; settings and rules return to it as well."""
     target, unresolved = rollback_config(
         session, settings, user_id=user.id, target_id=body.effective_config_id
     )
@@ -245,7 +229,7 @@ def rollback(
 
 @router.post("/discard", response_model=RestoreResult)
 def discard(user: AdminUser, session: DbSession, settings: AppSettings) -> RestoreResult:
-    """Drop the candidate; settings, rules and examples return to the active snapshot."""
+    """Drop the candidate; settings and rules return to the active snapshot."""
     current, unresolved = discard_candidate(session, settings, user_id=user.id)
     result = _restored(current, unresolved)
     session.commit()

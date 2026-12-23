@@ -2,19 +2,14 @@
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.llm import ClassificationResult
 from app.models import Annotation, AnnotationConfirmation, Message, ModelPrediction
 from app.models.category import UNCLASSIFIED_CODE
-from app.models.enums import ReviewReason
 from app.pipeline.coordination import category_confidence
-
-if TYPE_CHECKING:
-    from app.pipeline.classify import ClassificationPolicy
 
 
 @dataclass(kw_only=True)
@@ -61,46 +56,6 @@ class PredictionLog:
                 review_reasons=reasons,
                 created_at=datetime.now(UTC),
             )
-        )
-
-    def summary(
-        self, provider: str, result: ClassificationResult, policy: "ClassificationPolicy"
-    ) -> None:
-        output = result.output
-        if output is not None:
-            self.single(
-                provider,
-                result.model,
-                (output.category, output.confidence, output.is_marketing),
-                review_low=output.confidence < policy.threshold(output.category),
-            )
-
-    def single(
-        self,
-        provider: str,
-        model: str,
-        decision: tuple[str, float, bool],
-        *,
-        review_low: bool,
-        scores: dict[str, float] | None = None,
-    ) -> None:
-        """Older snapshots use a category classifier or the summary model alone."""
-        code, confidence, marketing = decision
-        reasons = []
-        if review_low:
-            reasons.append(ReviewReason.LOW_CONFIDENCE.value)
-        if marketing:
-            reasons.append(ReviewReason.POSSIBLE_MARKETING.value)
-        self.record(
-            "platform",
-            {
-                "provider": provider,
-                "model": model,
-                "code": code,
-                "scores": scores if scores else {code: confidence},
-                "automatic": not reasons and code != UNCLASSIFIED_CODE,
-                "reasons": reasons,
-            },
         )
 
 

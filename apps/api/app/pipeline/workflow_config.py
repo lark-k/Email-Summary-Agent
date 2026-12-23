@@ -5,6 +5,8 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.llm.fake import FakeLLM
+
 LICENSE_LABELS = {
     "activation": "Activation failure with an existing license or key",
     "reset": "Reset or release an existing license or device binding",
@@ -77,3 +79,9 @@ class License(Workflow):
 class Workflows(Config):
     platform: Platform = Platform()
     license: License = License()
+
+    @classmethod
+    def offline(cls) -> Self:
+        """Two deterministic lines for the file demo without installed model bundles."""
+        models = (Model(provider="llm", version=FakeLLM.model),)
+        return cls(platform=Platform(models=models), license=License(models=models))

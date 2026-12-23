@@ -15,10 +15,10 @@ from sqlalchemy.orm import Session
 from app.learning.configs import begin_settings_change, finish_settings_change
 from app.models import Category, EvalRun
 from app.models.enums import UserRole
-from app.pipeline.classify import ClassificationPolicy, classify_threads
+from app.pipeline.classify import ClassificationPolicy
 from tests.api_utils import sign_in
 from tests.test_annotation_confirmations import confirm, new_annotation
-from tests.test_classify import VALID, Recorder, classification, prepare, quote
+from tests.test_classify import VALID, Recorder, classification, classify_local, prepare, quote
 from tests.test_improvement_center import Runner, error_code, job, ok
 
 BROKEN = "WRONG: ignore the customer's request and classify every message as a demo."
@@ -38,10 +38,10 @@ def admin(api: TestClient, db_session: Session, runner: Runner) -> TestClient:
     return api
 
 
-def test_a_broken_category_description_fails_the_gate_on_one_example_set(
+def test_a_broken_category_description_fails_the_gate(
     admin: TestClient, db_session: Session, app: FastAPI
 ) -> None:
-    confirm(admin, new_annotation(admin, db_session, key="example-set", value="quote_new"), "train")
+    confirm(admin, new_annotation(admin, db_session, key="training", value="quote_new"), "train")
     original = ok(admin.get("/api/configs"))["active"]
     quote_new = db_session.scalar(select(Category).where(Category.code == "quote_new"))
     assert quote_new is not None
@@ -59,14 +59,10 @@ def test_a_broken_category_description_fails_the_gate_on_one_example_set(
         if item["code"] == "quote_new"
     )
     assert description == BROKEN
-    version_id = candidate["example_set_version_id"]
-    assert version_id is not None
-    baseline, proposed = _fixture(db_session, original["id"], candidate["id"], version_id)
-
+    baseline, proposed = _fixture(db_session, original["id"], candidate["id"])
     compared = ok(admin.get("/api/evaluations/comparison"))
-    assert compared["example_set_version_id"] == version_id
-    assert compared["baseline"]["example_set_version_id"] == version_id
-    assert compared["proposed"]["example_set_version_id"] == version_id
+    assert compared["baseline"]["id"] == baseline.id
+    assert compared["proposed"]["id"] == proposed.id
     assert compared["gate"]["status"] == "fail"
     assert "ad_false_kill_rose" in compared["gate"]["reasons"]
 
@@ -88,10 +84,11 @@ def test_reprocess_respects_locks_and_rollback_restores_the_hash(
     original = ok(admin.get("/api/configs"))["active"]
     (thread_id,) = prepare(db_session, quote())
     client = Recorder({**VALID, "category": "demo", "summary_en": "Cached summary."})
-    classify_threads(db_session, [thread_id], client=client, policy=ClassificationPolicy())
-    classify_threads(db_session, [thread_id], client=client, policy=ClassificationPolicy())
+    classify_local(db_session, [thread_id], client=client, policy=ClassificationPolicy())
+    classify_local(db_session, [thread_id], client=client, policy=ClassificationPolicy())
     assert len(client.requests) == 1
     row = classification(db_session, thread_id)
+    row.category_id = db_session.scalar(select(Category.id).where(Category.code == "demo"))
     row.locked_fields = ["category"]
     db_session.flush()
     kept_category = row.category_id
@@ -111,13 +108,12 @@ def test_reprocess_respects_locks_and_rollback_restores_the_hash(
     db_session.expire_all()
     updated = classification(db_session, thread_id)
     assert updated.category_id == kept_category
-    assert updated.summary_en == "quote_new: Quote request"
+    assert updated.summary_en == "Quote( New): Quote request"
 
-    confirm(admin, new_annotation(admin, db_session, key="rollback-set", value="demo"), "train")
+    ok(admin.patch("/api/settings/general", json={"company_domains": ["internal.example"]}))
     candidate = ok(admin.get("/api/configs"))["candidate"]
-    version_id = candidate["example_set_version_id"]
     baseline, proposed = _fixture(
-        db_session, original["id"], candidate["id"], version_id, kill=0.0, candidate_f1=0.9
+        db_session, original["id"], candidate["id"], kill=0.0, candidate_f1=0.9
     )
     signed = ok(
         admin.post(
@@ -138,18 +134,16 @@ def _fixture(
     session: Session,
     active_id: int,
     candidate_id: int,
-    version_id: int,
     *,
     kill: float = 0.25,
     candidate_f1: float = 0.4,
 ) -> tuple[EvalRun, EvalRun]:
     """Fixed scores standing in for a broken prompt. Not a measure of accuracy."""
     shared = {
-        "example_set_version_id": version_id,
         "parsing_pass_rate": 1.0,
         "recall": {"quote_new": 0.9},
         "confusion": {},
-        "case_count": 1,
+        "case_count": 0,  # These fixed gate metrics have no stored case rows.
     }
     baseline = EvalRun(
         effective_config_id=active_id, macro_f1=0.9, ad_false_kill_rate=0.0, **shared

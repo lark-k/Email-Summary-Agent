@@ -313,7 +313,6 @@ class TestDetail:
             "locked_fields": [],
             "effective_config_id": None,
             "effective_config_hash": None,
-            "examples_used": [],
             "updated_at": body["classification"]["updated_at"],
         }
 
