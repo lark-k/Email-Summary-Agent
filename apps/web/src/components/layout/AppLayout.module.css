@@ -15,6 +15,21 @@
   margin: 0 auto;
 }
 
+/* Keep the page header at its natural height, including wrapped translations. */
+@media (min-width: 1081px) {
+  .content:has(> .container > [data-fill-viewport]) {
+    height: calc(100dvh - var(--header-height));
+    padding-bottom: 20px;
+  }
+
+  .container:has(> [data-fill-viewport]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+  }
+}
+
 @media (max-width: 768px) {
   .content {
     padding: 20px 16px 32px;

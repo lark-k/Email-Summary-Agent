@@ -53,6 +53,24 @@ export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
 export type BusinessLine = 'platform' | 'license';
 export type ResultCounts = Record<BusinessLine | 'unlabeled' | 'disputed', number>;
 
+export interface LabelPrediction {
+  code: string;
+  scores: Record<string, number>;
+  unit: 'probability' | 'decision';
+}
+
+export interface LabelConversation {
+  subject: string | null;
+  messages: {
+    id: number;
+    internal_date: string;
+    sender_kind: 'customer' | 'internal' | null;
+    from_name?: string | null;
+    cleaned_body: string | null;
+  }[];
+  predictions: Record<BusinessLine, LabelPrediction | null>;
+}
+
 export interface LabelThread {
   id: number;
   subject: string | null;
@@ -164,6 +182,15 @@ export function useLabelThreads(
   });
 }
 
+export function useLabelConversation(id: number) {
+  return useQuery({
+    queryKey: [...annotationKeys.thread(id), 'conversation'],
+    queryFn: ({ signal }) =>
+      api.get<LabelConversation>(`/api/annotations/threads/${id}`, { signal }),
+    refetchInterval: LABEL_REFRESH_MS,
+  });
+}
+
 /** Load all revisions so a long history never hides another person's choice. */
 export function useAnnotations(threadId: number, view: 'corrections' | 'labels' = 'corrections') {
   return useQuery({
@@ -242,11 +269,13 @@ export function useAnnotate(threadId: number) {
   });
 }
 
-export function useAdjudicateAnnotation(threadId: number) {
+export function useAdjudicateAnnotation(threadId: number, onDecided?: () => void) {
   const refresh = useRefreshResults(threadId);
   return useMutation({
     mutationFn: (annotationId: number) =>
       api.post<AnnotationItem>(`/api/annotations/${annotationId}/adjudicate`),
+    // The refreshed queue can immediately remove the last item on this page.
+    onSuccess: onDecided,
     onSettled: refresh,
   });
 }

@@ -1,7 +1,7 @@
 """Explicitly assigned labeling work, with no general-purpose mailbox access."""
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StringConstraints, model_validator
@@ -16,7 +16,8 @@ from app.admin.annotations import (
     result_counts,
 )
 from app.admin.auth import AdminUser, AppSettings, DbSession, SignedInUser
-from app.admin.common import Page, PageQuery
+from app.admin.common import Page, PageQuery, Paging
+from app.admin.labeling import Predictions, Turn, predictions, retained_turns
 from app.core.errors import AppError, ErrorCode
 from app.learning.annotations import AnnotationRequest, PositiveId
 from app.learning.assignments import (
@@ -35,10 +36,9 @@ from app.models import (
     AnnotationDecision,
     AppUser,
     Category,
-    Message,
     Thread,
 )
-from app.models.enums import CategoryCode, SenderKind, UserRole
+from app.models.enums import CategoryCode, UserRole
 
 router = APIRouter(prefix="/api/annotations/assignments")
 
@@ -122,13 +122,6 @@ class TaskPage(Page[Task]):
     next_thread_id: int | None
 
 
-class Turn(BaseModel):
-    id: int
-    internal_date: datetime
-    sender_kind: SenderKind | None
-    cleaned_body: str | None
-
-
 class Label(BaseModel):
     is_license: bool
     value: str
@@ -143,6 +136,7 @@ class Option(BaseModel):
 
 class TaskDetail(Task):
     messages: list[Turn]
+    predictions: Predictions
     mine: Label | None
     categories: list[Option]
 
@@ -187,8 +181,10 @@ def tasks(
     batch_id: PositiveInt | None = None,
     batch: BatchName | None = None,
     assignee_id: PositiveInt | None = None,
+    order: Literal["pending", "assigned"] = "pending",
+    anchor: PositiveInt | Literal["next"] | None = None,
 ) -> TaskPage:
-    """Pending first, in allocation order. The resume target ignores pagination."""
+    """The personal queue can keep a stable order and resume inside the filtered set."""
     if user.role == UserRole.ANNOTATOR:
         if assignee_id is not None and assignee_id != user.id:
             raise AppError(ErrorCode.FORBIDDEN, 403)
@@ -242,7 +238,26 @@ def tasks(
         .mappings()
         .one()
     )
-    items = session.execute(paging.apply(select(selected).order_by(c.labeled, c.id))).mappings()
+    if order == "assigned":
+        if anchor is not None:
+            target = totals["next_id"] if anchor == "next" else anchor
+            # Only count visible assignments. Fall back to the next pending row
+            # if the saved task was transferred or left the current filter.
+            offset = 0
+            if target is not None:
+                before, found, pending = session.execute(
+                    select(
+                        func.count().filter(c.id < target),
+                        func.count().filter(c.id == target),
+                        func.count().filter(c.id < (totals["next_id"] or 0)),
+                    ).select_from(selected)
+                ).one()
+                offset = before if found else pending
+            paging = Paging(page=offset // paging.page_size + 1, page_size=paging.page_size)
+        ordered = select(selected).order_by(c.id)
+    else:
+        ordered = select(selected).order_by(c.labeled, c.id)
+    items = session.execute(paging.apply(ordered)).mappings()
     return TaskPage(
         items=[Task.model_validate(item) for item in items],
         page=paging.page,
@@ -287,14 +302,11 @@ def transfer(body: TransferRequest, user: AdminUser, session: DbSession) -> Assi
 
 @router.get("/{assignment_id}")
 def task(assignment_id: int, user: Annotator, session: DbSession) -> TaskDetail:
-    """Only cleaned, retained conversation text and this user's vote leave this endpoint."""
+    """Return retained text, projected model outputs and only the assignee's vote."""
     row = assigned_task(session, assignment_id, user.id)
     item = session.execute(_tasks().where(AnnotationAssignment.id == row.id)).mappings().one()
-    messages = session.execute(
-        select(Message.id, Message.internal_date, Message.sender_kind, Message.cleaned_body)
-        .where(Message.thread_id == row.thread_id, ~Message.exclusion.has())
-        .order_by(Message.internal_date, Message.id)
-    ).mappings()
+    rows = session.execute(retained_turns(row.thread_id)).mappings()
+    messages = [Turn.model_validate(msg) for msg in rows]
     choices = session.execute(
         select(Category.code, Category.name, Category.name_zh).where(
             Category.code.in_(list(CategoryCode))
@@ -303,7 +315,8 @@ def task(assignment_id: int, user: Annotator, session: DbSession) -> TaskDetail:
     mine = own_label(session, row)
     return TaskDetail(
         **item,
-        messages=[Turn.model_validate(msg) for msg in messages],
+        messages=messages,
+        predictions=predictions(session, row.thread_id, messages),
         mine=Label(is_license=mine.is_license, value=mine.new_value, reason=mine.reason)
         if mine
         else None,

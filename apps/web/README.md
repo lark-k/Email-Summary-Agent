@@ -49,7 +49,13 @@ An administrator can add an **Annotator** under **Settings → Users**, then ope
 
 Use the batch and annotator filters to check progress. The picker counts conversations and the task list counts individual assignments. Platform and License reflect the current human label. Unlabeled and disputed results appear separately. A task stays unlabeled until its owner submits it, even if another person already labeled the conversation. Choose **Reassign** to transfer work while keeping the original votes.
 
-Annotators land on **My labeling tasks** at `/annotations`. They see only their current assignments and their own choices. Saving opens the next unfinished task. Refreshing the page keeps the label result and batch filters. A completed queue still lets the annotator revisit a submitted label. Administrators review disagreements in **Manual labeling**.
+Annotators land on **My labeling tasks** at `/annotations`. They see their current assignments and their own choices. **Previous** and **Next** move across pages without submitting anything. The browser remembers the last assignment and filters for each signed-in user. It keeps email content and draft reasons out of local storage. Saving opens the next unfinished task. A completed queue still lets the annotator revisit a submitted label.
+
+Read the cleaned conversation and decide whether the customer needs a License action. **Yes** opens the License subtypes and **No** opens the platform subtypes. Switching between them clears the selected subtype. Add an optional reason, then submit with the button or **Ctrl+Enter**. For long threads, use **Expand** or **Jump to latest**.
+
+New conversations stay **Unlabeled** until a person labels them. **Model suggestions** starts collapsed on unlabeled conversations. Expanding it shows the two model outputs without selecting either answer. A new reply can change the model results while preserving the human decision on that conversation.
+
+Administrators can open **Manual labeling → Review disputes**, compare the authors' labels and reasons side by side, and confirm **Adopt this choice**. The decision clears the dispute and updates the review status for everyone who submitted a label.
 
 ## Languages
 

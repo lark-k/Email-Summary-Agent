@@ -56,7 +56,13 @@ function openPage(initial: AnnotationItem[] = [], role = 'admin') {
     '/health': () => jsonResponse({ status: 'ok', version: '0.1.0', database: 'ok' }),
     '/api/categories': () => jsonResponse(CATEGORIES),
     '/api/annotations/threads': (url) => {
-      const items = threads.filter((row) => row.subject.includes(url.searchParams.get('q') ?? ''));
+      const disputed = url.searchParams.get('status') === 'disputed';
+      const items = threads.filter(
+        (row) =>
+          row.subject.includes(url.searchParams.get('q') ?? '') &&
+          (!disputed ||
+            rows.some((vote) => vote.thread_id === row.id && vote.review_status === 'disputed')),
+      );
       return jsonResponse({
         items,
         page: 1,
@@ -65,8 +71,19 @@ function openPage(initial: AnnotationItem[] = [], role = 'admin') {
         result_counts: { unlabeled: items.length, platform: 0, license: 0, disputed: 0 },
       });
     },
-    '/api/threads/7': () => jsonResponse(threadDetail()),
-    '/api/threads/8': () => jsonResponse(threadDetail({ id: 8, subject: 'Another request' })),
+    '/api/annotations/threads/7': () =>
+      jsonResponse({
+        ...threadDetail(),
+        predictions: {
+          platform: { code: 'demo', scores: { demo: 0.823, inquiry: 0.11 }, unit: 'probability' },
+          license: { code: 'reset', scores: { reset: -0.745, renew: -1.1 }, unit: 'decision' },
+        },
+      }),
+    '/api/annotations/threads/8': () =>
+      jsonResponse({
+        ...threadDetail({ id: 8, subject: 'Another request' }),
+        predictions: { platform: null, license: null },
+      }),
     '/api/threads/8/annotations': () => jsonResponse(annotationPage([])),
     '/api/threads/7/annotations': (url, init) => {
       if (init.method !== 'POST') {
@@ -82,6 +99,7 @@ function openPage(initial: AnnotationItem[] = [], role = 'admin') {
         {
           ...mine,
           id: 50,
+          reason: input.reason,
           is_license: input.is_license,
           new_value: input.value,
           license_label: input.is_license ? input.value : 'unclassified',
@@ -108,12 +126,90 @@ function openPage(initial: AnnotationItem[] = [], role = 'admin') {
 }
 
 describe('manual labeling', () => {
+  it('keeps new mail unlabeled and the two-step form blank even when both models have results', async () => {
+    const { posts } = openPage();
+    const user = userEvent.setup();
+    const suggestions = within(await screen.findByRole('region', { name: 'Model suggestions' }));
+    const toggle = suggestions.getByRole('button', { name: 'Model suggestions' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(/82.3%/)).toBeNull();
+    await user.click(toggle);
+    expect(suggestions.getByText('Probability 82.3%')).toBeVisible();
+    expect(suggestions.getByText('Decision score -0.745')).toBeVisible();
+    const form = within(screen.getByRole('region', { name: 'My label' }));
+    expect(form.getAllByRole('radio', { checked: false })).toHaveLength(2);
+    expect(form.getByRole('button', { name: 'Submit label' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Model suggestions' }));
+    expect(screen.getAllByText('No prediction')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(posts).toEqual([]);
+  });
+
+  it('lists all scores in the two original units in the comparison dialog', async () => {
+    openPage();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Model suggestions' }));
+    await user.click(screen.getByRole('button', { name: 'All scores' }));
+    const scores = within(await screen.findByRole('dialog'));
+    expect(scores.getByText('All scores')).toBeInTheDocument();
+    expect(scores.getByText('-1.1')).toBeInTheDocument();
+    expect(scores.getByText('11%')).toBeInTheDocument();
+  });
+
+  it('saves a changed reason on its own and clears drafts when changing conversations', async () => {
+    const { posts } = openPage([{ ...mine, reason: 'Previous explanation' }]);
+    const user = userEvent.setup();
+    const reason = await screen.findByRole('textbox', { name: 'Reason' });
+    expect(reason).toHaveValue('Previous explanation');
+    expect(screen.getByRole('button', { name: 'Update label' })).toBeDisabled();
+    await user.clear(reason);
+    await user.type(reason, '  Explicit request for renewal  ');
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await waitFor(() =>
+      expect(posts).toEqual([
+        expect.objectContaining({
+          value: 'renew',
+          is_license: true,
+          reason: 'Explicit request for renewal',
+        }),
+      ]),
+    );
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('textbox', { name: 'Reason' })).toHaveValue('');
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'Unsubmitted draft');
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(await screen.findByRole('textbox', { name: 'Reason' })).toHaveValue(
+      'Explicit request for renewal',
+    );
+  });
+
+  it('shows only disagreements for review and removes an adjudicated conversation', async () => {
+    const { posts } = openPage([
+      { ...mine, reason: 'Asked to extend' },
+      { ...other, reason: 'Asked for a demo' },
+    ]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Review disputes' }));
+    const comparisons = within(await screen.findByRole('region', { name: 'Everyone’s labels' }));
+    expect(screen.queryByRole('region', { name: 'My label' })).toBeNull();
+    expect(comparisons.getByText('Asked to extend')).toBeVisible();
+    const colleague = comparisons.getByText('Asked for a demo').closest('article')!;
+    expect(screen.queryByRole('button', { name: /Another request/ })).toBeNull();
+    await user.click(within(colleague).getByRole('button', { name: 'Adopt this choice' }));
+    await user.click(
+      within(await screen.findByRole('tooltip')).getByRole('button', { name: 'Adopt this choice' }),
+    );
+    expect(await screen.findByText('No disputes to review')).toBeVisible();
+    expect(posts).toEqual(['adjudicate']);
+  });
+
   it('clears incompatible filters when switching between pending and labeled conversations', async () => {
     const { fetchMock } = openPage();
     const user = userEvent.setup();
     const lastQuery = () => {
       const call = fetchMock.mock.calls
-        .filter(([url]) => String(url).startsWith('/api/annotations/threads'))
+        .filter(([url]) => String(url).startsWith('/api/annotations/threads?'))
         .at(-1);
       return new URL(String(call?.[0]), 'http://localhost').searchParams;
     };

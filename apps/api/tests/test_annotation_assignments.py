@@ -11,7 +11,7 @@ from app.models import Annotation, AnnotationAssignment, AppUser
 from app.models.enums import UserRole
 from tests.api_utils import ADMIN, VIEWER, add_user, seed_threads, sign_in, thread_of
 from tests.db_utils import alembic_config
-from tests.test_classify import prepare
+from tests.test_classify import classification, prepare
 from tests.test_independent_annotations import login
 from tests.test_threads import at, reply
 from tests.test_users_api import company
@@ -81,6 +81,7 @@ def test_only_current_assignments_and_cleaned_messages(api: TestClient, work: di
     assert page["next_thread_id"] == work["first"] and page["next_assignment_id"] == mine
     task = api.get(f"{ROOT}/{mine}").json()
     assert task["mine"] is None and task["review_status"] == "unlabeled"
+    assert task["predictions"] == {"platform": None, "license": None}
     assert task["assigned_at"] and task["assigned_by_id"] == work["admin"]
     assert "inquiry" in {option["code"] for option in task["categories"]}
     turn = task["messages"][0]
@@ -97,6 +98,7 @@ def test_only_current_assignments_and_cleaned_messages(api: TestClient, work: di
         f"/api/threads/{work['first']}/annotations",
         "/api/users",
         "/api/annotations/threads",
+        f"/api/annotations/threads/{work['first']}",
         "/api/annotations/export",
         "/api/settings/general",
         "/api/configs",
@@ -116,6 +118,54 @@ def test_only_current_assignments_and_cleaned_messages(api: TestClient, work: di
     assert api.post(f"{ROOT}/{mine}/label", json=correction).status_code == 403
     assert api.post(f"{ROOT}/{mine}/label", json={**LABEL, "value": "reset"}).status_code == 422
     assert progress(api)["labeled"] == 0
+
+
+def test_assignment_order_resumes_saved_or_next_visible_task(api: TestClient, work: dict) -> None:
+    first, second = allocate(api, work, thread_ids=[work["first"], work["second"]])
+    (foreign,) = allocate(api, work, assignee_ids=[work["bob"]], batch="B")
+    login(api, ALICE)
+    params = {"order": "assigned", "page_size": 1}
+    assert progress(api, anchor=second, **params)["page"] == 2
+    assert progress(api, anchor="next", **params)["page"] == 1
+    api.post(f"{ROOT}/{first}/label", json=LABEL).raise_for_status()
+    assert progress(api, **params)["items"][0]["id"] == first
+    for anchor in ("next", foreign):
+        result = progress(api, anchor=anchor, **params)
+        assert result["total"] == 2 and result["labeled"] == 1
+        assert result["page"] == 2 and result["items"][0]["id"] == second
+    filtered = progress(api, anchor=first, status="unlabeled", **params)
+    assert filtered["page"] == 1 and filtered["items"][0]["id"] == second
+    updated = {**LABEL, "reason": "  Revised explanation  "}
+    api.post(f"{ROOT}/{first}/label", json=updated).raise_for_status()
+    assert api.get(f"{ROOT}/{first}").json()["mine"]["reason"] == "Revised explanation"
+    assert progress(api, **params)["labeled"] == 1
+
+
+def test_legacy_prediction_is_filtered_and_only_matches_current_input(
+    api: TestClient, work: dict, db_session: Session
+) -> None:
+    (task,) = allocate(api, work)
+    row = classification(db_session, work["first"])
+    row.platform_result = {
+        "code": "demo",
+        "coordinated_code": "quote_new",
+        "scores": {"demo": 0.76, "inquiry": 1.2, "invoice_new": True, "other": 0.1},
+        "diagnostics": "not a feature",
+    }
+    db_session.flush()
+    path = f"/api/annotations/threads/{work['first']}"
+    expected = {
+        "platform": {"code": "demo", "scores": {"demo": 0.76}, "unit": "probability"},
+        "license": None,
+    }
+    assert api.get(path).json()["predictions"] == expected
+    assert api.get("/api/annotations/threads/9999999").status_code == 404
+    login(api, ALICE)
+    data = api.get(f"{ROOT}/{task}").json()
+    assert data["predictions"] == expected
+    assert data["review_status"] == "unlabeled" and data["mine"] is None
+    prepare(db_session, reply("<new@x>", at(4, 9), "<i@x>", body_text="New question"))
+    assert api.get(f"{ROOT}/{task}").json()["predictions"] == {"platform": None, "license": None}
 
 
 def test_filter_resume_and_explicit_completion_per_batch(

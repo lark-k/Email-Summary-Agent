@@ -12,6 +12,7 @@ from sqlalchemy import and_, case, func, select
 from app.access import can_see_thread, limit_threads, load_access, visible_thread_ids
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
 from app.admin.common import Page, PageQuery, count_rows
+from app.admin.labeling import AdminTurn, LabelConversation, predictions, retained_turns
 from app.core.errors import AppError, ErrorCode
 from app.learning.annotations import (
     AnnotationAction,
@@ -33,6 +34,7 @@ from app.models import (
     AppUser,
     DatasetFingerprint,
     DatasetGroup,
+    Message,
     Thread,
 )
 
@@ -262,6 +264,19 @@ def label_threads(
         page=paging.page,
         page_size=paging.page_size,
         result_counts=ResultCounts.model_validate(totals),
+    )
+
+
+@router.get("/annotations/threads/{thread_id}")
+def label_conversation(thread_id: int, user: AdminUser, session: DbSession) -> LabelConversation:
+    if not can_see_thread(session, thread_id, load_access(session, user)):
+        raise AppError(ErrorCode.NOT_FOUND, 404)
+    rows = session.execute(retained_turns(thread_id).add_columns(Message.from_name)).mappings()
+    messages = [AdminTurn.model_validate(row) for row in rows]
+    return LabelConversation(
+        subject=session.scalar(select(Thread.subject).where(Thread.id == thread_id)),
+        messages=messages,
+        predictions=predictions(session, thread_id, messages),
     )
 
 
