@@ -10,6 +10,7 @@ import { BrandMark } from '@/components/layout/Brand';
 import { StatusScreen } from '@/components/StatusScreen';
 
 import { describeError } from './errorMessage';
+import { LABELING_PATH } from './navigation';
 import { loginPath } from './redirect';
 import styles from './RequireAuth.module.css';
 
@@ -19,6 +20,9 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const location = useLocation();
   const { data: me, error, refetch, isFetching } = useMe();
 
+  if (me?.role === 'annotator' && location.pathname !== LABELING_PATH) {
+    return <Navigate to={LABELING_PATH} replace />;
+  }
   if (me) return <Fragment key={me.id}>{children}</Fragment>;
   if (me === null) return <Navigate to={loginPath(location)} replace />;
   if (error) {

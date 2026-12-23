@@ -50,11 +50,19 @@ export type Purpose = (typeof PURPOSES)[number];
 export const REVIEW_STATUSES = ['unlabeled', 'labeled', 'disputed', 'reviewed'] as const;
 export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
 
+export type BusinessLine = 'platform' | 'license';
+export type ResultCounts = Record<BusinessLine | 'unlabeled' | 'disputed', number>;
+
 export interface LabelThread {
   id: number;
   subject: string | null;
   last_customer_message_at: string | null;
   review_status: ReviewStatus;
+  business_line: BusinessLine | null;
+}
+
+interface LabelThreadPage extends Page<LabelThread> {
+  result_counts: ResultCounts;
 }
 
 export interface AnnotationItem {
@@ -139,13 +147,18 @@ export const annotationKeys = {
   pending: (params: PendingParams) => ['annotations', 'pending', params] as const,
 };
 
-export function useLabelThreads(q: string, status: ReviewStatus | undefined, page: number) {
+export function useLabelThreads(
+  q: string,
+  status: ReviewStatus | undefined,
+  page: number,
+  business_line?: BusinessLine,
+) {
   return useQuery({
-    queryKey: [...annotationKeys.all, 'labels', { q, status, page }],
+    queryKey: [...annotationKeys.all, 'labels', { q, status, page, business_line }],
     refetchInterval: LABEL_REFRESH_MS,
     queryFn: ({ signal }) =>
-      api.get<Page<LabelThread>>('/api/annotations/threads', {
-        query: { q: q || undefined, status, page, page_size: LABEL_PAGE_SIZE },
+      api.get<LabelThreadPage>('/api/annotations/threads', {
+        query: { q: q || undefined, status, business_line, page, page_size: LABEL_PAGE_SIZE },
         signal,
       }),
   });

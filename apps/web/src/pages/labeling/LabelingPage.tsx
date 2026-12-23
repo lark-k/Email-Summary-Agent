@@ -1,25 +1,12 @@
-import {
-  Alert,
-  App,
-  Button,
-  Empty,
-  Input,
-  Pagination,
-  Popconfirm,
-  Radio,
-  Select,
-  Spin,
-  Tag,
-} from 'antd';
+import { Alert, App, Button, Empty, Input, Pagination, Popconfirm, Spin, Tag } from 'antd';
 import dayjs from 'dayjs';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 
-import type { AnnotationItem, ReviewStatus } from '@/api/annotations';
+import type { AnnotationItem } from '@/api/annotations';
 import {
   LABEL_PAGE_SIZE,
-  REVIEW_STATUSES,
   useAdjudicateAnnotation,
   useAnnotate,
   useAnnotations,
@@ -28,129 +15,124 @@ import {
 } from '@/api/annotations';
 import { useMe } from '@/api/session';
 import type { LicenseIntent } from '@/api/threads';
-import { LICENSE_INTENTS, useThread } from '@/api/threads';
-import { describeError } from '@/app/errorMessage';
+import { useThread } from '@/api/threads';
 import { useReportError } from '@/app/useReportError';
 import { PageHeader } from '@/components/PageHeader';
 import { Panel, PanelHeader } from '@/components/Panel';
 import { useCategoryName } from '@/i18n/useCategoryName';
 
+import { ConversationFilters, ResultSummary, type ThreadFilters } from './AssignmentFilters';
+import { LabelForm, Retry, Status } from './LabelForm';
 import styles from './LabelingPage.module.css';
 
-// The sheet includes the seeded categories only, even when the live catalog changes.
-const PLATFORM = [
-  'tech_support_others_desktop',
-  'tech_support_others_enterprise',
-  'tech_support_reset',
-  'tech_support_activation',
-  'tech_support_others_app',
-  'invoice_extend',
-  'invoice_new',
-  'inquiry',
-  'free_trial_new',
-  'quote_extend',
-  'quote_new',
-  'demo',
-  'unclassified',
-] as const;
-
-function Status({ status }: { status: ReviewStatus }) {
-  const { t } = useTranslation();
-  const colors = { unlabeled: 'default', labeled: 'blue', disputed: 'orange', reviewed: 'green' };
-  return <Tag color={colors[status]}>{t(`labeling.status.${status}`)}</Tag>;
-}
-
-function Retry({ error, retry }: { error: unknown; retry: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <Alert
-      type="error"
-      title={describeError(error, t)}
-      action={<Button onClick={retry}>{t('labeling.retry')}</Button>}
-    />
-  );
-}
+const AssignedPage = lazy(() => import('./AssignedPage'));
+const AssignmentManager = lazy(() => import('./AssignmentManager'));
 
 export function LabelingPage() {
   const { t } = useTranslation();
+  const me = useMe().data;
+  const [params, setParams] = useSearchParams();
+  if (me?.role === 'annotator')
+    return (
+      <Suspense fallback={<Spin />}>
+        <AssignedPage />
+      </Suspense>
+    );
+  const managing = params.get('view') === 'assignments';
+  return (
+    <>
+      <PageHeader
+        title={t('labeling.title')}
+        description={t(managing ? 'assignments.description' : 'labeling.description')}
+        extra={
+          <Button onClick={() => setParams(managing ? {} : { view: 'assignments' })}>
+            {t(managing ? 'assignments.back' : 'assignments.manage')}
+          </Button>
+        }
+      />
+      {managing ? (
+        <Suspense fallback={<Spin />}>
+          <AssignmentManager />
+        </Suspense>
+      ) : (
+        <AdminLabeling />
+      )}
+    </>
+  );
+}
+
+function AdminLabeling() {
+  const { t } = useTranslation();
   const [q, setQuery] = useState('');
   const [page, setPage] = useState(1);
-  const [status, setStatus] = useState<ReviewStatus>();
+  const [filters, setFilters] = useState<ThreadFilters>({});
   const [chosen, choose] = useState<number>();
-  const threads = useLabelThreads(q, status, page);
+  const threads = useLabelThreads(q, filters.status, page, filters.business_line);
   const current = chosen ?? threads.data?.items[0]?.id;
   const go = (next: number) => {
     choose(undefined);
     setPage(next);
   };
   return (
-    <>
-      <PageHeader title={t('labeling.title')} description={t('labeling.description')} />
-      <div className={styles.workspace}>
-        <Panel index={0} className={styles.list} aria-label={t('labeling.threads')}>
-          <Input.Search
-            allowClear
-            maxLength={200}
-            aria-label={t('labeling.search')}
-            placeholder={t('labeling.search')}
-            onSearch={(text) => {
-              setQuery(text.trim());
-              go(1);
-            }}
+    <div className={styles.workspace}>
+      <Panel index={0} className={styles.list} aria-label={t('labeling.threads')}>
+        <Input.Search
+          allowClear
+          maxLength={200}
+          aria-label={t('labeling.search')}
+          placeholder={t('labeling.search')}
+          onSearch={(text) => {
+            setQuery(text.trim());
+            go(1);
+          }}
+        />
+        <ConversationFilters
+          filters={filters}
+          onChange={(next) => {
+            setFilters(next);
+            go(1);
+          }}
+        />
+        {threads.data && <ResultSummary counts={threads.data.result_counts} />}
+        {threads.error ? (
+          <Retry error={threads.error} retry={() => void threads.refetch()} />
+        ) : threads.isPending ? (
+          <Spin />
+        ) : threads.data.items.length === 0 ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('labeling.empty')} />
+        ) : (
+          <div className={styles.threads}>
+            {threads.data.items.map((row) => (
+              <button
+                key={row.id}
+                aria-current={current === row.id}
+                className={styles.thread}
+                onClick={() => choose(row.id)}
+              >
+                <strong>{row.subject || t('threads.noSubject')}</strong>
+                <span>
+                  <Status status={row.review_status} />
+                  {row.business_line && <span>{t(`assignments.${row.business_line}`)}</span>}
+                  {row.last_customer_message_at &&
+                    dayjs(row.last_customer_message_at).format('YYYY-MM-DD')}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        {threads.data && (page > 1 || threads.data.total > LABEL_PAGE_SIZE) && (
+          <Pagination
+            simple={{ readOnly: true }}
+            current={page}
+            total={Math.max(threads.data.total, (page - 1) * LABEL_PAGE_SIZE + 1)}
+            pageSize={LABEL_PAGE_SIZE}
+            showSizeChanger={false}
+            onChange={go}
           />
-          <Select
-            allowClear
-            aria-label={t('labeling.all')}
-            placeholder={t('labeling.all')}
-            value={status}
-            onChange={(value: ReviewStatus | undefined) => {
-              setStatus(value);
-              go(1);
-            }}
-            options={REVIEW_STATUSES.map((value) => ({
-              value,
-              label: t(`labeling.status.${value}`),
-            }))}
-          />
-          {threads.error ? (
-            <Retry error={threads.error} retry={() => void threads.refetch()} />
-          ) : threads.isPending ? (
-            <Spin />
-          ) : threads.data.items.length === 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('labeling.empty')} />
-          ) : (
-            <div className={styles.threads}>
-              {threads.data.items.map((row) => (
-                <button
-                  key={row.id}
-                  aria-current={current === row.id}
-                  className={styles.thread}
-                  onClick={() => choose(row.id)}
-                >
-                  <strong>{row.subject || t('threads.noSubject')}</strong>
-                  <span>
-                    <Status status={row.review_status} />
-                    {row.last_customer_message_at &&
-                      dayjs(row.last_customer_message_at).format('YYYY-MM-DD')}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-          {threads.data && (page > 1 || threads.data.total > LABEL_PAGE_SIZE) && (
-            <Pagination
-              simple={{ readOnly: true }}
-              current={page}
-              total={Math.max(threads.data.total, (page - 1) * LABEL_PAGE_SIZE + 1)}
-              pageSize={LABEL_PAGE_SIZE}
-              showSizeChanger={false}
-              onChange={go}
-            />
-          )}
-        </Panel>
-        {current && <Conversation key={current} id={current} onEdit={() => choose(current)} />}
-      </div>
-    </>
+        )}
+      </Panel>
+      {current && <Conversation key={current} id={current} onEdit={() => choose(current)} />}
+    </div>
   );
 }
 
@@ -223,75 +205,27 @@ function Sheet({ id, mine, onEdit }: { id: number; mine?: AnnotationItem; onEdit
   const category = useCategoryName();
   const report = useReportError();
   const submit = useAnnotate(id);
-  const [flag, setFlag] = useState(mine?.is_license ?? undefined);
-  const [value, setValue] = useState(String(mine?.new_value ?? ''));
-  const unchanged = flag === mine?.is_license && value === mine?.new_value;
-  const save = () => {
-    onEdit();
-    void submit
-      .mutateAsync({ field: 'business_label', isLicense: flag, value, reason: '' })
-      .then((result) => {
-        if (result.review_status === 'disputed') void message.warning(t('labeling.dispute'));
-        else void message.success(t('labeling.saved'));
-      }, report);
-  };
   return (
-    <Panel index={2} aria-labelledby="mine">
-      <PanelHeader id="mine" title={t('labeling.mine')} />
-      <div className={styles.form}>
-        <div className={styles.flag}>
-          <strong>{t('labeling.flag')}</strong>
-          <Radio.Group
-            name="is-license"
-            aria-label={t('labeling.flag')}
-            disabled={submit.isPending}
-            value={flag}
-            onChange={(e) => {
-              onEdit();
-              setFlag(e.target.value as boolean);
-              setValue('');
-            }}
-          >
-            <Radio value={true}>{t('labeling.yes')}</Radio>
-            <Radio value={false}>{t('labeling.no')}</Radio>
-          </Radio.Group>
-        </div>
-        {flag !== undefined && (
-          <Radio.Group
-            name="subtype"
-            key={String(flag)}
-            className={styles.options}
-            aria-label={t('labeling.group')}
-            disabled={submit.isPending}
-            value={value}
-            onChange={(e) => {
-              onEdit();
-              setValue(e.target.value as string);
-            }}
-          >
-            {flag
-              ? LICENSE_INTENTS.map((code) => (
-                  <Radio key={code} value={code}>
-                    {t(`routing.intent.${code}`)}
-                  </Radio>
-                ))
-              : PLATFORM.map((code) => (
-                  <Radio key={code} value={code}>
-                    {category(code)}
-                  </Radio>
-                ))}
-          </Radio.Group>
-        )}
-        <Button
-          type="primary"
-          disabled={!value || unchanged}
-          loading={submit.isPending}
-          onClick={save}
-        >
-          {t(mine ? 'labeling.update' : 'labeling.save')}
-        </Button>
-      </div>
-    </Panel>
+    <LabelForm
+      mine={
+        mine
+          ? { is_license: !!mine.is_license, value: String(mine.new_value), reason: mine.reason }
+          : null
+      }
+      category={category}
+      completed={!!mine}
+      pending={submit.isPending}
+      onEdit={onEdit}
+      onSave={({ is_license, value, reason }) => {
+        onEdit();
+        void submit
+          .mutateAsync({ field: 'business_label', isLicense: is_license, value, reason })
+          .then((result) => {
+            if (result.review_status === 'disputed') void message.warning(t('labeling.dispute'));
+            else void message.success(t('labeling.saved'));
+          }, report);
+      }}
+    />
   );
 }
 

@@ -4,13 +4,15 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
-import { useIsAdmin } from '@/api/session';
+import { useMe } from '@/api/session';
 import { StatusScreen } from '@/components/StatusScreen';
 
-export function RequireAdmin({ children }: { children: ReactNode }) {
+import { canOpen, type NavItem } from './navigation';
+
+export function RequirePage({ item, children }: { item: NavItem; children: ReactNode }) {
   const { t } = useTranslation();
-  const admin = useIsAdmin();
-  return admin ? (
+  const me = useMe().data;
+  return me && canOpen(item, me.role) ? (
     children
   ) : (
     <StatusScreen

@@ -92,13 +92,23 @@ def current_user(request: Request, session: DbSession) -> AppUser:
     return user
 
 
-def require_admin(user: Annotated[AppUser, Depends(current_user)]) -> AppUser:
+SignedInUser = Annotated[AppUser, Depends(current_user)]
+
+
+def require_console(user: SignedInUser) -> AppUser:
+    """General console access is separate from an explicit labeling assignment."""
+    if user.role not in (UserRole.ADMIN, UserRole.VIEWER):
+        raise AppError(ErrorCode.FORBIDDEN, 403)
+    return user
+
+
+def require_admin(user: SignedInUser) -> AppUser:
     if user.role != UserRole.ADMIN:
         raise AppError(ErrorCode.FORBIDDEN, 403)
     return user
 
 
-CurrentUser = Annotated[AppUser, Depends(current_user)]
+CurrentUser = Annotated[AppUser, Depends(require_console)]
 AdminUser = Annotated[AppUser, Depends(require_admin)]
 
 
@@ -195,12 +205,12 @@ def logout(request: Request, session: DbSession, settings: AppSettings) -> Respo
 
 
 @router.get("/me", response_model=UserProfile)
-def me(user: CurrentUser) -> UserProfile:
+def me(user: SignedInUser) -> UserProfile:
     return UserProfile.model_validate(user)
 
 
 @router.patch("/me", response_model=UserProfile)
-def update_me(body: ProfileUpdate, user: CurrentUser, session: DbSession) -> UserProfile:
+def update_me(body: ProfileUpdate, user: SignedInUser, session: DbSession) -> UserProfile:
     user.language = body.language
     session.commit()
     return UserProfile.model_validate(user)

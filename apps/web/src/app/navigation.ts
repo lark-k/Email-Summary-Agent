@@ -14,6 +14,10 @@ import {
 } from 'lucide-react';
 import { matchPath } from 'react-router';
 
+import type { UserRole } from '@/api/session';
+
+export const LABELING_PATH = '/annotations';
+
 export type SectionKey = 'monitor' | 'digests' | 'operations' | 'configure';
 export type NavKey =
   | 'overview'
@@ -32,7 +36,11 @@ export interface NavItem {
   key: NavKey;
   path: string;
   icon: LucideIcon;
-  adminOnly?: boolean;
+  roles?: UserRole[];
+}
+
+export function canOpen(item: NavItem, role: UserRole) {
+  return item.roles ? item.roles.includes(role) : role === 'admin' || role === 'viewer';
 }
 
 export interface NavSection {
@@ -46,8 +54,8 @@ export const navigation: NavSection[] = [
     items: [
       { key: 'overview', path: '/overview', icon: LayoutDashboard },
       { key: 'threads', path: '/threads', icon: MessagesSquare },
-      { adminOnly: true, key: 'review', path: '/review', icon: ListChecks },
-      { adminOnly: true, key: 'labeling', path: '/annotations', icon: Tags },
+      { roles: ['admin'], key: 'review', path: '/review', icon: ListChecks },
+      { roles: ['admin', 'annotator'], key: 'labeling', path: LABELING_PATH, icon: Tags },
     ],
   },
   {
@@ -55,21 +63,21 @@ export const navigation: NavSection[] = [
     items: [
       { key: 'dailyDigest', path: '/digests/daily', icon: CalendarDays },
       { key: 'weeklyDigest', path: '/digests/weekly', icon: CalendarRange },
-      { adminOnly: true, key: 'deliveries', path: '/deliveries', icon: Send },
+      { roles: ['admin'], key: 'deliveries', path: '/deliveries', icon: Send },
     ],
   },
   {
     key: 'operations',
     items: [
-      { adminOnly: true, key: 'excluded', path: '/excluded', icon: Ban },
-      { adminOnly: true, key: 'jobs', path: '/jobs', icon: History },
+      { roles: ['admin'], key: 'excluded', path: '/excluded', icon: Ban },
+      { roles: ['admin'], key: 'jobs', path: '/jobs', icon: History },
     ],
   },
   {
     key: 'configure',
     items: [
-      { adminOnly: true, key: 'optimization', path: '/optimization', icon: Sparkles },
-      { adminOnly: true, key: 'settings', path: '/settings', icon: Settings },
+      { roles: ['admin'], key: 'optimization', path: '/optimization', icon: Sparkles },
+      { roles: ['admin'], key: 'settings', path: '/settings', icon: Settings },
     ],
   },
 ];

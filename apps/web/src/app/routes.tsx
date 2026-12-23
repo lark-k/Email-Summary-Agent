@@ -21,8 +21,8 @@ import { ThreadsPage } from '@/pages/threads/ThreadsPage';
 import type { NavKey } from './navigation';
 import { DEFAULT_PATH, navigation } from './navigation';
 import { LOGIN_PATH } from './redirect';
-import { RequireAdmin } from './RequireAdmin';
 import { RequireAuth } from './RequireAuth';
+import { RequirePage } from './RequirePage';
 
 function page(key: NavKey) {
   switch (key) {
@@ -54,7 +54,7 @@ function page(key: NavKey) {
 const navRoutes: RouteObject[] = navigation.flatMap((section) =>
   section.items.map((item) => ({
     path: item.path.slice(1),
-    element: item.adminOnly ? <RequireAdmin>{page(item.key)}</RequireAdmin> : page(item.key),
+    element: <RequirePage item={item}>{page(item.key)}</RequirePage>,
   })),
 );
 

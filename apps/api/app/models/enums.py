@@ -92,6 +92,7 @@ class DeliveryStatus(StrEnum):
 
 class UserRole(StrEnum):
     ADMIN = "admin"
+    ANNOTATOR = "annotator"
     # Read-only member.
     VIEWER = "viewer"
 
