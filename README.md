@@ -76,7 +76,8 @@ For example, a customer may ask both for a renewal and for an invoice. The platf
 - Reviewers can label the same conversation independently. Predictions, votes and the resolved result remain distinguishable. Both lines share a permanent boundary between training and evaluation groups.
 - In **Training & evaluation**, administrators can compare final labels with original predictions by model version. **Training exports** previews the entire workflow, lists exclusions and downloads a JSONL file for `--train`. Use **Export history** to check file positions and data versions.
 - [Offline experiments](evals/README.md) cover synthetic checks, grouped cross-validation, model export and replay. Each line has its own labels, denominators and metrics. Keep trained bundles, real mail and experiment outputs private.
-- The console runs both workflows on eligible **platform** cases and scores the resulting platform categories. Independent License scoring and automatic batching are planned. A run exceeding `BATCH_SIZE` (default 50) is refused before prediction.
+- With local classifiers enabled, select **Model evaluation** to register a fitted `.npz` against its training export. Choose Platform or License and start one [resumable evaluation](Docs/architecture.md#independent-model-evaluation). It automatically splits the eligible conversations into batches of 50 by default. Compare completed runs with the same evaluation set version.
+- The [release gate](Docs/architecture.md#console-evaluation-and-release-gate) separately runs both workflows on eligible platform cases and scores the final platform categories. Gate evaluations and reprocessing retain the whole-job `BATCH_SIZE` limit.
 - The example library and Jev integration have been retired. Historical configurations can still be inspected and restored. Read the [migration notes](Docs/architecture.md#configuration-and-rollback) before upgrading an older database.
 
 ## Service map
@@ -166,7 +167,8 @@ docker compose cp api:/data/outbox ./outbox
 - 多人可以独立标注同一会话，模型原始预测、各人标注和最终结论分别保留。两条线共用相似分组，测评组永久隔离。
 - 管理员可在「训练与测评会话」按参数包版本查看「人工与模型不一致」的会话。进入「训练集导出」核对本业务线的纳入与排除清单，下载供 `--train` 使用的 JSONL。在「导出记录」中可按批次核对文件行号和数据版本。
 - [离线实验](evals/README.md)涵盖合成用例、分组交叉验证、模型导出与预测。两条线分别统计标签、样本量和指标。真实邮件、训练参数和实验结果保存在受控目录。
-- 优化中心用有可用正文的**平台测评会话**运行两条分类流程，评分对象是最终平台类别。License 独立评分报告和自动分批仍在规划中。当前会话数超过 `BATCH_SIZE`（默认 50）时，任务会在预测前被拒绝。
+- 启用本地分类服务后，在「模型评测」中选择平台或 License，将离线训练的 `.npz` 登记到对应导出批次。[启动评测](Docs/architecture.zh-CN.md#独立模型评测)后默认每批 50 条，自动分批，可断点续跑。比较不同参数包时，请核对报告中的测评集版本一致。
+- [上线门禁](Docs/architecture.zh-CN.md#控制台评测与上线门禁)单独用平台测评会话运行两条分类流程，评分对象是最终平台类别。门禁评测和重处理仍按整次任务检查 `BATCH_SIZE` 上限。
 - 样例库和 Jev 已下线，历史配置仍可查看和回退。升级旧库前请阅读[迁移说明](Docs/architecture.zh-CN.md#配置与回退)。
 
 开发入口包括 [API 与工作进程](apps/api/README.md)、[双语管理界面](apps/web/README.md)、[分类服务](evals/classification/README.md)和[独立联调环境](integrations/license-lab/README.md)。

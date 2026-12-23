@@ -327,6 +327,13 @@ def finish_evaluation(
     return job
 
 
+def eval_posts(case: EvalCase) -> list[str]:
+    """Restore the same frozen message boundaries for gate and independent model runs."""
+    starts = case.post_starts or [0]
+    ends = [*(i - 2 for i in starts[1:]), len(case.text)]
+    return [case.text[start:end] for start, end in zip(starts, ends, strict=True)]
+
+
 def _eval_items(
     session: Session, effective: EffectiveConfig | None, *, case_ids: list[int] | None = None
 ) -> list[tuple[EvalCase, ClassificationRequest]]:
@@ -351,8 +358,6 @@ def _eval_items(
     if cases and not offered:
         raise conflict("eval_categories_required")
     for case in cases:
-        starts = case.post_starts or [0]
-        ends = [*(i - 2 for i in starts[1:]), len(case.text)]
         items.append(
             (
                 case,
@@ -363,9 +368,9 @@ def _eval_items(
                         MessageInput(
                             sender_address="held-out@evaluation.invalid",
                             sent_at=case.created_at,
-                            text=case.text[start:end],
+                            text=part,
                         )
-                        for start, end in zip(starts, ends, strict=True)
+                        for part in eval_posts(case)
                     ),
                     categories=offered,
                     processing_config=config,

@@ -1,5 +1,12 @@
 import { Button, Empty, Input, Pagination, Select, Spin } from 'antd';
-import { ArrowLeft, Download, GitCompareArrows, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import {
+  ArrowLeft,
+  Download,
+  FlaskConical,
+  GitCompareArrows,
+  RotateCcw,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
@@ -15,7 +22,7 @@ import {
 import { PageHeader } from '@/components/PageHeader';
 import { Panel } from '@/components/Panel';
 
-import { datasetUrl, positiveId, useDisplay } from './datasetState';
+import { datasetUrl, evaluationUrl, positiveId, useDisplay } from './datasetState';
 import { DetailDrawer } from './DatasetThreads';
 import { ExportActions, ExportScope } from './ExportActions';
 import { LineSwitch, LoadError } from './shared';
@@ -127,6 +134,14 @@ export function TrainingPage({ view }: { view: TrainingView }) {
             >
               {t(`training.${other}`)}
             </Button>
+            {!comparing && (
+              <Button
+                icon={<FlaskConical size={15} />}
+                onClick={() => navigate(evaluationUrl(line))}
+              >
+                {t('modelEval.title')}
+              </Button>
+            )}
           </div>
         }
       />

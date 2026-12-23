@@ -63,7 +63,9 @@ Open **Monitor → Training & evaluation** (`/datasets`) to browse the current s
 
 **Training & evaluation stats** in **Manual labeling** and **Improvement center** opens the same breakdown as **Category stats** on the list. Select a count or percentage for the matching conversations. The second number in each count pair selects only usable text. Percentages divide each dataset by the combined training and evaluation count. Pending confirmations and isolated platform peers appear separately.
 
-This page is read-only. Administrators can open the original conversation. Annotators only see their active assignments once they have submitted all their own passes on a conversation. A platform conversation can also appear as an Unclassified negative in the License dataset.
+The conversation list is read-only. Administrators can open the original conversation. Annotators only see their active assignments once they have submitted all their own passes on a conversation. A platform conversation can also appear as an Unclassified negative in the License dataset.
+
+Administrators can open **Model evaluation** from this list, **Training exports** or **Improvement center**. Choose a workflow, register a fitted `.npz` with its training export and check the prefilled training time. Review the eligible count, exclusions and last batch size before starting. **Run history** reopens a run with its original settings. Use **Download report** after completion for the full JSON, including confusion matrices. See [independent model evaluation](../../Docs/architecture.md#independent-model-evaluation) for scoring and recovery.
 
 ## Languages
 

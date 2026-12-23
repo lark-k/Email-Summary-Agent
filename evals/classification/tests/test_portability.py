@@ -1,13 +1,14 @@
 """Check portable model bundles and strict JSONL boundaries using fictional input only."""
 
 import json
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
 import numpy as np
-from evals.classification import checkpoints, demo
+from evals.classification import checkpoints, demo, runtime
 from evals.classification.common import bundle
 from evals.classification.common.data import dataset
 from evals.classification.common.results import digest
@@ -55,10 +56,67 @@ class PortableTests(TestCase):
         with TemporaryDirectory() as root, patch.object(encoding, "embeddings", fixture_vectors):
             path = Path(root) / "trained.npz"
             run.run(tr, None, Path(root), 1, export=path)
+            self.assertIsNone(bundle.inspect_upload(path, "license")["training_sha256"])
             with patch.object(train, "fit", side_effect=AssertionError("unexpected fit")):
                 loaded = run.run(None, te, Path(root), 1, bundle=path)
             self.assertEqual([item["code"] for item in loaded["predictions"]], ["trial", "reset"])
             self.assertNotIn(te[0]["opening"], json.dumps(loaded))
+
+    def test_registry_checks_exact_training_bytes_task_version_and_settings(self):
+        training, _ = demo.license_cases()
+        self.addCleanup(runtime.parameters.cache_clear)
+        with TemporaryDirectory() as root, patch.object(encoding, "embeddings", fixture_vectors):
+            directory = Path(root)
+            self.enterContext(patch.object(runtime, "REGISTRY", directory))
+            self.enterContext(patch.object(runtime, "TRAINED", directory / "live"))
+            raw = ("\r\n".join(map(json.dumps, training)) + "\r\n").encode("utf-8-sig")
+            source = directory / "train.jsonl"
+            source.write_bytes(raw)
+            upload = directory / ("a" * 32 + ".upload")
+            run.run(source, None, directory, 1, export=upload)
+            version = sha256(upload.read_bytes()).hexdigest()
+            data = dict(task="license", upload=upload.stem, version=version)
+            signature = runtime.inspect_upload(data)
+            self.assertEqual(signature["training_sha256"], sha256(raw).hexdigest())
+            self.assertEqual(signature["task"], "license")
+            for change in (dict(task="platform"), dict(version="b" * 64), dict(upload="invalid")):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    runtime.inspect_upload({**data, **change})
+            with patch.object(bundle, "SCHEMA", bundle.SCHEMA + 1), self.assertRaises(ValueError):
+                runtime.inspect_upload(data)
+            target = upload.rename(directory / f"{version}.npz")
+            self.assertIn("params", runtime.parameters("license", version, registered=True))
+            # Even an identical digest in the evaluation cache cannot repair a
+            # missing live deployment. Registered bundles require explicit selection.
+            with self.assertRaises(FileNotFoundError):
+                runtime.parameters("license", version)
+            with self.assertRaises(ValueError):
+                runtime.parameters("platform", version, registered=True)
+            runtime.TRAINED.mkdir()
+            (runtime.TRAINED / "license.npz").write_bytes(target.read_bytes())
+            self.assertIn("params", runtime.parameters("license", version))
+            target.write_bytes(b"changed")
+            runtime.parameters.cache_clear()
+            with self.assertRaisesRegex(ValueError, "bundle mismatch"):
+                runtime.parameters("license", version, registered=True)
+            target.unlink()
+            with self.assertRaises(FileNotFoundError):
+                runtime.parameters("license", version, registered=True)
+
+    def test_registration_requires_a_complete_numeric_bundle(self):
+        with TemporaryDirectory() as root:
+            path = Path(root) / "bad.npz"
+            for invalid in (dict(meta=np.array([object()])), dict(a0=np.zeros(1)), dict(extra=0)):
+                np.savez(path, **invalid)
+                with self.assertRaises(ValueError):
+                    bundle.inspect_upload(path, "license")
+            path.write_bytes(b"not an archive")
+            with self.assertRaises(ValueError):
+                bundle.inspect_upload(path, "license")
+            path.unlink()
+            bundle.save(path, "license", dict(params=dict(labels=np.arange(5))))
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                bundle.inspect_upload(path, "license")
 
     def test_query_projection_matches_held_out_fit(self):
         tr, te = demo.license_cases()

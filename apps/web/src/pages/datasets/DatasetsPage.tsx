@@ -1,5 +1,11 @@
 import { Button, Empty, Input, Pagination, Select, Spin, Tag } from 'antd';
-import { Download, GitCompareArrows, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import {
+  Download,
+  FlaskConical,
+  GitCompareArrows,
+  RotateCcw,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
@@ -18,6 +24,7 @@ import { Panel } from '@/components/Panel';
 import { DatasetStatsButton } from './index';
 import {
   datasetUrl,
+  evaluationUrl,
   partitions,
   positiveId,
   readFilters,
@@ -26,6 +33,7 @@ import {
   useDisplay,
 } from './datasetState';
 import { DatasetTable, DetailDrawer } from './DatasetThreads';
+import { ModelEvaluations } from './evaluations/ModelEvaluations';
 import { TrainingPage } from './TrainingPage';
 import { trainingUrl } from './trainingState';
 import { LineSwitch, LoadError, SplitBar } from './shared';
@@ -92,6 +100,7 @@ export default function DatasetsPage() {
   const admin = useIsAdmin();
   const [params] = useSearchParams();
   const view = params.get('view');
+  if (admin && view === 'evaluations') return <ModelEvaluations />;
   if (admin && (view === 'exports' || view === 'disagreements')) {
     return <TrainingPage view={view} />;
   }
@@ -161,6 +170,12 @@ function ConversationList() {
                   onClick={() => navigate(trainingUrl({ business_line: line, view: 'exports' }))}
                 >
                   {t('training.exports')}
+                </Button>
+                <Button
+                  icon={<FlaskConical size={16} />}
+                  onClick={() => navigate(evaluationUrl(line))}
+                >
+                  {t('modelEval.title')}
                 </Button>
               </>
             )}

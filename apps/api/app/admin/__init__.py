@@ -17,6 +17,8 @@ from app.admin.forwards import router as forwards_router
 from app.admin.google_auth import router as google_auth_router
 from app.admin.jobs import router as jobs_router
 from app.admin.metrics import router as metrics_router
+from app.admin.model_bundles import router as model_bundles_router
+from app.admin.model_evaluations import router as model_evaluations_router
 from app.admin.overview import router as overview_router
 from app.admin.recipient_rules import router as recipient_rules_router
 from app.admin.reprocess import router as reprocess_router
@@ -55,6 +57,8 @@ router.include_router(recipient_rules_router)
 router.include_router(filter_entries_router)
 router.include_router(forwards_router)
 router.include_router(evaluations_router)
+router.include_router(model_bundles_router)
+router.include_router(model_evaluations_router)
 router.include_router(reprocess_router)
 router.include_router(batch_jobs_router)
 

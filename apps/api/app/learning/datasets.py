@@ -157,7 +157,7 @@ def _source_text(labels, limit: int, *, include_text: bool):
     )
 
 
-def _blocked(rules: Restrictions, thread_id):
+def restriction_filter(rules: Restrictions, thread_id):
     conditions = []
     if rules.threads:
         conditions.append(thread_id.in_([int(t) for t in rules.threads if t.isdecimal()]))
@@ -213,7 +213,7 @@ def members(
     # An expired mailbox body and a disabled frozen case are independent.
     # A retained evaluation input may outlive its original messages.
     availability = case(
-        (_blocked(Restrictions.load(session), labels.c.thread_id), "restricted"),
+        (restriction_filter(Restrictions.load(session), labels.c.thread_id), "restricted"),
         (EvalCase.disabled_at.is_not(None), "disabled"),
         (EvalCase.text.op("~")(r"\S"), "available"),
         (source.c.expired, "expired"),

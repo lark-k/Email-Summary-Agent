@@ -1,5 +1,5 @@
 /**
- * The API client: JSON over fetch with the session cookie, and one error type.
+ * The API client sends JSON or binary uploads with the session cookie.
  *
  * The API answers errors as `{"error": {"code", "details"}}` with codes only; the UI
  * translates them. Anything else (a proxy page, no connection) becomes an `ApiError` too,
@@ -105,14 +105,16 @@ async function toApiError(response: Response): Promise<ApiError> {
 async function send(method: string, path: string, options: RequestOptions, accept: string) {
   const { query, body, signal } = options;
   const headers: Record<string, string> = { Accept: accept };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const binary = body instanceof Blob;
+  if (body !== undefined)
+    headers['Content-Type'] = binary ? 'application/octet-stream' : 'application/json';
 
   let response: Response;
   try {
     response = await fetch(buildUrl(path, query), {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: binary ? body : body === undefined ? undefined : JSON.stringify(body),
       credentials: 'same-origin',
       signal,
     });

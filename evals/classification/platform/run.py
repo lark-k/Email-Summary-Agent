@@ -1,6 +1,7 @@
 """Orchestrate first-contact training, prefix scoring and unlocked customer updates."""
 
 import json
+from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
@@ -128,7 +129,8 @@ def run(training, inputs, model_root, jobs, *, export=None, bundle=None):
         fitted = storage.load(bundle, "platform")
         encoder = Encoder(model_root)
     else:
-        rows, (keys, labels, groups) = dataset(training, "platform", training=True)
+        digest = sha256() if export and isinstance(training, (str, Path)) else None
+        rows, (keys, labels, groups) = dataset(training, "platform", training=True, digest=digest)
         for code in [*ACTIVE, 12]:
             if len(np.unique(groups[labels == code])) < 5:
                 raise ValueError(
@@ -142,5 +144,5 @@ def run(training, inputs, model_root, jobs, *, export=None, bundle=None):
         if evaluate:
             return fitted
         if export is not None:
-            return storage.save(export, "platform", fitted)
+            return storage.save(export, "platform", fitted, training_digest=digest)
     return _infer(fitted, queries, query_keys, locked, encoder)
