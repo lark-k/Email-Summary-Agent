@@ -11,6 +11,7 @@ from app.models.enums import CategoryCode, Signal
 ENV_VARS = (
     "MAIL_SOURCE",
     "LLM_PROVIDER",
+    "LLM_REQUIRE_REAL",
     "EMAIL_SENDER",
     "AUTH_MODE",
     "DATABASE_URL",
@@ -95,6 +96,7 @@ def test_defaults_use_local_implementations() -> None:
 
     assert settings.mail_source == "file"
     assert settings.llm_provider == "fake"
+    assert settings.llm_require_real is False
     assert settings.email_sender == "file"
     assert settings.auth_mode == "dev"
     assert settings.database_url == (
@@ -421,6 +423,7 @@ def test_llm_settings_read_from_environment(
     settings = make_settings()
 
     assert settings.llm_base_url == "https://api.openai.com/v1"
+    assert settings.llm_provider == "openai"
     assert settings.llm_api_key is not None
     assert settings.llm_api_key.get_secret_value() == "sk-secret"
     assert "sk-secret" not in repr(settings)
@@ -462,7 +465,24 @@ def test_empty_llm_api_key_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = make_settings()
 
     assert settings.llm_api_key is None
+    assert settings.llm_provider == "fake"
     assert settings.llm_prompt_file is None
+
+
+def test_explicit_fake_stays_offline_with_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    assert make_settings().llm_provider == "openai"
+    assert make_settings().llm_model == "deepseek-flash"
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
+    assert make_settings().llm_provider == "fake"
+
+
+@pytest.mark.parametrize("name", ["MAIL_SOURCE", "EMAIL_SENDER"])
+def test_gmail_requires_real_summaries_by_default(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv(name, "gmail")
+    assert make_settings().llm_require_real is True
 
 
 @pytest.mark.parametrize(

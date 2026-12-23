@@ -26,9 +26,11 @@ from sqlalchemy import ColumnElement, Date, Select, cast, func, select
 from sqlalchemy.orm import Session
 
 from app.admin.auth import normalize_email
+from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
 from app.digest.periods import daily_window
-from app.models import Customer, MailGroup, Message, MessageGroup, Thread
+from app.llm.factory import summary_provider
+from app.models import Customer, EffectiveConfig, MailGroup, Message, MessageGroup, Thread
 from app.models.enums import SenderKind
 
 MAX_PAGE_SIZE = 100
@@ -62,6 +64,13 @@ def count_rows(session: Session, query: Select[Any]) -> int:
 
 def conflict(code: str) -> AppError:
     return AppError(ErrorCode.CONFLICT, 409, [{"code": code}])
+
+
+def checked_summary_provider(settings: Settings, config: EffectiveConfig) -> str:
+    try:
+        return summary_provider(settings, config.snapshot)
+    except ValueError:
+        raise conflict("real_summary_required") from None
 
 
 def invalid(field: str, code: str) -> AppError:

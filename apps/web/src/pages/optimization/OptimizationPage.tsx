@@ -23,6 +23,7 @@ import { ConfirmationsSection } from './ConfirmationsSection';
 import { EvaluationSection } from './EvaluationSection';
 import type { OptimizationSection } from './optimizationState';
 import { OPTIMIZATION_SECTIONS, readSection, sectionSearch } from './optimizationState';
+import styles from './OptimizationPage.module.css';
 import { ReprocessSection } from './ReprocessSection';
 import { SuggestionsSection } from './SuggestionsSection';
 import { TrendSection } from './TrendSection';
@@ -73,7 +74,7 @@ export function OptimizationPage() {
         }
       />
       <div className={layout.layout}>
-        <nav className={layout.nav} aria-label={t('optimization.nav')}>
+        <nav className={`${layout.nav} ${styles.sectionNav}`} aria-label={t('optimization.nav')}>
           {OPTIMIZATION_SECTIONS.map((key) => {
             const Icon = ICONS[key];
             return (

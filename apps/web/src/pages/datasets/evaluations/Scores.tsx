@@ -1,16 +1,21 @@
 import { Segmented, Spin } from 'antd';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 
 import type { BusinessLine } from '@/api/annotations';
 import { useDatasetSummary } from '@/api/datasets';
-import type { LicenseReport, PlatformReport } from '@/api/modelEvaluations';
+import type { CaseFilter, Mode, Stage } from '@/api/modelComparison';
+import type { EvaluationDetail, LicenseReport, PlatformReport } from '@/api/modelEvaluations';
 import { Panel } from '@/components/Panel';
 import { useFormat } from '@/i18n/format';
 
 import { datasetUrl, useDisplay } from '../datasetState';
 import { LoadError } from '../shared';
+import { JointScores } from './JointScores';
+import { VersionComparison } from './VersionComparison';
+import { type ReportView, type Drill, views, caseUrl } from './reportState';
+import { ClassTable, Confusion, StagePicker } from './ScoreTables';
+import ui from './Reports.module.css';
 import styles from './Evaluations.module.css';
 
 export function EvaluationCoverage({ line }: { line: BusinessLine }) {
@@ -76,98 +81,146 @@ export function EvaluationCoverage({ line }: { line: BusinessLine }) {
 }
 
 export function Scores({
-  line,
+  run,
   report,
 }: {
-  line: BusinessLine;
+  run: EvaluationDetail;
   report: PlatformReport | LicenseReport;
 }) {
   const { t } = useTranslation();
-  const [stage, setStage] = useState<'first' | 'latest'>('latest');
-  const summary = useDatasetSummary(line);
-  const { category, format, percent } = useDisplay(line, summary.data?.categories);
+  const [params, setParams] = useSearchParams();
+  const line = run.bundle.business_line;
+  const view = views.find((option) => option === params.get('tab')) ?? 'classes';
+  const stage = params.get('stage') === 'first' ? 'first' : 'latest';
+  const raw = params.get('mode') === 'raw';
+  const { format, percent } = useDisplay(line);
   const { score } = useFormat();
   const snapshot = 'latest' in report ? report[stage] : undefined;
-  const metrics =
+  const update = (tab: ReportView, next: Stage = stage, kind?: Mode) => {
+    const query = new URLSearchParams(params);
+    if (kind) query.set('mode', kind);
+    else if (view !== tab) query.delete('mode');
+    query.set('tab', tab);
+    query.set('job_id', String(run.id));
+    if (snapshot) query.set('stage', next);
+    setParams(query, { replace: true, preventScrollReset: true });
+  };
+  const mode = snapshot && !(raw && view === 'confusion') ? 'full' : 'raw';
+  const drill: Drill = (filters) =>
+    caseUrl(line, run.id, { stage: snapshot ? stage : 'latest', mode, ...filters }, view);
+  const matrix =
+    'macro_f1' in report ? report.confusion : raw ? snapshot?.confusion : snapshot?.full_confusion;
+  const metrics: [string, string, CaseFilter?][] =
     'macro_f1' in report
       ? [
           [t('modelEval.macro'), score(report.macro_f1)],
-          [t('datasets.result.correct_dispatch'), format(report.correct_dispatch)],
-          [t('datasets.result.missed'), format(report.missed)],
-          [t('modelEval.wrong'), format(report.wrong_class)],
-          [t('modelEval.falseDispatch'), format(report.false_dispatch)],
+          [
+            t('datasets.result.correct_dispatch'),
+            format(report.correct_dispatch),
+            { result: 'correct_dispatch' },
+          ],
+          [t('datasets.result.missed'), format(report.missed), { result: 'missed' }],
+          [t('modelEval.wrong'), format(report.wrong_class), { result: 'wrong_class' }],
+          [
+            t('modelEval.falseDispatch'),
+            format(report.false_dispatch),
+            { result: 'false_dispatch' },
+          ],
         ]
       : [
           [t('modelEval.businessCoverage'), percent(report[stage].business_coverage)],
           [t('modelEval.business'), format(report.business)],
-          [t('modelEval.automatic'), format(report[stage].automatic)],
-          [t('modelEval.correct'), format(report[stage].correct)],
+          [t('modelEval.automatic'), format(report[stage].automatic), { mode: 'automatic' }],
+          [
+            t('modelEval.correct'),
+            format(report[stage].correct),
+            { mode: 'automatic', result: 'correct' },
+          ],
         ];
   const rows = 'macro_f1' in report ? report.per_class : report[stage].full_per_class;
-  const order = summary.data?.categories.map((row) => row.category) ?? [];
-  const codes = [...new Set([...order.filter((code) => rows[code]), ...Object.keys(rows)])];
   return (
     <>
       <div className={styles.header}>
         <h2>{t('modelEval.results')}</h2>
-        {snapshot && (
-          <Segmented<'first' | 'latest'>
-            aria-label={t('modelEval.stage')}
-            value={stage}
-            onChange={setStage}
-            options={[
-              { value: 'first', label: t('modelEval.first') },
-              { value: 'latest', label: t('modelEval.latest') },
-            ]}
-          />
+        {snapshot && view !== 'joint' && (
+          <StagePicker stage={stage} onChange={(value) => update(view, value)} />
         )}
       </div>
-      <dl className={styles.metrics} data-line={line}>
-        {metrics.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
+      <nav className={ui.tabs} aria-label={t('modelEval.results')}>
+        {views.map((key) => (
+          <button key={key} type="button" aria-pressed={view === key} onClick={() => update(key)}>
+            {t(`comparison.${key}`)}
+          </button>
         ))}
-      </dl>
-      <p className={styles.note}>
-        {t(snapshot ? 'modelEval.platformNote' : 'modelEval.licenseNote')}
-      </p>
-      <table className={styles.table} data-line={line}>
-        <thead>
-          <tr>
-            <th scope="col">{t('datasets.category')}</th>
-            <th scope="col">{t('modelEval.support')}</th>
-            <th scope="col">{t('modelEval.precision')}</th>
-            <th scope="col">{t('modelEval.recall')}</th>
-            {snapshot && <th scope="col">{t('modelEval.autoF1')}</th>}
-            <th scope="col">{snapshot ? t('modelEval.fullF1') : 'F1'}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {codes.map((code) => {
-            const row = rows[code];
-            if (!row) return null;
-            const auto = snapshot?.automatic_per_class[code];
-            return (
-              <tr key={code}>
-                <th scope="row">{category(code)}</th>
-                <td data-label={t('modelEval.support')}>{format(row.support)}</td>
-                <td data-label={t('modelEval.precision')}>{percent(row.precision)}</td>
-                <td data-label={t('modelEval.recall')}>{percent(row.recall)}</td>
-                {snapshot && (
-                  <td data-label={t('modelEval.autoF1')}>
-                    {auto && (auto.support || auto.predicted) ? score(auto.f1) : '–'}
-                  </td>
-                )}
-                <td data-label={snapshot ? t('modelEval.fullF1') : 'F1'}>
-                  <strong>{score(row.f1)}</strong>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      </nav>
+      {view === 'comparison' ? (
+        <VersionComparison
+          run={run}
+          stage={stage}
+          kind={params.get('mode') === 'automatic' ? 'automatic' : 'full'}
+          onKind={(kind) => update(view, stage, kind)}
+        />
+      ) : view === 'joint' ? (
+        <JointScores run={run} />
+      ) : (
+        <>
+          <dl className={styles.metrics} data-line={line}>
+            {metrics.map(([label, value, filters]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>
+                  {filters && value !== '0' ? (
+                    <Link to={drill(filters)} aria-label={label + ' · ' + value}>
+                      {value}
+                    </Link>
+                  ) : (
+                    value
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <div className={styles.header}>
+            <p className={styles.note}>
+              {t(snapshot ? 'modelEval.platformNote' : 'modelEval.licenseNote')}
+            </p>
+            <div className={styles.actions}>
+              <Link to={drill({})}>
+                {t('comparison.allCases', { amount: format(report.count) })}
+              </Link>
+              <Link to={drill({ result: 'incorrect' })}>{t('comparison.errors')}</Link>
+            </div>
+          </div>
+          {view === 'classes' ? (
+            <ClassTable
+              line={line}
+              rows={rows}
+              automatic={snapshot?.automatic_per_class}
+              drill={drill}
+              drillAuto={(filters) => drill({ ...filters, mode: 'automatic' })}
+            />
+          ) : (
+            <>
+              {snapshot && (
+                <div className={styles.actions}>
+                  <Segmented<'raw' | 'full'>
+                    value={raw ? 'raw' : 'full'}
+                    onChange={(value) => update(view, stage, value)}
+                    options={[
+                      { value: 'full', label: t('comparison.full') },
+                      { value: 'raw', label: t('comparison.raw') },
+                    ]}
+                  />
+                  <span className={styles.note}>
+                    {t(raw ? 'comparison.rawHint' : 'comparison.fullHint')}
+                  </span>
+                </div>
+              )}
+              {matrix && <Confusion line={line} matrix={matrix} drill={drill} />}
+            </>
+          )}
+        </>
+      )}
     </>
   );
 }

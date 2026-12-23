@@ -11,11 +11,21 @@ from urllib.request import urlopen
 SPEC = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf8"))
 E5 = "multilingual-e5-small"
 LAYA = "laya-multilingual"
+E5_CUDA = "model_cuda.onnx"
 
 
 def verify(folder, model):
     for name, (size, sha) in SPEC[model]["files"].items():
         _check(folder / name, size, sha)
+
+
+def verify_cuda(folder):
+    """The optional build artifact is independent of the frozen CPU manifest."""
+    _check(
+        folder / E5_CUDA,
+        181935158,
+        "f7c8fb2fbbb787da0fe94dddb4c246cce971335c4ae23c04904c4fc5c7df1143",
+    )
 
 
 def _check(path, size, sha, *, name=None):

@@ -28,6 +28,24 @@ def pinned_model(snapshot: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in snapshot["model"].items() if k in MODEL_FIELDS}
 
 
+def summary_provider(settings: Settings, snapshot: dict[str, Any] | None = None) -> str:
+    """Resolve the same provider for startup, budget checks and each model call."""
+    model = pinned_model(snapshot) if snapshot is not None else {}
+    provider = model.get("llm_provider", settings.llm_provider)
+    if settings.llm_require_real:
+        if settings.llm_api_key is None:
+            raise ValueError("Real summaries require LLM_API_KEY")
+        if settings.llm_provider != "openai":
+            raise ValueError("Real summaries require LLM_PROVIDER=openai")
+        if provider != "openai":
+            raise ValueError(
+                "This configuration pins simulated summaries. Check the active snapshot."
+            )
+        if model.get("llm_base_url", settings.llm_base_url).rstrip("/") != settings.llm_base_url:
+            raise ValueError("The pinned summary endpoint does not match LLM_BASE_URL")
+    return provider
+
+
 def create_llm_client(
     settings: Settings,
     session_factory: sessionmaker[Session] | None = None,
@@ -35,11 +53,11 @@ def create_llm_client(
     effective_config: dict[str, Any] | None = None,
 ) -> LLMClient:
     """`session_factory` keeps the daily token count of the real client; FakeLLM needs none."""
+    if summary_provider(settings, effective_config) == "fake":
+        return FakeLLM()
     if effective_config is not None:
         # Credentials stay in the current environment; behavioral parameters are pinned.
         settings = settings.model_copy(update=pinned_model(effective_config))
-    if settings.llm_provider == "fake":
-        return FakeLLM()
     if settings.llm_api_key is None:
         raise ValueError("LLM_API_KEY is required when LLM_PROVIDER=openai")
     if session_factory is None:

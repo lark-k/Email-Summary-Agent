@@ -69,6 +69,7 @@ class BatchPlan:
 class BatchInput:
     request: ClassificationRequest
     history: PredictionLog
+    license_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +77,7 @@ class CallResult:
     result: ClassificationResult | None = None
     # `failed` is a model error. `budget` means the call was refused before it was made.
     error: str | None = None
+    license_code: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,20 +91,29 @@ def estimate_text_tokens(text: str) -> int:
     return len(text) // 4 + 1
 
 
-def estimate_request_tokens(request: ClassificationRequest, *, max_output_tokens: int) -> int:
+def _metered_prompts(request: ClassificationRequest, *, license_only: bool) -> list[str]:
+    # Budget for potential adjudicators and fallbacks even when the primary may succeed.
+    workflows = (request.processing_config or {}).get("workflows") or {}
+    return [
+        model["prompt"]
+        for name, line in workflows.items()
+        if not license_only or name == "license"
+        for model in line["models"]
+        if model["provider"] == "llm" and model["version"] != FakeLLM.model
+    ]
+
+
+def estimate_request_tokens(
+    request: ClassificationRequest, *, max_output_tokens: int, license_only: bool = False
+) -> int:
     """Prompt size plus the reserved completion cap. The call may use less."""
+    extra = _metered_prompts(request, license_only=license_only)
+    if license_only and not extra:
+        return 0
     messages = build_messages(request, _rules(request))
     prompt = estimate_text_tokens("".join(message["content"] for message in messages))
-    total = prompt + max_output_tokens
-    workflows = (request.processing_config or {}).get("workflows")
-    if workflows:
-        # Include optional LLM adjudicators and fallbacks, even if a successful
-        # primary would normally avoid a second call. F94 and GLiNER are local.
-        for line in workflows.values():
-            for model in line["models"]:
-                if model["provider"] == "llm" and model["version"] != FakeLLM.model:
-                    total += prompt + estimate_text_tokens(model["prompt"]) + max_output_tokens
-    return total
+    summary = 0 if license_only else prompt + max_output_tokens
+    return summary + sum(prompt + estimate_text_tokens(p) + max_output_tokens for p in extra)
 
 
 def estimate_requests(
@@ -118,10 +129,14 @@ def estimate_requests(
 
 
 def judge_plan(
-    estimate: BatchEstimate, *, limits: BatchLimits, budget: TokenBudget | None
+    estimate: BatchEstimate,
+    *,
+    limits: BatchLimits,
+    budget: TokenBudget | None,
+    multiple_batches: bool = False,
 ) -> BatchPlan:
-    """Refuse a selection that is larger than one batch or the tokens still left today."""
-    if estimate.conversations > limits.batch_size:
+    """Only explicit gate runs can split the selection. Budget the whole run up front."""
+    if not multiple_batches and estimate.conversations > limits.batch_size:
         return BatchPlan(estimate, False, "batch_size")
     if budget is not None and estimate.tokens > _remaining(budget):
         return BatchPlan(estimate, False, "budget")
@@ -218,12 +233,16 @@ def execute(
     while index < len(requests):
         if _cancel_requested(session, job.id):
             return BatchExecution(tuple(calls), "cancelled")
-        if budget is not None:
+        remaining = limits.batch_size - index % limits.batch_size
+        wave = list(requests[index : index + min(max(limits.concurrency, 1), remaining)])
+        if budget is not None and any(
+            not entry.license_only or _metered_prompts(entry.request, license_only=True)
+            for entry in wave
+        ):
             try:
                 budget.check()
             except TokenLimitExceeded:
                 return BatchExecution(tuple(calls), "budget")
-        wave = list(requests[index : index + max(limits.concurrency, 1)])
         results = _call_wave(client, wave, limits.concurrency)
         for entry in wave:
             # Save successful predictions even if a later model failed or the
@@ -299,6 +318,17 @@ def _call_one(
     entry: BatchInput,
 ) -> CallResult:
     try:
+        if entry.license_only:
+            from app.pipeline.workflow_config import Workflows
+            from app.pipeline.workflows import license_prediction
+
+            config = entry.request.processing_config
+            workflows = (
+                Workflows.model_validate(config["workflows"]) if config else Workflows.offline()
+            )
+            prediction, _ = license_prediction(workflows.license, entry.request, client)
+            entry.history.record("license", prediction)
+            return CallResult(license_code=prediction["code"])
         return CallResult(classify_one(client, entry.request, history=entry.history))
     except TokenLimitExceeded:
         return CallResult(error="budget")

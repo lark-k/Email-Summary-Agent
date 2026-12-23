@@ -35,7 +35,6 @@ class Settings(BaseSettings):
     )
 
     mail_source: MailSourceKind = "file"
-    llm_provider: LLMProviderKind = "fake"
     # A local installation with the trained bundles uses both workflows by default.
     # Keep the offline demo usable without the optional inference service.
     classification_url: str = ""
@@ -136,7 +135,23 @@ class Settings(BaseSettings):
     # completions endpoint is `<LLM_BASE_URL>/chat/completions`.
     llm_base_url: str = "https://api.deepseek.com"
     llm_api_key: SecretStr | None = None
-    llm_model: str = "deepseek-chat"
+    # A configured key enables real summaries by default. An explicit fake override
+    # keeps the local demo and isolated imports offline even on a configured host.
+    llm_provider: LLMProviderKind = Field(
+        default_factory=lambda values: "openai" if values.get("llm_api_key") else "fake"
+    )
+    # Production file imports can opt in too. Fail before processing any real mail.
+    llm_require_real: bool = Field(
+        default_factory=lambda values: (
+            "gmail" in (values.get("mail_source"), values.get("email_sender"))
+        )
+    )
+    # Keep the unused name of the offline demo stable for existing snapshot hashes.
+    llm_model: str = Field(
+        default_factory=lambda values: (
+            "deepseek-flash" if values.get("llm_provider") == "openai" else "deepseek-chat"
+        )
+    )
     # Data processing region of the provider; only logged with each call.
     llm_region: str = ""
     llm_timeout_seconds: float = Field(default=30.0, gt=0)
@@ -146,7 +161,7 @@ class Settings(BaseSettings):
     llm_max_output_tokens: int = Field(default=1024, ge=1)
     # Prompt plus completion tokens per natural day in `timezone`, across all models.
     llm_daily_token_limit: int = Field(default=2_000_000, ge=1)
-    # Default model batch size and whole-job cap for reprocessing and gate evaluations.
+    # Evaluation chunk size and whole-job cap for reprocessing and single-batch clients.
     batch_size: int = Field(default=50, ge=1, le=1000)
     # Default number of concurrent model calls.
     batch_concurrency: int = Field(default=1, ge=1, le=32)

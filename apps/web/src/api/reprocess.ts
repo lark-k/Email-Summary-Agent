@@ -10,6 +10,7 @@ export type ProposalStatus = 'pending' | 'applied' | 'discarded';
 export interface ReprocessEstimate {
   conversations: number;
   tokens: number;
+  uses_token_budget: boolean;
   allowed: boolean;
   reason: string | null;
   batch_size: number;

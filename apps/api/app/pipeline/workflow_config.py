@@ -29,9 +29,13 @@ class Model(Config):
     version: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,127}$")
     languages: tuple[Literal["en", "zh"], ...] = Field(default=("en", "zh"), min_length=1)
     prompt: str = Field(default="", max_length=2000, pattern=r"^[\x09\x0a\x0d\x20-\x7e]*$")
+    # Omit the default so existing deployments retain their exact snapshot hashes.
+    registered: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def validate_model(self) -> Self:
+        if self.registered and self.provider != "f94":
+            raise ValueError("Only fitted classifiers can use the private registry")
         if self.provider == "f94" and not re.fullmatch("[a-f0-9]{64}", self.version):
             raise ValueError("F94 requires the SHA-256 of the trained bundle")
         if self.provider == "gliner" and not re.fullmatch(r"[\w.-]+", self.version):

@@ -13,9 +13,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.admin.auth import start_session
 from app.cli import EXIT_ERROR, EXIT_OK, EXIT_PARTIAL, main
 from app.core.config import Settings
+from app.learning.configs import active_config, ensure_active
+from app.llm import LLMError, LLMResponse, OpenAICompatClient, TokenUsage
 from app.models import (
     AppUser,
     Classification,
+    ConfigAudit,
+    ConfigState,
     Digest,
     MailGroup,
     Message,
@@ -237,6 +241,100 @@ class TestImport:
         with pytest.raises(SystemExit) as exc:
             run(factory, "import")
         assert exc.value.code == EXIT_ERROR
+
+
+class TestSummaryCheck:
+    def test_upgrade_only_the_summary_provider_on_a_restored_database(self, factory, db_session):
+        local = Settings(_env_file=None, classification_url="http://classifiers:8090")
+        original = ensure_active(db_session, local)
+        server = Settings(
+            _env_file=None,
+            llm_require_real=True,
+            llm_api_key="server-key",
+            company_domains=["changed.example"],
+        )
+        action = ("enable-real-summaries", "--from-config", str(original.id))
+        assert run(factory, *action, settings=local)[0] == EXIT_ERROR
+        assert (
+            run(factory, *action, settings=server.model_copy(update={"llm_api_key": None}))[0]
+            == EXIT_ERROR
+        )
+        state = db_session.get_one(ConfigState, 1)
+        state.candidate_id = original.id
+        db_session.flush()
+        assert run(factory, *action, settings=server)[0] == EXIT_ERROR
+        state.candidate_id = None
+        db_session.flush()
+        assert run(factory, *action, settings=server)[0] == EXIT_OK
+        db_session.expire_all()
+        updated = active_config(db_session)
+        assert updated.id != original.id
+        assert updated.snapshot["model"]["llm_provider"] == "openai"
+        assert updated.snapshot["model"]["llm_model"] == "deepseek-flash"
+        assert original.snapshot["model"]["llm_provider"] == "fake"
+        assert updated.snapshot == {**original.snapshot, "model": updated.snapshot["model"]}
+        assert "server-key" not in str(updated.snapshot)
+        audit = db_session.scalars(select(ConfigAudit)).one()
+        assert audit.from_config_id == original.id and audit.to_config_id == updated.id
+        assert audit.reasons == ["real_summaries"]
+        assert run(factory, *action, settings=server)[0] == EXIT_ERROR
+        assert run(factory, "check-summary", settings=server)[0] == EXIT_OK
+
+    def test_upgrade_refuses_a_keyword_classification_demo(self, factory, db_session):
+        original = ensure_active(db_session, SETTINGS)
+        server = Settings(_env_file=None, llm_require_real=True, llm_api_key="test")
+        assert (
+            run(
+                factory, "enable-real-summaries", "--from-config", str(original.id), settings=server
+            )[0]
+            == EXIT_ERROR
+        )
+        assert active_config(db_session).id == original.id
+
+    def test_no_request_or_initial_snapshot_by_default(self, factory, db_session, monkeypatch):
+        def unexpected(*args, **kwargs):
+            pytest.fail("Configuration check must not call the model")
+
+        monkeypatch.setattr(OpenAICompatClient, "classify", unexpected)
+        settings = Settings(_env_file=None, llm_api_key="test")
+        code, output = run(factory, "check-summary", settings=settings)
+        assert code == EXIT_OK and "model=deepseek-flash" in output
+        assert active_config(db_session) is None
+        assert run(factory, "check-summary", "--live")[0] == EXIT_ERROR
+        current = ensure_active(db_session, SETTINGS)
+        assert run(factory, "check-summary", "--live", settings=settings)[0] == EXIT_ERROR
+        assert active_config(db_session) == current
+
+    def test_live_only_checks_a_synthetic_summary(self, factory, db_session, monkeypatch):
+        settings = Settings(_env_file=None, llm_api_key="test", llm_require_real=True)
+        active = ensure_active(db_session, settings)
+        calls = []
+
+        def summarize(client, request, *, decision, errors):
+            calls.append((client.model, request.messages[0].sender_address, decision))
+            return LLMResponse(
+                content=dict(
+                    summary_zh="客户需要报价。",
+                    summary_en="The buyer requests a quote.",
+                    customer=None,
+                    ask="pricing",
+                    signals=[],
+                ),
+                model="deepseek-flash",
+                usage=TokenUsage(prompt_tokens=21, completion_tokens=9),
+            )
+
+        monkeypatch.setattr(OpenAICompatClient, "classify", summarize)
+        code, output = run(factory, "check-summary", "--live", settings=settings)
+        assert code == EXIT_OK and "30 tokens" in output and f"config #{active.id}" in output
+        assert calls == [("deepseek-flash", "buyer@example.test", "quote_new")]
+        assert not count(db_session, Message) and not count(db_session, Classification)
+
+        def unavailable(*args, **kwargs):
+            raise LLMError("http_401")
+
+        monkeypatch.setattr(OpenAICompatClient, "classify", unavailable)
+        assert run(factory, "check-summary", "--live", settings=settings)[0] == EXIT_ERROR
 
 
 class TestRun:

@@ -1,10 +1,11 @@
 """Freeze a held-out confirmation into the smallest input the evaluation can rerun."""
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import not_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import Settings
@@ -16,7 +17,7 @@ from app.learning.batch import (
     BatchJob,
     BatchLimits,
     completion_reserve,
-    estimate_requests,
+    estimate_request_tokens,
     execute,
     finish_job,
     judge_plan,
@@ -24,7 +25,10 @@ from app.learning.batch import (
     open_job,
 )
 from app.learning.configs import config_hash, runtime_snapshot
+from app.learning.datasets import restriction_filter
+from app.learning.history_baselines import LICENSE
 from app.learning.metrics import EvalReport, ScoredCase, score_cases
+from app.learning.restrictions import Restrictions
 from app.llm import (
     ClassificationRequest,
     ClassificationResult,
@@ -38,6 +42,7 @@ from app.models import (
     Classification,
     EffectiveConfig,
     EvalCase,
+    EvalLicenseReport,
     EvalResult,
     EvalRun,
     Message,
@@ -208,14 +213,35 @@ def _clip(value: str, limit: int) -> str:
     return value.strip()[:limit]
 
 
+@dataclass(frozen=True, slots=True)
+class HeldOutEstimate(BatchEstimate):
+    platform_cases: int
+    license_cases: int
+
+
+def _estimate(
+    items: list[tuple[EvalCase, ClassificationRequest]], limits: BatchLimits
+) -> HeldOutEstimate:
+    return HeldOutEstimate(
+        conversations=len(items),
+        platform_cases=sum(case.business_line == "platform" for case, _ in items),
+        license_cases=sum(case.license_label is not None for case, _ in items),
+        tokens=sum(
+            estimate_request_tokens(
+                request,
+                max_output_tokens=completion_reserve(request, limits),
+                license_only=case.business_line == "license",
+            )
+            for case, request in items
+        ),
+    )
+
+
 def estimate_evaluation(
     session: Session, *, effective: EffectiveConfig | None, limits: BatchLimits
-) -> BatchEstimate:
+) -> HeldOutEstimate:
     """Held-out conversations and their token upper bound. Does not call the model."""
-    items = _eval_items(session, effective)
-    return estimate_requests(
-        [request for _case, request in items], max_output_tokens=_eval_reserve(items, limits)
-    )
+    return _estimate(_eval_items(session, effective), limits)
 
 
 def run_evaluation(
@@ -257,20 +283,27 @@ def start_evaluation(
     limits: BatchLimits,
     budget: TokenBudget | None,
     user_id: int | None = None,
+    multiple_batches: bool = False,
 ) -> BatchJob:
     """Plan the run and open its job; a refused plan finishes the job at once."""
     items = _eval_items(session, effective)
+    if multiple_batches and not items:
+        raise conflict("no_evaluation_examples")
     plan = judge_plan(
-        estimate_requests(
-            [request for _case, request in items], max_output_tokens=_eval_reserve(items, limits)
-        ),
+        _estimate(items, limits),
         limits=limits,
         budget=budget,
+        multiple_batches=multiple_batches,
     )
     job = open_job(session, kind="eval", plan=plan)
     job.effective_config_id = effective.id if effective else None
     job.created_by_id = user_id
-    job.params = {"case_ids": [case.id for case, _request in items]}
+    job.params = {
+        "case_ids": [case.id for case, _request in items],
+        "dataset_version": _dataset_version([case for case, _ in items]),
+    }
+    if multiple_batches:
+        job.params["batch_size"] = limits.batch_size
     session.flush()
     return job
 
@@ -287,6 +320,11 @@ def finish_evaluation(
 ) -> BatchJob:
     """Classify the cases fixed when the job was planned and save the run if all finished."""
     items = _eval_items(session, effective, case_ids=job.params.get("case_ids"))
+    if job.params.get("case_ids") != [case.id for case, _ in items] or job.params.get(
+        "dataset_version"
+    ) != _dataset_version([case for case, _ in items]):
+        finish_job(session, job, "failed")
+        return job
     execution = execute(
         session,
         job,
@@ -301,6 +339,7 @@ def finish_evaluation(
                     batch_job_id=job.id,
                     source="eval",
                 ),
+                license_only=case.business_line == "license",
             )
             for case, request in items
         ],
@@ -311,17 +350,31 @@ def finish_evaluation(
     if execution.stop != "completed" or any(call.error for call in execution.calls):
         finish_job(session, job, "failed" if execution.stop == "completed" else execution.stop)
         return job
-    scored = [_scored(case, call.result) for case, call in zip(items, execution.calls, strict=True)]
+    # Each shared input ran both workflows once. Only the platform cases feed
+    # the release gate. License-only cases have no platform label or summary.
+    scored = []
+    predictions = {}
+    license_rows = []
+    for item, call in zip(items, execution.calls, strict=True):
+        case, _ = item
+        code = call.license_code
+        if case.business_line == "platform":
+            scored.append((case, _scored(item, call.result)))
+            predictions[case.id] = call.result.predictions if call.result else None
+            code = ((predictions[case.id] or {}).get("license") or {}).get("code")
+        if case.license_label is not None:
+            if code not in LICENSE:
+                return finish_job(session, job, "failed")
+            license_rows.append((case, code))
     run = save_eval_run(
         session,
-        [(case, item) for (case, _request), item in zip(items, scored, strict=True)],
-        score_cases(scored),
-        predictions={
-            case.id: call.result.predictions if call.result else None
-            for (case, _), call in zip(items, execution.calls, strict=True)
-        },
+        scored,
+        score_cases([result for _, result in scored]),
+        predictions=predictions,
         effective_config_id=effective.id if effective else None,
     )
+    if license_rows:
+        save_license_report(session, run.id, license_rows)
     job.eval_run_id = run.id
     finish_job(session, job, "completed")
     return job
@@ -340,22 +393,23 @@ def _eval_items(
     offered = offered_categories(session, effective)
     config = runtime_snapshot(effective.snapshot) if effective else None
     items: list[tuple[EvalCase, ClassificationRequest]] = []
-    # This gate scores platform categories only. Keep License targets separate.
+    # The frozen set is a union. Each case can contribute to one or both reports.
     query = (
         select(EvalCase)
         .join(AnnotationConfirmation)
         .where(
             EvalCase.disabled_at.is_(None),
             EvalCase.text != "",
-            EvalCase.business_line == "platform",
             AnnotationConfirmation.active,
+            AnnotationConfirmation.purpose == "eval",
+            not_(restriction_filter(Restrictions.load(session), EvalCase.thread_id)),
         )
         .order_by(EvalCase.id)
     )
     if case_ids is not None:
         query = query.where(EvalCase.id.in_(case_ids))
     cases = session.scalars(query).all()
-    if cases and not offered:
+    if not offered and any(case.business_line == "platform" for case in cases):
         raise conflict("eval_categories_required")
     for case in cases:
         items.append(
@@ -380,10 +434,50 @@ def _eval_items(
     return items
 
 
-def _eval_reserve(items: list[tuple[EvalCase, ClassificationRequest]], limits: BatchLimits) -> int:
-    if not items:
-        return limits.max_output_tokens
-    return completion_reserve(items[0][1], limits)
+def _dataset_version(cases: list[EvalCase]) -> str:
+    return config_hash(
+        [
+            (
+                c.id,
+                c.thread_id,
+                c.business_line,
+                c.category,
+                c.license_label,
+                c.is_marketing,
+                c.subject,
+                c.text,
+                c.post_starts,
+            )
+            for c in sorted(cases, key=lambda case: case.id)
+        ]
+    )
+
+
+def save_license_report(
+    session: Session,
+    run_id: int,
+    rows: list[tuple[EvalCase, str]],
+    *,
+    supplemented: bool = False,
+) -> EvalLicenseReport:
+    """Attach an immutable, label-only aggregate. A second report cannot overwrite it."""
+    if not rows or len({case.id for case, _ in rows}) != len(rows):
+        raise ValueError("Expected distinct License cases")
+    matrix = {code: dict.fromkeys(LICENSE, 0) for code in LICENSE}
+    for case, predicted in rows:
+        if case.license_label not in LICENSE or predicted not in LICENSE:
+            raise ValueError("Invalid License label")
+        matrix[case.license_label][predicted] += 1
+    report = EvalLicenseReport(
+        eval_run_id=run_id,
+        dataset_version=_dataset_version([case for case, _ in rows]),
+        shared_count=sum(case.business_line == "platform" for case, _ in rows),
+        confusion=matrix,
+        supplemented=supplemented,
+    )
+    session.add(report)
+    session.flush()
+    return report
 
 
 def _scored(

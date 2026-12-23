@@ -7,7 +7,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { BatchJob, BatchKind } from '@/api/batchJobs';
-import { useBatchJobs, useCancelBatchJob } from '@/api/batchJobs';
+import { useCancelBatchJob } from '@/api/batchJobs';
 import { AdminButton } from '@/components/AdminButton';
 import { useFormat } from '@/i18n/format';
 import settingsStyles from '@/pages/settings/SettingsPage.module.css';
@@ -22,19 +22,18 @@ const REFRESH_ON_FINISH: Record<BatchKind, string[][]> = {
 
 interface BatchJobListProps {
   kind: BatchKind;
+  items: BatchJob[] | undefined;
   /** What the run worked on, such as the configuration or the date range. */
   describe: (job: BatchJob) => ReactNode;
 }
 
 /** The latest runs of a kind; when one finishes, what it produced is loaded again. */
-export function BatchJobList({ kind, describe }: BatchJobListProps) {
+export function BatchJobList({ kind, items, describe }: BatchJobListProps) {
   const { t } = useTranslation();
   const format = useFormat();
   const client = useQueryClient();
-  const jobs = useBatchJobs(kind);
   const cancel = useCancelBatchJob();
   const running = useRef<Set<number> | null>(null);
-  const items = jobs.data?.items;
 
   useEffect(() => {
     if (!items) return;
@@ -54,6 +53,13 @@ export function BatchJobList({ kind, describe }: BatchJobListProps) {
     <ul className={styles.jobs} aria-label={t('optimization.jobs.title')}>
       {items.map((job) => {
         const share = progressOf(job);
+        const size = job.params.batch_size;
+        const showBatch =
+          kind === 'eval' &&
+          job.status === 'running' &&
+          typeof size === 'number' &&
+          size > 0 &&
+          job.estimated_count > size;
         return (
           <li key={job.id} className={styles.job} data-status={job.status}>
             <div className={styles.jobHead}>
@@ -61,6 +67,17 @@ export function BatchJobList({ kind, describe }: BatchJobListProps) {
                 {t(`optimization.jobs.statuses.${job.status}`)}
               </span>
               <span className={styles.jobTarget}>{describe(job)}</span>
+              {showBatch && (
+                <span className={styles.batchPlan}>
+                  {t('modelEval.progress', {
+                    current: Math.ceil(
+                      Math.min(job.processed_count + 1, job.estimated_count) / size,
+                    ),
+                    total: Math.ceil(job.estimated_count / size),
+                  })}{' '}
+                  · {format.ratio(share)}
+                </span>
+              )}
               <span className={settingsStyles.muted}>
                 {dayjs(job.started_at).format(t('threads.formats.dateTime'))}
               </span>

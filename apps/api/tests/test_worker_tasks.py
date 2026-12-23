@@ -19,7 +19,7 @@ from app.core.config import Settings
 from app.delivery import SendError
 from app.digest.issue import DELIVERY_FAILED
 from app.learning.activation import rollback_config
-from app.learning.configs import active_config, save_snapshot
+from app.learning.configs import active_config, ensure_active, save_snapshot
 from app.llm import (
     ClassificationRequest,
     FakeLLM,
@@ -784,6 +784,28 @@ class TestSendTimeWatch:
 
 
 class TestServices:
+    def test_server_refuses_fake_settings_and_offline_snapshot(self, db_engine, factory):
+        real = Settings(_env_file=None, llm_api_key="test", llm_require_real=True)
+        with pytest.raises(ValueError, match="LLM_PROVIDER"):
+            WorkerServices.from_settings(
+                real.model_copy(update={"llm_provider": "fake"}), db_engine, factory
+            )
+        with factory.begin() as session:
+            assert active_config(session) is None
+            initial = ensure_active(session, SETTINGS)
+        with pytest.raises(ValueError, match="simulated summaries"):
+            WorkerServices.from_settings(real, db_engine, factory)
+        with factory() as session:
+            assert active_config(session).id == initial.id
+
+    def test_server_refuses_a_pinned_endpoint_for_a_different_service(self, db_engine, factory):
+        real = Settings(_env_file=None, llm_api_key="test", llm_require_real=True)
+        with factory.begin() as session:
+            ensure_active(session, real)
+        changed = real.model_copy(update={"llm_base_url": "https://other.example"})
+        with pytest.raises(ValueError, match="LLM_BASE_URL"):
+            WorkerServices.from_settings(changed, db_engine, factory)
+
     def test_from_settings_uses_the_local_implementations(
         self, db_engine: Engine, factory: sessionmaker[Session], tmp_path: Path
     ) -> None:

@@ -136,5 +136,7 @@ class ModelEvaluationItem(Base):
     )
     first_category: Mapped[str | None] = mapped_column(String(64))
     first_automatic: Mapped[bool | None]
+    # No customer text. Older runs did not capture the first distribution or routing inputs.
+    platform_evidence: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     updates: Mapped[int | None]
     failure: Mapped[str | None] = mapped_column(String(64))

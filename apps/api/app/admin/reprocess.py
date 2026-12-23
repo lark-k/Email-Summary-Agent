@@ -40,6 +40,7 @@ class RangeRequest(BaseModel):
 class ReprocessEstimate(BaseModel):
     conversations: int
     tokens: int
+    uses_token_budget: bool
     allowed: bool
     reason: str | None
     batch_size: int
@@ -109,14 +110,16 @@ def estimate(
     active = begin_settings_change(session, settings)
     session.commit()
     limits = BatchLimits.from_settings(settings)
+    budget = token_budget(settings, factory, active)
     plan = judge_plan(
         estimate_reprocess(session, start=start, end=end, effective=active, limits=limits),
         limits=limits,
-        budget=token_budget(settings, factory),
+        budget=budget,
     )
     return ReprocessEstimate(
         conversations=plan.estimate.conversations,
         tokens=plan.estimate.tokens,
+        uses_token_budget=budget is not None,
         allowed=plan.allowed,
         reason=plan.reason,
         batch_size=limits.batch_size,
@@ -136,7 +139,7 @@ def start(
     start_at, end_at = _range(body, settings)
     active = begin_settings_change(session, settings)
     limits = BatchLimits.from_settings(settings)
-    budget = token_budget(settings, factory)
+    budget = token_budget(settings, factory, active)
     job = start_reprocess(
         session,
         start=start_at,

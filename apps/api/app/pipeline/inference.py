@@ -27,6 +27,7 @@ class PlatformOutput(BaseModel):
     sample: Probability
     first: str
     first_automatic: bool | None = None  # Older runtimes can still serve live traffic.
+    first_scores: dict[str, Probability] | None = None
     updates: list[int]
 
 
@@ -71,11 +72,15 @@ def fitted_prediction(
     posts: list[dict[str, Any]],
     endpoint: str | None = None,
     registered: bool = False,
+    include_first_scores: bool = False,
 ) -> dict[str, Any]:
     """Validate one local classifier response, including its echoed bundle digest."""
 
     def classify(doc: dict) -> dict:
-        return _local(task, version, input=doc, endpoint=endpoint, registered=registered)
+        options = (
+            {"include_first_scores": True} if task == "platform" and include_first_scores else {}
+        )
+        return _local(task, version, input=doc, endpoint=endpoint, registered=registered, **options)
 
     if task == "platform":
         doc = {
@@ -90,6 +95,13 @@ def fitted_prediction(
             or result.first not in codes
             or set(result.scores) != codes - {OTHER}
             or not math.isclose(sum(result.scores.values()), 1, abs_tol=1e-5)
+            or (
+                result.first_scores is not None
+                and (
+                    set(result.first_scores) != codes - {OTHER}
+                    or not math.isclose(sum(result.first_scores.values()), 1, abs_tol=1e-5)
+                )
+            )
             or len(result.updates) != len(posts) - 1
             or (result.automatic and result.code == OTHER)
             or (result.first_automatic and result.first == OTHER)
@@ -166,10 +178,13 @@ def infer(
             version,
             subject=request.subject or "",
             thread_key=request.thread_key,
+            registered=model.registered,
             posts=[
                 {"opening": m.text, "attachments": list(m.attachments)} for m in request.messages
             ],
         )
+        # The initial distribution is retained only by independent evaluations.
+        result.pop("first_scores", None)
     else:
         labels = (
             dict(LICENSE_LABELS)

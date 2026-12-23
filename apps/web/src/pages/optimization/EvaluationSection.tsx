@@ -1,21 +1,20 @@
-import { App, Button, Input, Segmented, Tooltip } from 'antd';
+import { App, Button, Input, Tooltip } from 'antd';
 import dayjs from 'dayjs';
 import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
   FlaskConical,
-  History,
   Play,
   RotateCcw,
-  Scale,
   Trash2,
 } from 'lucide-react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { BatchJob } from '@/api/batchJobs';
+import { useBatchJobs } from '@/api/batchJobs';
 import type { AuditEntry, ConfigRef, RestoreResult } from '@/api/configs';
 import {
   useActivateCandidate,
@@ -26,8 +25,8 @@ import {
 import type { Comparison, EvalRun, EvalTarget } from '@/api/evaluations';
 import { useComparison, useEvaluationEstimate, useStartEvaluation } from '@/api/evaluations';
 import { useIsAdmin, useMe } from '@/api/session';
+import { describeError } from '@/app/errorMessage';
 import { AdminButton } from '@/components/AdminButton';
-import { ListEmpty } from '@/components/ListPanel';
 import { Panel } from '@/components/Panel';
 import { useFormat } from '@/i18n/format';
 import settingsStyles from '@/pages/settings/SettingsPage.module.css';
@@ -35,8 +34,9 @@ import { SectionError, SectionHead, SectionLoading } from '@/pages/settings/Sett
 import { useValueLabel } from '@/pages/threads/useValueLabel';
 
 import { BatchJobList } from './BatchJobList';
+import { EvaluationResults } from './EvaluationResults';
 import type { ScoreKey, Trend } from './improvementState';
-import { confusionLabels, parseReason, recallLabels, SCORES, trendOf } from './improvementState';
+import { parseReason, recallLabels, SCORES, trendOf } from './improvementState';
 import styles from './OptimizationPage.module.css';
 import { isConfigArea } from './optimizationState';
 
@@ -56,98 +56,220 @@ function ConfigName({ config }: { config: ConfigRef }) {
 
 /** Held-out evaluation of both configurations, the release gate, activation and rollback. */
 export function EvaluationSection() {
-  const { t } = useTranslation();
   const comparison = useComparison();
-
-  if (!comparison.data) {
-    return comparison.error ? (
+  if (comparison.error)
+    return (
       <SectionError
         error={comparison.error}
         onRetry={() => void comparison.refetch()}
         retrying={comparison.isFetching}
       />
-    ) : (
-      <SectionLoading cards={3} />
     );
-  }
-
+  if (!comparison.data) return <SectionLoading cards={2} />;
   const data = comparison.data;
-  const describe = (job: BatchJob) =>
-    job.effective_config_id === data.active.id
-      ? t('optimization.evaluation.targets.active')
-      : job.effective_config_id === data.candidate?.id
-        ? t('optimization.evaluation.targets.candidate')
-        : t('optimization.evaluation.targets.other', { id: job.effective_config_id });
-
   return (
     <>
-      <Panel index={0} className={settingsStyles.card} aria-labelledby="optimization-evaluate">
-        <SectionHead
-          id="optimization-evaluate"
-          title={t('optimization.evaluation.title')}
-          hint={t('optimization.evaluation.hint')}
-        />
-        <div className={styles.runCards}>
-          <RunCard target="active" config={data.active} />
-          <RunCard target="candidate" config={data.candidate} />
-        </div>
-        <h3 className={styles.areaTitle}>{t('optimization.jobs.title')}</h3>
-        <BatchJobList kind="eval" describe={describe} />
-      </Panel>
-      <ComparisonPanel data={data} />
-      <ConfusionPanel data={data} />
+      <EvaluationRuns data={data} refreshing={comparison.isFetching} />
       <HistoryPanel />
     </>
   );
 }
 
-function RunCard({ target, config }: { target: EvalTarget; config: ConfigRef | null }) {
+/** Reuse the release gate in the model drawer, scoped to the exact pair under review. */
+export function ModelGate({ active, candidate }: { active: number; candidate: number }) {
+  const { t } = useTranslation();
+  const comparison = useComparison();
+  const data = comparison.data;
+  if (comparison.error)
+    return (
+      <SectionError
+        error={comparison.error}
+        onRetry={() => void comparison.refetch()}
+        retrying={comparison.isFetching}
+      />
+    );
+  if (!data) return <SectionLoading cards={1} />;
+  if (data.active.id !== active || data.candidate?.id !== candidate)
+    return <p className={styles.notice}>{t('errors.details.deployment_changed')}</p>;
+  return <EvaluationRuns data={data} refreshing={comparison.isFetching} embedded />;
+}
+
+function EvaluationRuns({
+  data,
+  refreshing,
+  embedded = false,
+}: {
+  data: Comparison;
+  refreshing: boolean;
+  embedded?: boolean;
+}) {
+  const { t } = useTranslation();
+  const jobs = useBatchJobs('eval');
+  const { active, candidate } = data;
+  const running = (id: number) =>
+    !!jobs.data?.items.some((job) => job.effective_config_id === id && job.status === 'running');
+  const targetLabel = (job: BatchJob) =>
+    job.effective_config_id === active.id
+      ? t('optimization.evaluation.targets.active')
+      : job.effective_config_id === candidate?.id
+        ? t('optimization.evaluation.targets.candidate')
+        : t('optimization.evaluation.targets.other', { id: job.effective_config_id });
+  const describe = (job: BatchJob) => {
+    const report = [data.baseline, data.proposed].find(
+      (run) => run?.id === job.eval_run_id,
+    )?.license_report;
+    if (!report?.supplemented) return targetLabel(job);
+    return t('optimization.evaluation.supplemented', {
+      target: targetLabel(job),
+      extra: report.count - report.shared_count,
+    });
+  };
+  const runs = (
+    <>
+      <div className={styles.runCards} data-single={!candidate || undefined}>
+        <RunCard target="active" config={active} running={running(active.id)} />
+        {candidate ? (
+          <RunCard target="candidate" config={candidate} running={running(candidate.id)} />
+        ) : (
+          <section
+            className={styles.noCandidate}
+            aria-label={t('optimization.evaluation.targets.candidate')}
+          >
+            <span className={styles.jobStatus}>{t('optimization.evaluation.noCandidate')}</span>
+            <p className={styles.quiet}>{t('optimization.evaluation.noCandidateHint')}</p>
+          </section>
+        )}
+      </div>
+      {!embedded && <h3 className={styles.areaTitle}>{t('optimization.jobs.title')}</h3>}
+      <BatchJobList kind="eval" items={jobs.data?.items} describe={describe} />
+    </>
+  );
+  return (
+    <>
+      {embedded ? (
+        runs
+      ) : (
+        <Panel index={0} className={settingsStyles.card} aria-labelledby="optimization-evaluate">
+          <SectionHead
+            id="optimization-evaluate"
+            title={t('optimization.evaluation.title')}
+            hint={t('optimization.evaluation.hint')}
+          />
+          {runs}
+        </Panel>
+      )}
+      {candidate &&
+        !running(active.id) &&
+        !running(candidate.id) &&
+        !refreshing &&
+        jobs.isSuccess && <ComparisonPanel data={data} confirmActivation={embedded} />}
+      {(data.baseline || data.proposed) && <EvaluationResults data={data} />}
+    </>
+  );
+}
+
+function RunCard({
+  target,
+  config,
+  running,
+}: {
+  target: EvalTarget;
+  config: ConfigRef;
+  running: boolean;
+}) {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const format = useFormat();
-  const estimate = useEvaluationEstimate(target, config !== null);
-  const start = useStartEvaluation();
+  const estimate = useEvaluationEstimate(target, config.id);
+  const start = useStartEvaluation(config.id);
   const plan = estimate.data;
-  const blocked = !config || !plan || !plan.allowed || plan.conversations === 0;
+  const blocked = running || estimate.isError || !plan?.allowed || plan.conversations === 0;
+  const refused = (reason: string | null, count: number, tokens: number) =>
+    t(`optimization.jobs.refused.${reason === 'budget' ? 'budget' : 'batch_size'}`, {
+      count,
+      tokens: format.number(tokens),
+    });
+  const run = () =>
+    start.mutate(target, {
+      onSuccess: (job) => {
+        if (job.status === 'rejected') {
+          void message.warning(refused(job.reason, job.estimated_count, job.estimated_tokens));
+        } else {
+          void message.success(t('optimization.evaluation.started'));
+        }
+      },
+    });
+  const size = plan?.batch_size ?? 0;
+  const count = plan?.conversations ?? 0;
 
   return (
     <section className={styles.runCard} aria-label={t(`optimization.evaluation.targets.${target}`)}>
       <div className={styles.runHead}>
         <strong>{t(`optimization.evaluation.targets.${target}`)}</strong>
-        {config && <ConfigName config={config} />}
+        <ConfigName config={config} />
       </div>
-      <p className={styles.quiet}>
-        {!config
-          ? t('optimization.evaluation.noCandidate')
-          : !plan
-            ? t('optimization.loading')
-            : plan.conversations === 0
-              ? t('optimization.evaluation.noCases')
-              : !plan.allowed
-                ? t(
-                    `optimization.jobs.refused.${plan.reason === 'budget' ? 'budget' : 'batch_size'}`,
-                    {
-                      count: plan.conversations,
-                      tokens: format.number(plan.tokens),
-                    },
-                  )
-                : t('optimization.evaluation.estimate', {
-                    count: plan.conversations,
-                    tokens: format.number(plan.tokens),
-                  })}
-      </p>
+      {estimate.isError ? (
+        <p className={styles.jobReason}>
+          {describeError(estimate.error, t)}
+          <Button
+            type="link"
+            size="small"
+            loading={estimate.isFetching}
+            onClick={() => void estimate.refetch()}
+          >
+            {t('list.retry')}
+          </Button>
+        </p>
+      ) : (
+        <>
+          <p className={plan && !plan.allowed ? styles.jobReason : styles.quiet}>
+            {!plan
+              ? t('optimization.loading')
+              : count === 0
+                ? t('optimization.evaluation.noCases')
+                : !plan.allowed
+                  ? refused(plan.reason, count, plan.tokens)
+                  : plan.uses_token_budget
+                    ? t('optimization.evaluation.estimate', {
+                        count,
+                        tokens: format.number(plan.tokens),
+                      })
+                    : t(
+                        plan.platform_cases === 0
+                          ? 'optimization.evaluation.localOnly'
+                          : 'optimization.evaluation.simulated',
+                        { count },
+                      )}
+          </p>
+          {plan && count > 0 && plan.platform_cases !== undefined && (
+            <p className={styles.quiet} data-coverage>
+              {t(
+                plan.platform_cases + plan.license_cases > count
+                  ? 'optimization.evaluation.coverage'
+                  : 'optimization.evaluation.separateCoverage',
+                {
+                  platform: format.number(plan.platform_cases),
+                  license: format.number(plan.license_cases),
+                },
+              )}
+            </p>
+          )}
+          {size > 0 && count > size && plan?.reason !== 'batch_size' && (
+            <p className={styles.batchPlan}>
+              {t('optimization.evaluation.batches', { batches: Math.ceil(count / size), size })}
+              {count % size > 0 && t('optimization.evaluation.lastBatch', { last: count % size })}
+            </p>
+          )}
+        </>
+      )}
       <AdminButton
+        type={target === 'active' ? 'primary' : 'default'}
         icon={<Play size={14} />}
         disabled={blocked}
         loading={start.isPending}
-        onClick={() =>
-          start.mutateAsync(target).then(
-            () => void message.success(t('optimization.evaluation.started')),
-            () => undefined,
-          )
-        }
+        onClick={run}
       >
-        {t('optimization.evaluation.run')}
+        {t(running ? 'optimization.jobs.statuses.running' : 'optimization.evaluation.run')}
       </AdminButton>
     </section>
   );
@@ -165,7 +287,13 @@ function TrendMark({ trend }: { trend: Trend }) {
   );
 }
 
-function ComparisonPanel({ data }: { data: Comparison }) {
+function ComparisonPanel({
+  data,
+  confirmActivation,
+}: {
+  data: Comparison;
+  confirmActivation?: boolean;
+}) {
   const { t } = useTranslation();
   const format = useFormat();
   const { modal } = App.useApp();
@@ -174,6 +302,11 @@ function ComparisonPanel({ data }: { data: Comparison }) {
   const discard = useDiscardCandidate();
   const restored = useRestoredNotice();
   const { baseline, proposed, candidate, gate } = data;
+  const currentLicense = baseline?.license_report;
+  const nextLicense = proposed?.license_report;
+  const sameLicenseCases = currentLicense?.dataset_version === nextLicense?.dataset_version;
+  const licenseScore = (report: EvalRun['license_report'] | undefined) =>
+    report?.macro_f1 == null ? '—' : format.score(report.macro_f1);
   const value = (key: ScoreKey, run: EvalRun | null) => {
     const score = run?.[key];
     if (score === null || score === undefined) return t('optimization.evaluation.unknown');
@@ -210,19 +343,7 @@ function ComparisonPanel({ data }: { data: Comparison }) {
     />
   );
 
-  if (!candidate) {
-    return (
-      <Panel index={1} className={settingsStyles.card} aria-labelledby="optimization-comparison">
-        {head}
-        <ListEmpty
-          icon={Scale}
-          title={t('optimization.evaluation.noCandidate')}
-          hint={t('optimization.evaluation.noCandidateHint')}
-        />
-      </Panel>
-    );
-  }
-
+  if (!candidate) return null;
   const categories = recallLabels(baseline, proposed);
   return (
     <Panel index={1} className={settingsStyles.card} aria-labelledby="optimization-comparison">
@@ -251,7 +372,11 @@ function ComparisonPanel({ data }: { data: Comparison }) {
           <tbody>
             {SCORES.map(({ key, lowerIsBetter }) => (
               <tr key={key}>
-                <th scope="row">{t(`optimization.evaluation.scores.${key}`)}</th>
+                <th scope="row">
+                  {key === 'macro_f1' && (currentLicense || nextLicense)
+                    ? t('optimization.evaluation.scores.platformF1')
+                    : t(`optimization.evaluation.scores.${key}`)}
+                </th>
                 <td>{value(key, baseline)}</td>
                 <td>{value(key, proposed)}</td>
                 <td>
@@ -260,11 +385,41 @@ function ComparisonPanel({ data }: { data: Comparison }) {
               </tr>
             ))}
             <tr>
-              <th scope="row">{t('optimization.evaluation.scores.cases')}</th>
+              <th scope="row">
+                {t(
+                  currentLicense || nextLicense
+                    ? 'optimization.evaluation.scores.platformCases'
+                    : 'optimization.evaluation.scores.cases',
+                )}
+              </th>
               <td>{baseline ? format.number(baseline.case_count) : '—'}</td>
               <td>{proposed ? format.number(proposed.case_count) : '—'}</td>
               <td />
             </tr>
+            {(currentLicense || nextLicense) && (
+              <>
+                <tr>
+                  <th scope="row">{t('optimization.evaluation.scores.licenseF1')}</th>
+                  <td>{licenseScore(currentLicense)}</td>
+                  <td>{licenseScore(nextLicense)}</td>
+                  <td>
+                    {currentLicense &&
+                      nextLicense &&
+                      (sameLicenseCases ? (
+                        <TrendMark trend={trendOf(currentLicense.macro_f1, nextLicense.macro_f1)} />
+                      ) : (
+                        t('optimization.evaluation.scores.different')
+                      ))}
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">{t('optimization.evaluation.scores.licenseCases')}</th>
+                  <td>{currentLicense ? format.number(currentLicense.count) : '—'}</td>
+                  <td>{nextLicense ? format.number(nextLicense.count) : '—'}</td>
+                  <td />
+                </tr>
+              </>
+            )}
             {categories.map((category) => (
               <tr key={category} data-recall>
                 <th scope="row">
@@ -285,7 +440,13 @@ function ComparisonPanel({ data }: { data: Comparison }) {
         </table>
       </div>
       {gate && baseline && proposed && (
-        <GateBlock data={data} baseline={baseline} proposed={proposed} />
+        <GateBlock
+          key={baseline.id + '-' + proposed.id}
+          data={data}
+          baseline={baseline}
+          proposed={proposed}
+          confirmActivation={confirmActivation}
+        />
       )}
     </Panel>
   );
@@ -295,13 +456,15 @@ function GateBlock({
   data,
   baseline,
   proposed,
+  confirmActivation,
 }: {
   data: Comparison;
   baseline: EvalRun;
   proposed: EvalRun;
+  confirmActivation?: boolean;
 }) {
   const { t } = useTranslation();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const admin = useIsAdmin();
   const label = useValueLabel();
   const format = useFormat();
@@ -396,7 +559,19 @@ function GateBlock({
               icon={<FlaskConical size={14} />}
               disabled={!allowed}
               loading={activate.isPending}
-              onClick={() => void activateNow()}
+              onClick={() => {
+                if (!confirmActivation) return void activateNow();
+                modal.confirm({
+                  title: t('comparison.activateTitle', { id: data.candidate?.id }),
+                  content: t('comparison.activateBody', {
+                    before: data.active.content_hash.slice(0, 12),
+                    after: data.candidate?.content_hash.slice(0, 12),
+                  }),
+                  okText: t('optimization.evaluation.gate.activate'),
+                  cancelText: t('list.cancel'),
+                  onOk: activateNow,
+                });
+              }}
             >
               {t('optimization.evaluation.gate.activate')}
             </Button>
@@ -406,111 +581,6 @@ function GateBlock({
         <p className={settingsStyles.muted}>{t('optimization.evaluation.gate.viewerHint')}</p>
       )}
     </section>
-  );
-}
-
-function ConfusionPanel({ data }: { data: Comparison }) {
-  const { t } = useTranslation();
-  const label = useValueLabel();
-  const format = useFormat();
-  const runs = { candidate: data.proposed, active: data.baseline };
-  const [chosen, setChosen] = useState<EvalTarget>(data.proposed ? 'candidate' : 'active');
-  const run = runs[chosen] ?? data.proposed ?? data.baseline;
-
-  return (
-    <Panel index={2} className={settingsStyles.card} aria-labelledby="optimization-confusion">
-      <SectionHead
-        id="optimization-confusion"
-        title={t('optimization.evaluation.confusion.title')}
-        hint={t('optimization.evaluation.confusion.hint')}
-        extra={
-          data.proposed &&
-          data.baseline && (
-            <Segmented<EvalTarget>
-              size="small"
-              value={chosen}
-              onChange={setChosen}
-              aria-label={t('optimization.evaluation.confusion.run')}
-              options={(['candidate', 'active'] as const).map((value) => ({
-                value,
-                label: t(`optimization.evaluation.targets.${value}`),
-              }))}
-            />
-          )
-        }
-      />
-      {!run ? (
-        <p className={styles.quiet}>{t('optimization.evaluation.confusion.none')}</p>
-      ) : (
-        <ConfusionMatrix
-          run={run}
-          label={(code) => label('category', code)}
-          number={format.number}
-        />
-      )}
-    </Panel>
-  );
-}
-
-function ConfusionMatrix({
-  run,
-  label,
-  number,
-}: {
-  run: EvalRun;
-  label: (code: string) => string;
-  number: (value: number) => string;
-}) {
-  const { t } = useTranslation();
-  const labels = confusionLabels(run);
-  if (labels.length === 0) {
-    return <p className={styles.quiet}>{t('optimization.evaluation.confusion.none')}</p>;
-  }
-  return (
-    <div className={styles.tableScroll}>
-      <table className={styles.matrix}>
-        <caption className={styles.visuallyHidden}>
-          {t('optimization.evaluation.confusion.caption')}
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col" className={styles.matrixCorner}>
-              <span>{t('optimization.evaluation.confusion.expected')}</span>
-              <span>{t('optimization.evaluation.confusion.predicted')}</span>
-            </th>
-            {labels.map((code) => (
-              <th key={code} scope="col">
-                {label(code)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {labels.map((expected) => {
-            const row = run.confusion[expected] ?? {};
-            const total = Object.values(row).reduce((sum, count) => sum + count, 0);
-            return (
-              <tr key={expected}>
-                <th scope="row">{label(expected)}</th>
-                {labels.map((predicted) => {
-                  const count = row[predicted] ?? 0;
-                  return (
-                    <td
-                      key={predicted}
-                      data-correct={expected === predicted || undefined}
-                      data-empty={count === 0 || undefined}
-                      style={{ '--weight': total ? count / total : 0 } as CSSProperties}
-                    >
-                      {number(count)}
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
   );
 }
 
@@ -618,11 +688,7 @@ function HistoryPanel() {
           <section aria-label={t('optimization.evaluation.history.log')}>
             <h3 className={styles.areaTitle}>{t('optimization.evaluation.history.log')}</h3>
             {history.data.entries.length === 0 ? (
-              <ListEmpty
-                icon={History}
-                title={t('optimization.evaluation.history.empty')}
-                hint={t('optimization.evaluation.history.emptyHint')}
-              />
+              <p className={styles.quiet}>{t('optimization.evaluation.history.empty')}</p>
             ) : (
               <HistoryScroll expanded={allEntries} newest={history.data.entries[0]?.id}>
                 <ol className={styles.audit}>
@@ -702,7 +768,11 @@ function AuditRow({ entry }: { entry: AuditEntry }) {
   return (
     <li className={styles.auditRow} data-action={entry.action}>
       <div className={styles.auditHead}>
-        <strong>{t(`optimization.evaluation.history.actions.${entry.action}`)}</strong>
+        <strong>
+          {entry.reasons.includes('real_summaries')
+            ? t('optimization.evaluation.history.enabledSummaries')
+            : t(`optimization.evaluation.history.actions.${entry.action}`)}
+        </strong>
         {entry.gate_status && (
           <span className={styles.gateStatus} data-status={entry.gate_status}>
             {t(`optimization.evaluation.gate.statuses.${entry.gate_status}`)}
@@ -718,9 +788,11 @@ function AuditRow({ entry }: { entry: AuditEntry }) {
       </div>
       {entry.signature && <p className={styles.signature}>“{entry.signature}”</p>}
       <span className={settingsStyles.muted}>
-        {entry.actor_id === me?.id
-          ? t('annotations.by.you')
-          : t('annotations.by.admin', { id: entry.actor_id })}
+        {entry.actor_id === null
+          ? t('optimization.evaluation.history.system')
+          : entry.actor_id === me?.id
+            ? t('annotations.by.you')
+            : t('annotations.by.admin', { id: entry.actor_id })}
         {' · '}
         {dayjs(entry.created_at).format(t('threads.formats.dateTime'))}
       </span>

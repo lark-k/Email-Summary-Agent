@@ -16,8 +16,9 @@ from app.admin.model_bundles import BundleInfo
 from app.core.errors import AppError, ErrorCode
 from app.learning import model_evaluations as evaluations
 from app.learning.audit import record
+from app.learning.configs import config_hash
 from app.learning.datasets import Line
-from app.learning.evaluation_cohort import cohort, plan, scoring_config
+from app.learning.evaluation_cohort import plan, scoring_config, select_cohort
 from app.learning.history_baselines import SHA256
 from app.models import ModelBundle, ModelEvaluation, ModelEvaluationItem, ModelPrediction
 
@@ -42,6 +43,7 @@ class Start(BaseModel):
     business_line: Line
     bundle_id: int = Field(gt=0, lt=2**63)
     dataset_version: SHA256 | None = None
+    source_id: int | None = Field(default=None, gt=0, lt=2**63)
     batch_size: int | None = Field(default=None, ge=1, le=1000)
     concurrency: int | None = Field(default=None, ge=1, le=32)
 
@@ -70,8 +72,19 @@ class BatchProgress(BaseModel):
 
 class Detail(Progress):
     scoring_config: dict[str, Any]
+    scoring_version: str
     batches: list[BatchProgress]
     report: dict[str, Any] | None
+
+
+class Version(BaseModel):
+    id: int
+    bundle: BundleInfo
+    dataset_version: str
+    scoring_version: str
+    eligible: int
+    created_at: datetime
+    scores: dict[str, Any]
 
 
 class Result(BaseModel):
@@ -174,8 +187,9 @@ def estimate(
     session: DbSession,
     user: AdminUser,
     settings: AppSettings,
+    source_id: Annotated[int | None, Query(gt=0, lt=2**63)] = None,
 ) -> Estimate:
-    data = cohort(session, user, business_line, settings.eval_max_messages)
+    data = select_cohort(session, user, business_line, settings.eval_max_messages, source_id)
     return Estimate(
         dataset_version=data.dataset_version,
         total=data.total,
@@ -209,6 +223,7 @@ def start(
             batch_size=body.batch_size or settings.batch_size,
             concurrency=body.concurrency or settings.batch_concurrency,
             dataset_version=body.dataset_version,
+            source_id=body.source_id,
         )
         result = _audit(session, job, user.id, "started")
     except IntegrityError as exc:
@@ -238,6 +253,59 @@ def history(
     )
 
 
+def _scores(report: dict) -> dict:
+    def f1(rows):
+        return {
+            key: row["f1"] if row["support"] or row["predicted"] else None
+            for key, row in rows.items()
+        }
+
+    if "macro_f1" in report:
+        return {"macro_f1": report["macro_f1"], "classes": f1(report["per_class"])}
+    return {
+        stage: {
+            "business_coverage": report[stage]["business_coverage"],
+            "full": f1(report[stage]["full_per_class"]),
+            "automatic": f1(report[stage]["automatic_per_class"]),
+        }
+        for stage in ("first", "latest")
+    }
+
+
+def scoring_version(config: dict) -> str:
+    return config_hash({k: v for k, v in config.items() if k != "model_version"})
+
+
+@router.get("/versions")
+def versions(business_line: Line, session: DbSession, user: AdminUser) -> list[Version]:
+    """One completed run per bundle, population and scoring contract, across all pages."""
+    job = ModelEvaluation
+    latest = (
+        select(func.max(job.id))
+        .join(ModelBundle)
+        .where(ModelBundle.business_line == business_line, job.status == "completed")
+        .group_by(job.bundle_id, job.dataset_version, job.scoring_config)
+    )
+    rows = session.execute(
+        select(job, job.report)
+        .join(ModelBundle)
+        .where(job.id.in_(latest))
+        .order_by(ModelBundle.trained_at, job.bundle_id, job.id)
+    )
+    return [
+        Version(
+            id=row.id,
+            bundle=BundleInfo.model_validate(row.bundle),
+            dataset_version=row.dataset_version,
+            scoring_version=scoring_version(row.scoring_config),
+            eligible=row.eligible,
+            created_at=row.created_at,
+            scores=_scores(report),
+        )
+        for row, report in rows
+    ]
+
+
 @router.get("/{job_id}")
 def detail(job_id: int, session: DbSession, user: AdminUser) -> Detail:
     job = _job(session, job_id)
@@ -256,6 +324,7 @@ def detail(job_id: int, session: DbSession, user: AdminUser) -> Detail:
     return Detail(
         **_progress(job).model_dump(),
         scoring_config=job.scoring_config,
+        scoring_version=scoring_version(job.scoring_config),
         batches=[BatchProgress.model_validate(row) for row in batches],
         report=job.report if job.status == "completed" else None,
     )

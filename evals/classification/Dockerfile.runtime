@@ -16,6 +16,14 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 ARG WITH_GLINER=0
 RUN if [ "$WITH_GLINER" = 1 ]; then python -m pip install --no-cache-dir 'gliner2[local]==2.2.0' && python -m pip check; fi
 RUN mkdir -p /data/model-bundles && chown 10001:10001 /data/model-bundles
+COPY requirements-onnx-build.txt ./
+COPY checkpoints.py checkpoints.json cuda_e5.py evals/classification/
+RUN --mount=type=cache,target=/root/.cache/pip --mount=type=tmpfs,target=/build-tools \
+    if [ "$WITH_CUDA" = 1 ]; then \
+      python -m pip install --target /build-tools --only-binary=:all: --retries 5 --timeout 90 \
+        --no-deps --require-hashes -r requirements-onnx-build.txt && \
+      PYTHONPATH=/build-tools python -m evals.classification.cuda_e5; \
+    fi
 USER 10001:10001
 COPY . /opt/poc/evals/classification/
 ENTRYPOINT ["python", "-m", "evals.classification.runtime"]

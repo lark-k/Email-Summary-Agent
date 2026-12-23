@@ -82,6 +82,16 @@ def platform_prediction(
     history: PredictionLog | None = None,
 ) -> tuple[Prediction, TokenUsage]:
     result, usage = predict("platform", policy, request, client)
+    return apply_platform_policy(policy, request, result, history), usage
+
+
+def apply_platform_policy(
+    policy: Platform,
+    request: ClassificationRequest,
+    result: Prediction,
+    history: PredictionLog | None = None,
+) -> Prediction:
+    """Apply the same admission rules to live and replayed classifier evidence."""
     reasons = result["reasons"]
     code = result["code"]
     if code not in {c.code for c in request.categories}:
@@ -109,7 +119,7 @@ def platform_prediction(
     if history is not None:
         history.record("platform", result)
     result["code"] = code
-    return result, usage
+    return result
 
 
 def license_prediction(
@@ -118,6 +128,12 @@ def license_prediction(
     client: LLMClient,
 ) -> tuple[Prediction, TokenUsage]:
     result, usage = predict("license", policy, request, client)
+    return apply_license_policy(policy, request, result), usage
+
+
+def apply_license_policy(
+    policy: License, request: ClassificationRequest, result: Prediction
+) -> Prediction:
     code = result["code"]
     reasons = result["reasons"]
     if code in policy.review:
@@ -141,7 +157,7 @@ def license_prediction(
             or re.search(r"password|密码", text, re.I)
         ):
             reasons.append("reset_target")
-    return result, usage
+    return result
 
 
 def platform_scores(prediction: Prediction) -> list[dict[str, Any]]:

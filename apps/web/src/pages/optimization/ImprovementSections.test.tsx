@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { BatchJob } from '@/api/batchJobs';
 import type { SnapshotChange } from '@/api/configs';
-import type { Comparison } from '@/api/evaluations';
+import type { Comparison, LicenseReport } from '@/api/evaluations';
 import type { SuggestionItem } from '@/api/suggestions';
 import { jsonResponse, mockFetch } from '@/test/fetch';
 import { GROUPS } from '@/test/overview';
@@ -12,6 +12,7 @@ import {
   batchJob,
   comparison,
   configHistory,
+  evalRun,
   metricsTrend,
   page,
   proposal,
@@ -22,6 +23,27 @@ import { renderApp } from '@/test/renderApp';
 import { CATEGORIES, categoryItem, configStatus } from '@/test/settings';
 
 const PROFILE = { id: 1, email: 'ada@example.com', name: 'Ada', role: 'admin', language: 'en' };
+
+const licenseReport: LicenseReport = {
+  count: 10,
+  license: 4,
+  shared_count: 6,
+  correct_dispatch: 3,
+  missed: 1,
+  wrong_class: 0,
+  false_dispatch: 1,
+  macro_f1: 0.6666667,
+  confusion: {
+    activation: { activation: 1 },
+    reset: { reset: 1 },
+    trial: { trial: 1 },
+    renew: { unclassified: 1 },
+    unclassified: { unclassified: 5, trial: 1 },
+  },
+  dataset_version: 'a'.repeat(64),
+  created_at: '2026-11-15T03:30:00Z',
+  supplemented: true,
+};
 
 type Route = Parameters<typeof mockFetch>[0][string];
 
@@ -65,6 +87,7 @@ function api({
         target: url.searchParams.get('target'),
         conversations: 6,
         tokens: 9000,
+        uses_token_budget: true,
         allowed: true,
         reason: null,
         batch_size: 50,
@@ -109,7 +132,7 @@ describe('evaluation and activation', () => {
     expect(
       screen.getByText('Some categories have fewer than 20 evaluation cases.'),
     ).toBeInTheDocument();
-    const f1 = row('Macro F1');
+    const f1 = screen.getByRole('rowheader', { name: 'Macro F1' }).closest('tr')!;
     expect(within(f1).getByText('0.800')).toBeInTheDocument();
     expect(within(f1).getByText('0.850')).toBeInTheDocument();
     expect(within(f1).getByText('Better')).toBeInTheDocument();
@@ -130,7 +153,17 @@ describe('evaluation and activation', () => {
   });
 
   it('starts an evaluation and stops a running one', async () => {
-    const fetchMock = api({ jobs: [batchJob({ status: 'running', processed_count: 2 })] });
+    const fetchMock = api({
+      jobs: [
+        batchJob({
+          status: 'running',
+          effective_config_id: 1,
+          estimated_count: 492,
+          processed_count: 112,
+          params: { batch_size: 50 },
+        }),
+      ],
+    });
     renderApp('/optimization?section=evaluation');
 
     const candidate = await screen.findByRole('region', { name: 'Candidate' });
@@ -141,11 +174,118 @@ describe('evaluation and activation', () => {
     expect(
       await screen.findByText('The evaluation started. Its progress shows below.'),
     ).toBeInTheDocument();
-    expect(bodies(fetchMock, '/api/evaluations')).toEqual([{ target: 'candidate' }]);
+    expect(bodies(fetchMock, '/api/evaluations')).toEqual([
+      { target: 'candidate', multiple_batches: true, effective_config_id: 2 },
+    ]);
 
-    expect(screen.getByText('2 of 6 processed')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Active' })).getByRole('button', {
+        name: 'Running',
+      }),
+    ).toBeDisabled();
+    expect(screen.getByText(/Batch 3 of 10/)).toBeInTheDocument();
+    expect(screen.getByText('112 of 492 processed')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Stop/ }));
     await waitFor(() => expect(requests(fetchMock, '/api/batch-jobs/91/cancel')).toHaveLength(1));
+  });
+
+  it('uses the same pinned multi-batch plan for preview and start without a candidate or a paid summary', async () => {
+    const fetchMock = api({
+      compare: comparison({ candidate: null, baseline: null, proposed: null, gate: null }),
+      jobs: [],
+      routes: {
+        '/api/evaluations/estimate': (url) => {
+          const params = url.searchParams;
+          const allowed =
+            params.get('multiple_batches') === 'true' &&
+            params.get('effective_config_id') === '1' &&
+            params.get('target') === 'active';
+          return jsonResponse({
+            target: 'active',
+            conversations: 492,
+            tokens: 1410900,
+            uses_token_budget: false,
+            allowed,
+            reason: allowed ? null : 'batch_size',
+            batch_size: 50,
+          });
+        },
+      },
+    });
+    renderApp('/optimization?section=evaluation');
+    expect(
+      await screen.findByText('10 batches of up to 50 · 42 in the last batch'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('492 evaluation cases · simulated summaries')).toBeInTheDocument();
+    expect(screen.queryByText(/tokens/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Comparison and gate')).not.toBeInTheDocument();
+    expect(screen.queryByText('Confusion matrix')).not.toBeInTheDocument();
+    expect(screen.getByText('No candidate configuration')).toBeInTheDocument();
+    const active = screen.getByRole('region', { name: 'Active' });
+    await userEvent.click(within(active).getByRole('button', { name: /Evaluate/ }));
+    await waitFor(() =>
+      expect(bodies(fetchMock, '/api/evaluations')).toEqual([
+        { target: 'active', multiple_batches: true, effective_config_id: 1 },
+      ]),
+    );
+    expect(
+      requests(fetchMock, '/api/evaluations/estimate', 'GET').every(
+        ({ url }) => url.searchParams.get('target') === 'active',
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps a paid budget refusal and an empty candidate disabled even with batching', async () => {
+    api({
+      routes: {
+        '/api/evaluations/estimate': (url) => {
+          const target = url.searchParams.get('target');
+          const empty = target === 'candidate';
+          return jsonResponse({
+            target,
+            conversations: empty ? 0 : 100,
+            tokens: empty ? 0 : 5000,
+            uses_token_budget: true,
+            allowed: empty,
+            reason: empty ? null : 'budget',
+            batch_size: 50,
+          });
+        },
+      },
+    });
+    renderApp('/optimization?section=evaluation');
+    expect(await screen.findByText(/100 threads need up to 5,000 tokens/)).toBeInTheDocument();
+    expect(screen.getByText('2 batches of up to 50')).toBeInTheDocument();
+    expect(await screen.findByText(/No evaluation cases yet/)).toBeInTheDocument();
+    for (const name of ['Active', 'Candidate']) {
+      expect(
+        within(screen.getByRole('region', { name })).getByRole('button', { name: /Evaluate/ }),
+      ).toBeDisabled();
+    }
+  });
+
+  it('reports a budget refusal returned after a successful preview', async () => {
+    api({
+      jobs: [],
+      routes: {
+        '/api/evaluations': () =>
+          jsonResponse(
+            batchJob({
+              status: 'rejected',
+              reason: 'budget',
+              estimated_count: 6,
+              estimated_tokens: 9000,
+            }),
+            202,
+          ),
+      },
+    });
+    renderApp('/optimization?section=evaluation');
+    const active = await screen.findByRole('region', { name: 'Active' });
+    await within(active).findByText('6 evaluation cases · up to 9,000 tokens');
+    await userEvent.click(within(active).getByRole('button', { name: /Evaluate/ }));
+    expect(await screen.findByText(/6 threads need up to 9,000 tokens/)).toBeInTheDocument();
+    expect(screen.queryByText(/The evaluation started/)).not.toBeInTheDocument();
   });
 
   it('shows a failed gate without a way to sign through', async () => {
@@ -210,6 +350,160 @@ describe('evaluation and activation', () => {
     expect(within(matrix).getByText('3')).toBeInTheDocument();
   });
 
+  it('shows both business lines and switches the matrix without starting another evaluation', async () => {
+    const fetchMock = api({
+      jobs: [batchJob({ effective_config_id: 1, eval_run_id: 81 })],
+      compare: comparison({
+        candidate: null,
+        proposed: null,
+        gate: null,
+        baseline: evalRun({ license_report: licenseReport }),
+        license_reference: { config_ids: [1], count: 3846, folds: 5, macro_f1: 0.9150227 },
+      }),
+      routes: {
+        '/api/evaluations/estimate': () =>
+          jsonResponse({
+            target: 'active',
+            conversations: 10,
+            platform_cases: 6,
+            license_cases: 10,
+            tokens: 0,
+            uses_token_budget: false,
+            allowed: true,
+            reason: null,
+            batch_size: 50,
+          }),
+      },
+    });
+    renderApp('/optimization?section=evaluation');
+    expect(
+      await screen.findByText('Platform 6 · License 10 · Shared cases run once'),
+    ).toBeInTheDocument();
+    const platform = screen.getByRole('button', { name: /Platform\s*6 cases/ });
+    expect(
+      await screen.findByText('Active · 4 additional License cases evaluated separately'),
+    ).toBeInTheDocument();
+    const license = screen.getByRole('button', { name: /License\s*10 cases/ });
+    expect(platform).toHaveAttribute('aria-pressed', 'true');
+    expect(within(platform).getByText('83.3%')).toBeInTheDocument();
+    expect(within(license).getByText('80%')).toBeInTheDocument();
+    expect(within(license).getByText('0.6667')).toBeInTheDocument();
+    expect(
+      screen.getByText(/10 License cases.*stratified 5-fold.*3,846.*0.9150.*gap alone/),
+    ).toBeInTheDocument();
+    await userEvent.click(license);
+    expect(license).toHaveAttribute('aria-pressed', 'true');
+    const matrix = screen.getByRole('table', {
+      name: 'License cases by expected and predicted category',
+    });
+    expect(within(matrix).getAllByRole('rowheader')).toHaveLength(5);
+    expect(
+      within(matrix).getByRole('columnheader', { name: 'Activation failure' }),
+    ).toBeInTheDocument();
+    expect(within(matrix).getByText('5')).toBeInTheDocument();
+    expect(screen.getByText(/Added 4 cases.*reused 6 predictions/)).toBeInTheDocument();
+    await userEvent.click(platform);
+    expect(
+      screen.getByRole('table', { name: 'Evaluation cases by expected and predicted category' }),
+    ).toBeInTheDocument();
+    expect(bodies(fetchMock, '/api/evaluations')).toEqual([]);
+  });
+
+  it('opens the License matrix directly when only local License cases are available', async () => {
+    api({
+      compare: comparison({
+        candidate: null,
+        proposed: null,
+        gate: null,
+        baseline: evalRun({
+          case_count: 0,
+          confusion: {},
+          macro_f1: null,
+          license_report: { ...licenseReport, shared_count: 0, supplemented: false },
+        }),
+      }),
+      routes: {
+        '/api/evaluations/estimate': () =>
+          jsonResponse({
+            target: 'active',
+            conversations: 10,
+            platform_cases: 0,
+            license_cases: 10,
+            tokens: 0,
+            uses_token_budget: false,
+            allowed: true,
+            reason: null,
+            batch_size: 50,
+          }),
+      },
+    });
+    renderApp('/optimization?section=evaluation');
+    expect(
+      await screen.findByText('10 evaluation cases · local classification only'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /License\s*10 cases/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('table', { name: /License cases by/ })).toBeInTheDocument();
+  });
+
+  it('keeps older runs readable and never substitutes platform labels for missing License scores', async () => {
+    api({ compare: comparison({ proposed: evalRun({ license_report: licenseReport }) }) });
+    renderApp('/optimization?section=evaluation');
+    await userEvent.click(await screen.findByRole('button', { name: /License\s*10 cases/ }));
+    await userEvent.click(segment('Active'));
+    expect(screen.getByRole('button', { name: /No License scores/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Platform\s*6 cases/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.queryByText(/Added 4 cases/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: /License cases by/ })).not.toBeInTheDocument();
+  });
+
+  it('only shows the historical score beside the configuration using its exact bundle', async () => {
+    api({
+      compare: comparison({
+        baseline: evalRun({ license_report: licenseReport }),
+        proposed: evalRun({ id: 82, effective_config_id: 2, license_report: licenseReport }),
+        license_reference: { config_ids: [1], count: 123, folds: 5, macro_f1: 0.9375 },
+      }),
+    });
+    renderApp('/optimization?section=evaluation');
+    expect(await screen.findByText(/Samples and methods differ/)).toBeInTheDocument();
+    expect(screen.queryByText(/0.9375/)).not.toBeInTheDocument();
+    await userEvent.click(segment('Active'));
+    expect(screen.getByText(/123 cases.*0.9375/)).toBeInTheDocument();
+  });
+
+  it('does not claim a trend for different License cohorts or score negatives as four-class F1', async () => {
+    api({
+      compare: comparison({
+        baseline: evalRun({ license_report: licenseReport }),
+        proposed: evalRun({
+          license_report: {
+            ...licenseReport,
+            dataset_version: 'b'.repeat(64),
+            count: 6,
+            license: 0,
+            macro_f1: null,
+            correct_dispatch: 0,
+            missed: 0,
+            supplemented: false,
+            confusion: { unclassified: { unclassified: 5, trial: 1 } },
+          },
+        }),
+      }),
+    });
+    renderApp('/optimization?section=evaluation');
+    expect(await screen.findByText('Different cases')).toBeInTheDocument();
+    const license = screen.getByRole('button', { name: /License\s*6 cases/ });
+    expect(within(license).getByText('—')).toBeInTheDocument();
+    await userEvent.click(license);
+    expect(screen.getByText(/Only negative cases/)).toBeInTheDocument();
+  });
+
   it('discards the candidate after explaining that edits are taken back', async () => {
     let discarded = false;
     const fetchMock = api({
@@ -232,6 +526,7 @@ describe('evaluation and activation', () => {
                 target: url.searchParams.get('target'),
                 conversations: 6,
                 tokens: 9000,
+                uses_token_budget: true,
                 allowed: true,
                 reason: null,
                 batch_size: 50,
@@ -259,6 +554,23 @@ describe('evaluation and activation', () => {
     );
     expect(requests(fetchMock, '/api/configs/discard')).toHaveLength(1);
     expect(screen.queryByText(/There is no candidate configuration/)).not.toBeInTheDocument();
+  });
+
+  it('identifies server provisioning in the configuration history', async () => {
+    const [entry] = configHistory().entries;
+    const entries = [
+      {
+        ...entry!,
+        actor_id: null,
+        gate_status: null,
+        reasons: ['real_summaries'],
+        signature: null,
+      },
+    ];
+    api({ routes: { '/api/configs/history': () => jsonResponse(configHistory({ entries })) } });
+    renderApp('/optimization?section=evaluation');
+    expect(await screen.findByText('Real summaries enabled')).toBeInTheDocument();
+    expect(screen.getByText(/^System ·/)).toBeInTheDocument();
   });
 
   it('shows the newest history entries and expands to all of them', async () => {
@@ -331,7 +643,14 @@ describe('evaluation and activation', () => {
 describe('reprocess', () => {
   const routes: Record<string, Route> = {
     '/api/reprocess/estimate': () =>
-      jsonResponse({ conversations: 3, tokens: 4500, allowed: true, reason: null, batch_size: 50 }),
+      jsonResponse({
+        conversations: 3,
+        tokens: 4500,
+        uses_token_budget: true,
+        allowed: true,
+        reason: null,
+        batch_size: 50,
+      }),
     '/api/reprocess': () => jsonResponse(batchJob({ kind: 'reprocess', status: 'running' }), 202),
     '/api/reprocess/proposals': (url) =>
       jsonResponse(page(url.searchParams.get('status') === 'pending' ? [proposal()] : [])),

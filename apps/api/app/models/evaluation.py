@@ -14,7 +14,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
 
@@ -67,6 +67,23 @@ class EvalRun(Base):
     recall: Mapped[dict[str, Any]]
     confusion: Mapped[dict[str, Any]]
     case_count: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    license_report: Mapped["EvalLicenseReport | None"] = relationship(viewonly=True)
+
+
+class EvalLicenseReport(Base):
+    """One independent License matrix per run. Never part of the platform release gate."""
+
+    __tablename__ = "eval_license_report"
+    __table_args__ = (CheckConstraint("shared_count >= 0", name="shared_count"),)
+
+    eval_run_id: Mapped[int] = mapped_column(
+        ForeignKey("eval_run.id", ondelete="CASCADE"), primary_key=True
+    )
+    dataset_version: Mapped[str] = mapped_column(String(64))
+    shared_count: Mapped[int]
+    confusion: Mapped[dict[str, Any]]
+    supplemented: Mapped[bool]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 

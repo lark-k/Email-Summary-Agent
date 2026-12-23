@@ -1,6 +1,6 @@
 """Command line tools: `email-digest import PATH...`, `email-digest run [PATH...]`,
 `email-digest import-annotations`, `email-digest preview daily|weekly`,
-`email-digest send daily|weekly`,
+`email-digest send daily|weekly`, `email-digest check-summary [--live]`,
 `email-digest groups ...`, `email-digest users ...`
 and `email-digest gmail ...`.
 
@@ -37,10 +37,25 @@ from app.digest.periods import previous_business_day, previous_week_start
 from app.digest.render import render_digest
 from app.digest.rules import Content
 from app.digest.weekly import build_weekly_digest
-from app.learning.configs import active_config, ensure_active, finish_settings_change, lock_configs
-from app.llm import create_llm_client
+from app.learning.configs import (
+    active_config,
+    enable_real_summaries,
+    ensure_active,
+    finish_settings_change,
+    lock_configs,
+)
+from app.llm import (
+    CategoryInput,
+    ClassificationRequest,
+    LLMError,
+    MessageInput,
+    OpenAICompatClient,
+    classify,
+    create_llm_client,
+)
 from app.models import AppUser, Digest, MailGroup
 from app.models.enums import (
+    CategoryCode,
     DeliveryStatus,
     DigestLanguage,
     DigestPeriod,
@@ -108,6 +123,73 @@ def import_command(
     for failure in report.failures:
         print(f"failed {failure.source_ref}: {failure.code} ({failure.detail})", file=out)
     return EXIT_PARTIAL if report.failures else EXIT_OK
+
+
+def check_summary_command(
+    args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
+) -> int:
+    """Check the server's actual summary path without capturing a baseline or reading mail."""
+    with factory() as session:
+        active = active_config(session)
+        snapshot = active.snapshot if active else None
+        source = f"config #{active.id}" if active else "deployment defaults"
+    try:
+        client = create_llm_client(
+            settings.model_copy(update={"llm_require_real": True}),
+            factory,
+            effective_config=snapshot,
+        )
+    except ValueError as exc:
+        print(f"summary check failed ({source}): {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    try:
+        if not isinstance(client, OpenAICompatClient):
+            print("summary check failed: expected a real model client", file=sys.stderr)
+            return EXIT_ERROR
+        print(f"{source}: provider={client.provider} model={client.model}", file=out)
+        if not args.live:
+            print("Configuration checked. No request sent.", file=out)
+            return EXIT_OK
+        request = ClassificationRequest(
+            subject="Quote for a new subscription",
+            messages=(
+                MessageInput(
+                    sender_address="buyer@example.test",
+                    sent_at=datetime.now(UTC),
+                    text="Please send a quote for 25 new seats by Friday.",
+                ),
+            ),
+            categories=(CategoryInput(code=CategoryCode.QUOTE_NEW, name="New quote"),),
+        )
+        result = classify(client, request, decided=(CategoryCode.QUOTE_NEW.value, 1.0, False))
+        if result.output is None:
+            print("summary check failed: invalid bilingual output", file=sys.stderr)
+            return EXIT_ERROR
+        print(
+            f"Bilingual summary OK. Served by {result.model}, "
+            f"{result.attempts} call(s), {result.usage.total_tokens} tokens.",
+            file=out,
+        )
+        return EXIT_OK
+    except LLMError as exc:
+        print(f"summary check failed: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    finally:
+        client.close()
+
+
+def enable_summaries_command(
+    args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
+) -> int:
+    try:
+        with session_scope(factory) as session:
+            installed = enable_real_summaries(session, settings, from_config=args.from_config)
+            target_id = installed.id
+    except ValueError as exc:
+        print(f"summary setup stopped: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    print(f"Real summaries enabled: config #{args.from_config} -> #{target_id}", file=out)
+    return EXIT_OK
 
 
 def run_command(
@@ -437,6 +519,21 @@ def build_parser() -> argparse.ArgumentParser:
     history.add_argument("--annotator", required=True)
     history.add_argument("--apply", action="store_true", help="commit after successful checks")
     history.set_defaults(handler=history_command)
+
+    check_summary = commands.add_parser(
+        "check-summary", help="verify real summary configuration without processing stored mail"
+    )
+    check_summary.add_argument(
+        "--live", action="store_true", help="send a synthetic request and charge normal token usage"
+    )
+    check_summary.set_defaults(handler=check_summary_command)
+
+    enable = commands.add_parser(
+        "enable-real-summaries",
+        help="upgrade only the summary provider on a restored offline database",
+    )
+    enable.add_argument("--from-config", type=int, required=True, help="expected active config ID")
+    enable.set_defaults(handler=enable_summaries_command)
 
     runner = commands.add_parser(
         "run",

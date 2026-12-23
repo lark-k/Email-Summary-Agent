@@ -58,55 +58,98 @@ class RuntimeTests(TestCase):
             self.assertEqual(runtime.device_for("platform"), "cpu")
             self.assertEqual(runtime.device_for("license"), "cuda")
 
+    def test_initial_scores_are_opt_in_for_independent_evaluations(self):
+        body = {"version": "a" * 64, "input": {}, "registered": True}
+        with (
+            patch.object(runtime, "parameters", return_value={}),
+            patch.object(
+                runtime,
+                "platform",
+                side_effect=lambda *_: {"code": "demo", "first_scores": {"demo": 1}},
+            ),
+        ):
+            self.assertEqual(runtime.predict("platform", body), {"code": "demo"})
+            result = runtime.predict("platform", {**body, "include_first_scores": True})
+            self.assertEqual(result["first_scores"], {"demo": 1})
+
     def test_bad_bundle_does_not_fall_back(self):
         with self.assertRaisesRegex(ValueError, "invalid version"):
             runtime.predict("license", {"input": {}, "version": "invalid"})
         self.assertEqual(runtime.device_for("license"), "cuda")
 
-    def test_only_supported_providers_and_fixed_model(self):
+    def _sessions(self):
         ort = Mock()
+        self.enterContext(patch.dict(sys.modules, onnxruntime=ort, tokenizers=Mock()))
+        original = self.enterContext(patch("evals.classification.common.encoding.verify"))
+        derived = self.enterContext(patch("evals.classification.common.encoding.verify_cuda"))
         cuda, cpu = "CUDAExecutionProvider", "CPUExecutionProvider"
-        with (
-            patch.dict(sys.modules, onnxruntime=ort, tokenizers=Mock()),
-            patch("evals.classification.common.encoding.verify") as verify,
-        ):
-            for requested, available, selected in [
-                ("cuda", [cuda, cpu], [(cuda, {"use_tf32": "0"})]),
-                ("cuda", [cpu], [cpu]),
-                ("cpu", [cuda, cpu], [cpu]),
-            ]:
-                ort.get_available_providers.return_value = available
-                session = ort.InferenceSession.return_value
-                session.get_providers.return_value = available
-                session.get_inputs.return_value = []
-                LocalE5(runtime.MODELS, device=requested)
-                call = ort.InferenceSession.call_args
-                self.assertEqual(call.kwargs["providers"], selected)
-                self.assertTrue(call.args[0].endswith("model_qint8_avx512_vnni.onnx"))
-            self.assertEqual(verify.call_count, 3)
+        ort.get_available_providers.return_value = [cuda, cpu]
+        reference, accelerated = Mock(), Mock()
+        for session, provider in ((reference, cpu), (accelerated, cuda)):
+            session.get_providers.return_value = [provider]
+            session.get_inputs.return_value = []
+            session.run.return_value = [[[1.0, 2.0]]]
+        group = Mock(ep_name=cuda)
+        group.get_nodes.return_value = [SimpleNamespace(op_type="MatMul")] * 96
+        accelerated.get_provider_graph_assignment_info.return_value = [group]
+        ort.InferenceSession.side_effect = [reference, accelerated]
+        return ort, reference, accelerated, original, derived
 
-    def test_split_quantized_graph_falls_back_without_changing_checkpoint(self):
-        ort = Mock()
-        ort.get_available_providers.return_value = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-        cpu = Mock()
-        cpu.get_providers.return_value = ["CPUExecutionProvider"]
-        cpu.get_inputs.return_value = []
-        ort.InferenceSession.side_effect = [RuntimeError("unsupported integer nodes"), cpu]
-        with (
-            patch.dict(sys.modules, onnxruntime=ort, tokenizers=Mock()),
-            patch("evals.classification.common.encoding.verify"),
-        ):
-            encoder = LocalE5(runtime.MODELS, device="cuda")
-            self.assertEqual(encoder.provider, "CPUExecutionProvider")
-            probe, retry = ort.InferenceSession.call_args_list
-            self.assertEqual(probe.args, retry.args)
-            probe.kwargs["sess_options"].add_session_config_entry.assert_called_once_with(
-                "session.disable_cpu_ep_fallback", "1"
+    def test_cpu_runs_use_only_the_frozen_graph(self):
+        for requested in ("cpu", "cuda"):
+            with self.subTest(requested=requested):
+                ort, cpu, _, original, derived = self._sessions()
+                if requested == "cuda":
+                    ort.get_available_providers.return_value = ["CPUExecutionProvider"]
+                self.assertIs(LocalE5(runtime.MODELS, device=requested).session, cpu)
+                original.assert_called_once()
+                derived.assert_not_called()
+                ort.InferenceSession.assert_called_once()
+                call = ort.InferenceSession.call_args
+                self.assertEqual(call.kwargs["providers"], ["CPUExecutionProvider"])
+                self.assertTrue(call.args[0].endswith("model_qint8_avx512_vnni.onnx"))
+
+    def test_cuda_requires_exact_products_and_matching_short_and_long_inputs(self):
+        ort, cpu, gpu, original, derived = self._sessions()
+        self.assertIs(LocalE5(runtime.MODELS, device="cuda").session, gpu)
+        original.assert_called_once()
+        derived.assert_called_once()
+        setup = ort.InferenceSession.call_args
+        self.assertTrue(setup.args[0].endswith("model_cuda.onnx"))
+        self.assertEqual(setup.kwargs["providers"][0][1]["use_tf32"], "0")
+        gpu.disable_fallback.assert_called_once()
+        for session in (cpu, gpu):
+            self.assertEqual(
+                [call.args[1]["input_ids"].shape for call in session.run.call_args_list],
+                [(1, 13), (1, 384)],
             )
-            self.assertEqual(retry.kwargs["providers"], ["CPUExecutionProvider"])
+
+    def test_cuda_refuses_a_bad_graph_partial_placement_or_numerical_drift(self):
+        for reason in ("digest", "unsupported", "placement", "rounding"):
+            with self.subTest(reason=reason):
+                ort, cpu, gpu, _, derived = self._sessions()
+                if reason == "digest":
+                    derived.side_effect = ValueError("bad checksum")
+                elif reason == "unsupported":
+                    ort.InferenceSession.side_effect = [
+                        cpu,
+                        RuntimeError("CUDA unavailable"),
+                    ]
+                elif reason == "placement":
+                    gpu.get_provider_graph_assignment_info.return_value[
+                        0
+                    ].ep_name = "CPUExecutionProvider"
+                else:
+                    gpu.run.side_effect = [cpu.run.return_value, [[[1.0, 2.0000001]]]]
+                with self.assertLogs("evals.classification.common.encoding", level="WARNING"):
+                    self.assertIs(LocalE5(runtime.MODELS, device="cuda").session, cpu)
 
     def test_compose_probes_docker_access_before_reserving_gpu(self):
-        for code, output, result in [(0, b"GPU", "cuda"), (1, b"", "cpu"), (0, b"", "cpu")]:
+        for code, output, result in [
+            (0, b"GPU", "cuda"),
+            (1, b"", "cpu"),
+            (0, b"", "cpu"),
+        ]:
             with patch.object(
                 compose.subprocess,
                 "run",

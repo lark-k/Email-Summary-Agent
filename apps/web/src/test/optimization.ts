@@ -144,6 +144,7 @@ export function evalRun(overrides: Partial<EvalRun> = {}): EvalRun {
     recall: { quote_new: 0.75, demo: 1 },
     confusion: { quote_new: { quote_new: 3, demo: 1 }, demo: { demo: 2 } },
     case_count: 6,
+    license_report: null,
     created_at: '2026-11-15T03:00:00Z',
     ...overrides,
   };
@@ -155,6 +156,7 @@ export function comparison(overrides: Partial<Comparison> = {}): Comparison {
     active: configRef(),
     candidate: CANDIDATE_REF,
     baseline: evalRun(),
+    license_reference: null,
     proposed: evalRun({
       id: 82,
       effective_config_id: 2,

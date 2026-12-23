@@ -19,6 +19,7 @@ import { Panel } from '@/components/Panel';
 import { LoadError } from '../shared';
 import { shortVersion, trainingUrl } from '../trainingState';
 import { Scores } from './Scores';
+import { Propose } from './Release';
 import training from '../Training.module.css';
 import styles from './Evaluations.module.css';
 
@@ -193,6 +194,7 @@ export function CurrentRun({
         <div className={styles.actions}>
           {complete ? (
             <>
+              <Propose run={run} />
               <Button type="text" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
                 {t(expanded ? 'modelEval.hideBatches' : 'modelEval.batches')}
               </Button>
@@ -287,7 +289,7 @@ export function CurrentRun({
           <BatchList run={run} />
         </>
       )}
-      {complete && <Scores line={line} report={complete} />}
+      {complete && <Scores run={run} report={complete} />}
     </Panel>
   );
 }

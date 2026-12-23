@@ -17,7 +17,9 @@ from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.health import router as health_router
 from app.learning.batch import fail_abandoned_jobs
+from app.learning.configs import active_config
 from app.learning.model_evaluations import interrupt_abandoned
+from app.llm.factory import summary_provider
 
 logger = structlog.get_logger(__name__)
 
@@ -30,6 +32,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if settings.llm_require_real:
+            # Read only. Group setup must still precede capture of the initial snapshot.
+            with session_factory() as session:
+                current = active_config(session)
+                summary_provider(settings, current.snapshot if current else None)
         # Console jobs run in this process, so one still running belongs to a stopped one.
         try:
             with session_scope(session_factory) as session:

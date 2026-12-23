@@ -47,7 +47,7 @@ def chat(content: object, *, usage: dict[str, Any] | None = None, **extra: Any) 
         content = json.dumps(content)
     body = {
         "id": "chatcmpl-1",
-        "model": "deepseek-chat",
+        "model": "deepseek-flash",
         "choices": [{"index": 0, "message": {"role": "assistant", "content": content}}],
         "usage": usage or {"prompt_tokens": 900, "completion_tokens": 100, "total_tokens": 1000},
         **extra,
@@ -112,7 +112,7 @@ def make_client(
         client = OpenAICompatClient(
             base_url=options.pop("base_url", "https://api.deepseek.com/"),
             api_key="sk-test",
-            model="deepseek-chat",
+            model=options.pop("model", "deepseek-flash"),
             rules=load_prompt_rules(),
             budget=options.pop("budget", budget),
             transport=httpx2.MockTransport(server),
@@ -192,16 +192,27 @@ class TestRequest:
         assert str(sent.url) == "https://api.deepseek.com/chat/completions"
         assert sent.headers["Authorization"] == "Bearer sk-test"
         body = server.body()
-        assert body["model"] == "deepseek-chat"
+        assert body["model"] == "deepseek-flash"
+        assert body["thinking"] == {"type": "disabled"}
         assert body["response_format"] == {"type": "json_object"}
         assert (body["temperature"], body["max_tokens"], body["stream"]) == (0.2, 500, False)
         assert [m["role"] for m in body["messages"]] == ["system", "user"]
         assert body["messages"][1]["content"].startswith(f"<{DATA_TAG}>")
 
     def test_openai_style_base_url(self, make_client: Any) -> None:
-        client, server = make_client(chat(VALID), base_url="https://api.openai.com/v1")
+        client, server = make_client(
+            chat(VALID), base_url="https://api.openai.com/v1", model="deepseek-chat"
+        )
         client.classify(request())
         assert str(server.requests[0].url) == "https://api.openai.com/v1/chat/completions"
+        assert server.body()["model"] == "deepseek-chat"
+        assert "thinking" not in server.body()
+
+    def test_legacy_deepseek_snapshot_uses_non_thinking_flash(self, make_client: Any) -> None:
+        client, server = make_client(chat(VALID), model="deepseek-chat")
+        client.classify(request())
+        assert server.body()["model"] == "deepseek-flash"
+        assert server.body()["thinking"] == {"type": "disabled"}
 
     def test_previous_errors_are_sent(self, make_client: Any) -> None:
         client, server = make_client(chat(VALID))
@@ -253,7 +264,7 @@ class TestResponse:
         client, _ = make_client(response)
         answer = client.classify(request())
         assert answer.usage == TokenUsage()
-        assert answer.model == "deepseek-chat"
+        assert answer.model == "deepseek-flash"
 
 
 class TestServiceErrors:
@@ -326,7 +337,7 @@ class TestBudget:
 
         assert budget.used(budget.today()) == 2000
         assert dict(budget.calls) == {
-            (budget.today(), "openai", "deepseek-chat"): 1,
+            (budget.today(), "openai", "deepseek-flash"): 1,
             (budget.today(), "openai", "deepseek-chat-v3"): 1,
         }
 
@@ -386,7 +397,7 @@ class TestCallLog:
         assert log["provider"] == "openai"
         assert log["endpoint"] == "api.deepseek.com"
         assert log["region"] == "cn-north"
-        assert log["model"] == log["served_by"] == "deepseek-chat"
+        assert log["model"] == log["served_by"] == "deepseek-flash"
         assert (log["prompt_tokens"], log["completion_tokens"]) == (900, 100)
         assert log["input_fields"] == [
             "attachment_names",
