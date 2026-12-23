@@ -21,19 +21,14 @@ from app.digest.issue import DELIVERY_FAILED
 from app.learning.activation import rollback_config
 from app.learning.configs import active_config, save_snapshot
 from app.llm import (
-    CategoryProbabilities,
     ClassificationRequest,
-    Classifier,
-    FakeClassifier,
     FakeLLM,
     LLMClient,
     LLMError,
     LLMResponse,
     OpenAICompatClient,
     TokenLimitExceeded,
-    create_classifier,
 )
-from app.llm.jev import JevClassifier
 from app.models import (
     AppSetting,
     AppUser,
@@ -63,7 +58,6 @@ from app.worker.tasks import (
     DELIVERY_INCOMPLETE,
     DIGEST_RETRIES,
     DIGEST_WAIT_TIMEOUT,
-    EMBED_EXAMPLES,
     MINE_SUGGESTIONS,
     POLL_SECONDS,
     SEND,
@@ -281,22 +275,20 @@ class TestClassifyJob:
         assert set(run.details["steps"]) == {"classify", "priority"}
         assert db_session.scalars(select(Classification)).one().priority is not None
 
-    def test_pins_both_clients_and_priority_until_the_next_run(
+    def test_pins_workflows_summary_and_priority_until_the_next_run(
         self,
         db_engine: Engine,
         factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        settings = SETTINGS.model_copy(
-            update={"typesafe_api_key": SecretStr("test"), "llm_api_key": SecretStr("test")}
-        )
-        calls: list[tuple[str, str, str]] = []
+        from app.llm import create_llm_client
+        from app.pipeline.workflow_config import Workflows
+        from tests.test_workflows import Models
 
-        def distribute(
-            client: JevClassifier, request: ClassificationRequest
-        ) -> CategoryProbabilities:
-            calls.append((client.provider, client.model, ""))
-            return FakeClassifier().distribute(request)
+        settings = SETTINGS.model_copy(update={"llm_api_key": SecretStr("test")})
+        calls: list[tuple[str, str, str]] = []
+        models = Models()
+        models.platform, models.license = "quote_new", "unclassified"
 
         def summarize(
             client: OpenAICompatClient,
@@ -308,7 +300,7 @@ class TestClassifyJob:
             calls.append((client.provider, client.model, decision or ""))
             return FakeLLM().classify(request, errors=errors, decision=decision)
 
-        monkeypatch.setattr(JevClassifier, "distribute", distribute)
+        monkeypatch.setattr("app.pipeline.inference._local", models)
         monkeypatch.setattr(OpenAICompatClient, "classify", summarize)
         services = WorkerServices.from_settings(settings, db_engine, factory)
         try:
@@ -316,9 +308,8 @@ class TestClassifyJob:
                 original = active_config(session)
                 assert original is not None
                 snapshot = deepcopy(original.snapshot)
+                snapshot["workflows"] = Workflows().model_dump(mode="json")
                 snapshot["model"].update(
-                    classifier_provider="jev",
-                    classifier_model="jev-1.14.0",
                     llm_provider="openai",
                     llm_model="test-summary",
                 )
@@ -328,22 +319,23 @@ class TestClassifyJob:
                 snapshot["priority"]["defaults"][str(category_id)] = Priority.HIGH.value
                 target = _restore_snapshot(session, settings, snapshot)
 
-            def create_during_switch(settings: Settings, snapshot: dict[str, Any]) -> Classifier:
-                classifier = create_classifier(settings, snapshot)
-                if classifier.provider == "jev":
+            def create_during_switch(settings, factory, *, effective_config):
+                client = create_llm_client(settings, factory, effective_config=effective_config)
+                if client.provider == "openai":
                     with factory.begin() as session:
                         user = session.scalars(select(AppUser)).one()
                         rollback_config(session, settings, user_id=user.id, target_id=original.id)
-                return classifier
+                return client
 
-            monkeypatch.setattr("app.worker.tasks.create_classifier", create_during_switch)
+            monkeypatch.setattr("app.worker.tasks.create_llm_client", create_during_switch)
             job = _job(services, classify_job)
             prepare_messages(factory, [quote("<changed@customer.example>")], config=services.config)
 
             run = run_job(*job)
 
             assert run is not None and run.processed_count == 1
-            assert calls == [("jev", "jev-1.14.0", ""), ("openai", "test-summary", "quote_new")]
+            assert models.calls == {"license": 1, "platform": 1}
+            assert calls == [("openai", "test-summary", "quote_new")]
             with factory() as session:
                 changed = session.scalars(select(Classification)).one()
                 assert changed.effective_config_hash == target.content_hash
@@ -368,27 +360,23 @@ class TestClassifyJob:
         finally:
             services.close()
 
-    def test_fails_without_writing_a_result_when_the_new_classifier_cannot_be_created(
+    def test_fails_without_writing_a_result_when_the_summary_client_cannot_be_created(
         self, db_engine: Engine, factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        settings = SETTINGS.model_copy(update={"typesafe_api_key": None})
+        settings = SETTINGS.model_copy(update={"llm_api_key": None})
         services = WorkerServices.from_settings(settings, db_engine, factory)
         try:
             with factory.begin() as session:
                 original = active_config(session)
                 assert original is not None
                 snapshot = deepcopy(original.snapshot)
-                snapshot["model"].update(classifier_provider="jev", classifier_model="jev-1.14.0")
+                snapshot["model"].update(llm_provider="openai")
                 _restore_snapshot(session, settings, snapshot)
             prepare_messages(factory, [quote()], config=services.config)
-            closed: list[FakeLLM] = []
-            monkeypatch.setattr(FakeLLM, "close", lambda client: closed.append(client))
-
             run = run_job(*_job(services, classify_job))
 
             assert run is not None and run.status is JobStatus.FAILED
             assert run.error_code == CLASSIFICATION_FAILED and run.processed_count == 0
-            assert len(closed) == 1
             with factory() as session:
                 assert session.scalars(select(Classification)).first() is None
         finally:
@@ -679,10 +667,8 @@ class TestDefaultJobs:
             DAILY_DIGEST,
             WEEKLY_DIGEST,
             MINE_SUGGESTIONS,
-            EMBED_EXAMPLES,
             "retain",
         }
-        assert jobs[EMBED_EXAMPLES].trigger.interval == timedelta(minutes=5)  # type: ignore[attr-defined]
         mining = jobs[MINE_SUGGESTIONS]
         assert isinstance(mining.trigger, CronTrigger)
         assert mining.trigger.get_next_fire_time(None, at(2, 4)) == at(3, 3)

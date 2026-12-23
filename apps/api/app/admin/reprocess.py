@@ -24,9 +24,8 @@ from app.learning.reprocess import (
     finish_reprocess,
     start_reprocess,
 )
-from app.llm import create_classifier, create_llm_client
+from app.llm import create_llm_client
 from app.models import BatchJob, EffectiveConfig, ReprocessProposal, Thread
-from app.pipeline.classify import ClassificationPolicy
 
 ProposalStatus = Literal["pending", "applied", "discarded"]
 
@@ -65,11 +64,6 @@ class ProposalInfo(BaseModel):
 
 
 router = APIRouter(prefix="/api/reprocess")
-
-
-def _active(session: Session, settings: Any) -> tuple[EffectiveConfig, ClassificationPolicy]:
-    active = begin_settings_change(session, settings)
-    return active, ClassificationPolicy(**active.snapshot["classification"])
 
 
 def _range(body: RangeRequest | tuple[date, date], settings: Any) -> tuple[datetime, datetime]:
@@ -112,13 +106,11 @@ def estimate(
 ) -> ReprocessEstimate:
     """Conversations in the range and the token upper bound. Does not call the model."""
     start, end = _range((date_from, date_to), settings)
-    active, policy = _active(session, settings)
+    active = begin_settings_change(session, settings)
     session.commit()
     limits = BatchLimits.from_settings(settings)
     plan = judge_plan(
-        estimate_reprocess(
-            session, start=start, end=end, effective=active, policy=policy, limits=limits
-        ),
+        estimate_reprocess(session, start=start, end=end, effective=active, limits=limits),
         limits=limits,
         budget=token_budget(settings, factory),
     )
@@ -142,7 +134,7 @@ def start(
 ) -> BatchJobInfo:
     """Open the job with the active configuration; it runs after the reply."""
     start_at, end_at = _range(body, settings)
-    active, policy = _active(session, settings)
+    active = begin_settings_change(session, settings)
     limits = BatchLimits.from_settings(settings)
     budget = token_budget(settings, factory)
     job = start_reprocess(
@@ -150,7 +142,6 @@ def start(
         start=start_at,
         end=end_at,
         effective=active,
-        policy=policy,
         limits=limits,
         budget=budget,
         user_id=user.id,
@@ -163,23 +154,18 @@ def start(
         def run(work: Session, row: BatchJob) -> None:
             config = work.get_one(EffectiveConfig, active_id)
             client = create_llm_client(settings, factory, effective_config=config.snapshot)
-            classifier = create_classifier(settings, config.snapshot)
             try:
                 finish_reprocess(
                     work,
                     row,
                     client=client,
                     effective=config,
-                    policy=ClassificationPolicy(**config.snapshot["classification"]),
                     limits=limits,
                     budget=budget,
                     checkpoint=work.commit,
-                    classifier=classifier,
                 )
             finally:
                 client.close()
-                if classifier is not None:
-                    classifier.close()
 
         runner.submit(f"reprocess-{job.id}", guarded(job.id, run))
     return result

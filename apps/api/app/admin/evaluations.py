@@ -1,8 +1,4 @@
-"""Held-out evaluations of the active and candidate configurations, and their comparison.
-
-Both runs of a comparison use the candidate's example set: the baseline is the active
-configuration evaluated on that set, so the gate compares pipelines on one set of examples.
-"""
+"""Held-out evaluations of the active and candidate configurations, and their comparison."""
 
 from datetime import datetime
 from typing import Any, Literal
@@ -26,7 +22,7 @@ from app.learning.activation import case_counts, preview_gate
 from app.learning.batch import BatchLimits, judge_plan
 from app.learning.configs import begin_settings_change
 from app.learning.eval_cases import estimate_evaluation, finish_evaluation, start_evaluation
-from app.llm import create_classifier, create_llm_client
+from app.llm import create_llm_client
 from app.models import BatchJob, ConfigState, EffectiveConfig, EvalRun
 
 Target = Literal["active", "candidate"]
@@ -37,7 +33,6 @@ class EvalRunInfo(BaseModel):
 
     id: int
     effective_config_id: int | None
-    example_set_version_id: int | None
     macro_f1: float | None
     ad_false_kill_rate: float | None
     parsing_pass_rate: float | None
@@ -73,8 +68,6 @@ class GateInfo(BaseModel):
 class Comparison(BaseModel):
     active: ConfigRef
     candidate: ConfigRef | None
-    # The example set both runs must use.
-    example_set_version_id: int | None
     baseline: EvalRunInfo | None
     proposed: EvalRunInfo | None
     gate: GateInfo | None
@@ -93,15 +86,13 @@ def _configs(session: Session) -> tuple[EffectiveConfig, EffectiveConfig | None]
     return active, candidate
 
 
-def _target(session: Session, target: Target) -> tuple[EffectiveConfig, int | None]:
-    """The configuration to evaluate and the example set its run is recorded against."""
+def _target(session: Session, target: Target) -> EffectiveConfig:
     active, candidate = _configs(session)
     if target == "candidate":
         if candidate is None:
             raise conflict("candidate_missing")
-        return candidate, candidate.example_set_version_id
-    pinned = candidate.example_set_version_id if candidate else active.example_set_version_id
-    return active, pinned
+        return candidate
+    return active
 
 
 @router.get("", response_model=Page[EvalRunInfo])
@@ -122,7 +113,7 @@ def estimate(
     """Held-out conversations and the token upper bound. Does not call the model."""
     begin_settings_change(session, settings)
     session.commit()
-    effective, _pinned = _target(session, target)
+    effective = _target(session, target)
     limits = BatchLimits.from_settings(settings)
     plan = judge_plan(
         estimate_evaluation(session, effective=effective, limits=limits),
@@ -150,7 +141,7 @@ def start(
 ) -> BatchJobInfo:
     """Open the job; a refused plan is returned finished, otherwise it runs after the reply."""
     begin_settings_change(session, settings)
-    effective, pinned = _target(session, body.target)
+    effective = _target(session, body.target)
     limits = BatchLimits.from_settings(settings)
     budget = token_budget(settings, factory)
     job = start_evaluation(
@@ -158,7 +149,6 @@ def start(
         effective=effective,
         limits=limits,
         budget=budget,
-        example_set_version_id=pinned,
         user_id=user.id,
     )
     result = BatchJobInfo.model_validate(job)
@@ -169,7 +159,6 @@ def start(
         def run(work: Session, row: BatchJob) -> None:
             config = work.get_one(EffectiveConfig, effective_id)
             client = create_llm_client(settings, factory, effective_config=config.snapshot)
-            classifier = create_classifier(settings, config.snapshot)
             try:
                 finish_evaluation(
                     work,
@@ -179,12 +168,9 @@ def start(
                     limits=limits,
                     budget=budget,
                     checkpoint=work.commit,
-                    classifier=classifier,
                 )
             finally:
                 client.close()
-                if classifier is not None:
-                    classifier.close()
 
         runner.submit(f"eval-{job.id}", guarded(job.id, run))
     return result
@@ -192,13 +178,12 @@ def start(
 
 @router.get("/comparison", response_model=Comparison)
 def comparison(user: AdminUser, session: DbSession, settings: AppSettings) -> Comparison:
-    """The latest baseline and candidate runs on the candidate's example set, and the gate."""
+    """Compare the latest runs for the active and candidate configurations."""
     begin_settings_change(session, settings)
     session.commit()
     active, candidate = _configs(session)
-    pinned = candidate.example_set_version_id if candidate else active.example_set_version_id
-    baseline = _latest(session, active.id, pinned)
-    proposed = _latest(session, candidate.id, pinned) if candidate else None
+    baseline = _latest(session, active.id)
+    proposed = _latest(session, candidate.id) if candidate else None
     gate = None
     counts: dict[str, int] = {}
     if proposed is not None:
@@ -215,7 +200,6 @@ def comparison(user: AdminUser, session: DbSession, settings: AppSettings) -> Co
     return Comparison(
         active=ConfigRef.model_validate(active),
         candidate=ConfigRef.model_validate(candidate) if candidate else None,
-        example_set_version_id=pinned,
         baseline=EvalRunInfo.model_validate(baseline) if baseline else None,
         proposed=EvalRunInfo.model_validate(proposed) if proposed else None,
         gate=gate,
@@ -226,11 +210,6 @@ def comparison(user: AdminUser, session: DbSession, settings: AppSettings) -> Co
     )
 
 
-def _latest(session: Session, config_id: int, example_set_version_id: int | None) -> EvalRun | None:
+def _latest(session: Session, config_id: int) -> EvalRun | None:
     query = select(EvalRun).where(EvalRun.effective_config_id == config_id)
-    query = query.where(
-        EvalRun.example_set_version_id.is_(None)
-        if example_set_version_id is None
-        else EvalRun.example_set_version_id == example_set_version_id
-    )
     return session.scalar(query.order_by(EvalRun.id.desc()).limit(1))

@@ -19,7 +19,6 @@ def decide(candidate: EvalReport, **overrides: object):
     arguments: dict[str, object] = {
         "case_counts": {"quote_new": 20},
         "policy": GatePolicy(),
-        "same_example_set": True,
         "same_model": True,
         "same_held_out": True,
     }
@@ -64,9 +63,9 @@ def test_short_categories_need_a_signature_unless_a_hard_check_fails() -> None:
 
 
 def test_different_inputs_are_not_comparable() -> None:
-    decision = decide(report(), same_example_set=False, same_model=False, same_held_out=False)
+    decision = decide(report(), same_model=False, same_held_out=False)
     assert decision.status == "not_comparable"
-    assert decision.reasons == ("example_set_mismatch", "model_mismatch", "held_out_mismatch")
+    assert decision.reasons == ("model_mismatch", "held_out_mismatch")
 
 
 def test_model_parameters_and_policy_defaults() -> None:

@@ -23,7 +23,12 @@ from app.admin.common import NOT_NULL, Domain, Email, Name, conflict, unique
 from app.core.config import MAX_RETENTION_DAYS, Settings
 from app.core.console_settings import ConsoleSettings, load_console_settings
 from app.core.errors import AppError, ErrorCode
-from app.learning.configs import begin_settings_change, finish_settings_change, processing_config
+from app.learning.configs import (
+    begin_settings_change,
+    finish_settings_change,
+    processing_config,
+    runtime_snapshot,
+)
 from app.models import AppSetting, Category, MailGroup, PriorityRule
 from app.models.app_setting import SETTINGS_ROW_ID
 from app.models.enums import Priority
@@ -53,7 +58,6 @@ class GeneralValues(BaseModel):
     # Local time in `timezone`; daily digests go out every day, weekly ones on Mondays.
     digest_send_time: time
     body_retention_days: int
-    example_retention_days: int
     eval_retention_days: int
     log_retention_days: int
     audit_retention_days: int
@@ -75,7 +79,6 @@ class GeneralUpdate(BaseModel):
     company_domains: Domains | None = None
     digest_send_time: SendTime | None = None
     body_retention_days: Days | None = None
-    example_retention_days: Days | None = None
     eval_retention_days: Days | None = None
     log_retention_days: Days | None = None
     audit_retention_days: Days | None = None
@@ -136,7 +139,6 @@ def _values(console: ConsoleSettings) -> dict[str, Any]:
         "company_domains": list(console.company_domains),
         "digest_send_time": console.digest_send_time,
         "body_retention_days": console.body_retention_days,
-        "example_retention_days": console.example_retention_days,
         "eval_retention_days": console.eval_retention_days,
         "log_retention_days": console.log_retention_days,
         "audit_retention_days": console.audit_retention_days,
@@ -193,8 +195,8 @@ router = APIRouter(prefix="/api/settings")
 
 
 class WorkflowSettings(BaseModel):
-    active: Workflows | None
-    working: Workflows | None
+    active: Workflows
+    working: Workflows
     defaults: Workflows
 
 
@@ -209,7 +211,7 @@ def classification_settings(
 ) -> WorkflowSettings:
     active = processing_config(session, settings)
     row = session.get(AppSetting, SETTINGS_ROW_ID)
-    current = active.snapshot.get("workflows")
+    current = runtime_snapshot(active.snapshot)["workflows"]
     result = WorkflowSettings(
         active=current,
         working=row.workflows if row and row.workflows else current,

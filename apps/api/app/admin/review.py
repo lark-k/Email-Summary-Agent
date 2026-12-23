@@ -64,15 +64,12 @@ def _risk(queue: ReviewSet, unclassified_id: int) -> ColumnElement[float | None]
         conditions[QueueReason.UNCLASSIFIED],
         and_(quality, Classification.category_id == unclassified_id),
     )
-    disagreements = queue.disagreements
     # PostgreSQL GREATEST ignores NULL inputs and returns NULL if all are absent.
     # A non-matching reason must not contribute a real zero to the maximum.
     scores: list[ColumnElement[Any]] = [
         case((conditions[QueueReason.LOW_CONFIDENCE], 1.0 - Classification.confidence))
     ]
     scores += [case((conditions[r], score)) for r, score in _RISK.items()]
-    if disagreements:
-        scores.append(case(disagreements, value=Thread.id))
     return cast(func.greatest(*scores), Float)
 
 
@@ -150,7 +147,6 @@ def review_queue(
             reasons=_ordered(
                 [r for r in QueueReason if row._mapping[r]],
                 row.Thread,
-                queue.disagreements.get(row.Thread.id, 0.0),
             ),
             risk=round(min(1.0, row.risk), 2) if row.risk is not None else None,
         )
@@ -171,7 +167,7 @@ def queued_thread_ids(session: Session, view: QueueView = QueueView.PENDING) -> 
     return set(session.scalars(ReviewSet(session, _unclassified(session).id).ids(view)))
 
 
-def _ordered(reasons: list[QueueReason], thread: Thread, disagreement: float) -> list[QueueReason]:
+def _ordered(reasons: list[QueueReason], thread: Thread) -> list[QueueReason]:
     """The riskiest reason of this thread first."""
     confidence = thread.classification.confidence if thread.classification else None
 
@@ -180,8 +176,6 @@ def _ordered(reasons: list[QueueReason], thread: Thread, disagreement: float) ->
             return -2.0  # Even an unscored mandatory action comes before a sample.
         if reason == QueueReason.LOW_CONFIDENCE:
             return 1.0 - confidence if confidence is not None else -1.0
-        if reason == QueueReason.EXAMPLE_DISAGREEMENT:
-            return disagreement
         return _RISK[reason]
 
     return sorted(reasons, key=score, reverse=True)

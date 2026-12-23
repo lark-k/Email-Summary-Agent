@@ -199,7 +199,6 @@ export function threadDetail(overrides: Partial<ThreadDetail> = {}): ThreadDetai
       locked_fields: [],
       effective_config_hash: '3f9a1c0e7b2d4a6f8e1c3b5d7f9a1c0e7b2d4a6f8e1c3b5d7f9a1c0e7b2d4a6f',
       effective_config_id: 4,
-      examples_used: [],
       updated_at: '2026-11-12T02:31:00Z',
     },
     messages: [

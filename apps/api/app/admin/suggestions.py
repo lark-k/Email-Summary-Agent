@@ -9,9 +9,7 @@ from sqlalchemy import select
 
 from app.admin.auth import AdminUser, AppSettings, DbSession
 from app.admin.common import Page, PageQuery, count_rows
-from app.admin.examples import ExampleInfo
 from app.core.errors import AppError, ErrorCode
-from app.learning.examples import eligible_query
 from app.learning.redaction import readable
 from app.learning.suggestions import (
     accept_suggestion,
@@ -19,11 +17,19 @@ from app.learning.suggestions import (
     reject_suggestion,
     revoke_suggestion,
 )
-from app.models import Example, Suggestion
+from app.models import Suggestion
 
 Kind = Literal["domain_filter", "category_hint", "cleaning_rule", "distinction"]
 Status = Literal["pending", "accepted", "rejected", "stale", "revoked"]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class SuggestionEvidence(BaseModel):
+    """Expose only the source references, including for historical suggestions."""
+
+    annotation_id: int
+    confirmation_id: int
+    thread_id: int
 
 
 class SuggestionInfo(BaseModel):
@@ -34,7 +40,7 @@ class SuggestionInfo(BaseModel):
     status: Status
     proposal_hash: str
     payload: dict[str, Any]
-    evidence: list[dict[str, Any]]
+    evidence: list[SuggestionEvidence]
     support_count: int
     window_start: datetime
     window_end: datetime
@@ -49,10 +55,6 @@ class SuggestionInfo(BaseModel):
     revoked_by_id: int | None
     revoked_at: datetime | None
     revocation_note: str | None
-
-
-class SuggestionDetail(SuggestionInfo):
-    examples: list[ExampleInfo]
 
 
 class DecisionRequest(BaseModel):
@@ -106,19 +108,12 @@ def mine(user: AdminUser, session: DbSession, settings: AppSettings) -> dict[str
     return result
 
 
-@router.get("/{suggestion_id}", response_model=SuggestionDetail)
-def suggestion(suggestion_id: int, user: AdminUser, session: DbSession) -> SuggestionDetail:
+@router.get("/{suggestion_id}", response_model=SuggestionInfo)
+def suggestion(suggestion_id: int, user: AdminUser, session: DbSession) -> SuggestionInfo:
     row = session.get(Suggestion, suggestion_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, 404)
-    ids = {e["example_id"] for e in row.evidence if e.get("example_id") is not None}
-    examples = session.scalars(
-        eligible_query().where(Example.id.in_(ids)).order_by(Example.id).limit(5)
-    )
-    return SuggestionDetail(
-        **SuggestionInfo.model_validate(row).model_dump(),
-        examples=[ExampleInfo.model_validate(e) for e in examples],
-    )
+    return SuggestionInfo.model_validate(row)
 
 
 @router.post("/{suggestion_id}/accept", response_model=SuggestionInfo)

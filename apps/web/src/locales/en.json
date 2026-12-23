@@ -571,14 +571,6 @@
       "legacy": "Classified before configuration snapshots were recorded.",
       "pending": "Recorded when the thread is classified."
     },
-    "examples": {
-      "title": "Reference examples",
-      "subtitle": "Confirmed examples shown to the model, with retrieval scores",
-      "empty": "No examples were used. Similar confirmed examples appear here once example retrieval is turned on.",
-      "id": "Example #{{id}}",
-      "unnamed": "Example",
-      "version": "Set v{{id}}"
-    },
     "facts": {
       "title": "Timeline",
       "first": "First message",
@@ -1064,7 +1056,6 @@
       "unclassified": "The model found no category. Pick the right one to settle them.",
       "invalid_output": "The model output failed validation twice. Set the category by hand to settle them.",
       "possible_marketing": "The model calls these ads although the filter rules kept them. Say whether they are ads to settle them.",
-      "example_disagreement": "The category disagrees with a similar confirmed example that was not shown to the model. Confirm or correct the current category.",
       "unknown_group": "Customer mail that reached no registered group. Assign its groups to settle them.",
       "restricted": "This mail is kept out of the model. A person classifies it.",
       "license_review": "Check the customer request and choose a License action. Other unresolved reasons stay in Pending.",
@@ -1081,7 +1072,6 @@
       "unclassified": "Unclassified",
       "invalid_output": "Invalid output",
       "possible_marketing": "Possible ad",
-      "example_disagreement": "Example disagrees",
       "unknown_group": "Unknown group",
       "restricted": "Restricted",
       "license_review": "License review",
@@ -1092,7 +1082,6 @@
       "unclassified": "Pick a category to settle it",
       "invalid_output": "Set the category to settle it",
       "possible_marketing": "Mark whether it is an ad to settle it",
-      "example_disagreement": "Confirm or correct the current category",
       "unknown_group": "Assign groups to the message to settle it",
       "restricted": "Set the category by hand to settle it",
       "license_review": "Review the License request",
@@ -1149,15 +1138,11 @@
       },
       "changes": {
         "title": "Candidate changes",
-        "hint": "Settings and examples awaiting activation"
+        "hint": "Settings awaiting activation"
       },
       "evaluation": {
         "title": "Evaluation and activation",
         "hint": "Compare scores, pass the gate, roll back"
-      },
-      "examples": {
-        "title": "Examples",
-        "hint": "Enable or disable reference examples"
       },
       "reprocess": {
         "title": "Reprocess",
@@ -1275,7 +1260,7 @@
       "empty": {
         "pending": "No suggestions are waiting",
         "filtered": "No suggestions with this status",
-        "hint": "A suggestion appears once enough confirmed examples agree. Mine now to check the latest corrections."
+        "hint": "Suggestions appear when enough confirmed corrections agree. Mine now to check recent corrections."
       },
       "dialog": {
         "title": "Suggestion #{{id}}",
@@ -1284,8 +1269,6 @@
         "rule": "Instruction for the model",
         "ruleHint": "Added to the prompt. Reword it as needed; your text replaces the generated one.",
         "ruleRequired": "Enter the instruction.",
-        "examples": "Related examples",
-        "noExamples": "No usable examples are attached.",
         "note": "Note (optional)",
         "notePlaceholder": "Why you accept or reject it",
         "effect": "Accepting adds this to the candidate configuration. New mail keeps using the active configuration until the candidate passes evaluation and an admin activates it.",
@@ -1300,7 +1283,9 @@
         "revokeEffect": "Revoking takes this rule out of the next candidate configuration. The active configuration keeps it until a candidate without it is activated.",
         "revokeRemovesEntry": "Revoking removes {{value}} from the list, where this acceptance added it, and takes the rule out of the next candidate configuration. The active configuration keeps it until a candidate without it is activated.",
         "revokeKeepsEntry": "{{value}} was already in the list before this acceptance, so it stays there. Remove it in the settings if it should go too.",
-        "revoked": "The suggestion was revoked."
+        "revoked": "The suggestion was revoked.",
+        "sources": "Source threads",
+        "source": "Thread #{{id}}"
       }
     },
     "changes": {
@@ -1309,24 +1294,17 @@
       "active": "Active",
       "candidate": "Candidate",
       "none": "No candidate configuration",
-      "noneHint": "Saving settings that shape processing, accepting a suggestion or confirming a correction for training creates one. Until then, processing uses the active configuration.",
+      "noneHint": "Save a processing setting or accept a suggestion to create a candidate. The active configuration stays in use until activation.",
       "stats": {
         "settings": "Setting changes",
-        "examplesAdded": "Examples added",
-        "examplesRemoved": "Examples removed",
-        "examplesKept": "Examples kept"
+        "added": "Added",
+        "removed": "Removed",
+        "changed": "Changed"
       },
       "settings": "Settings",
       "settingsHint": "Every changed value. Groups and categories are matched by id.",
-      "noSettings": "No setting changes; only the example set differs.",
-      "examples": "Example set",
-      "examplesHint": "Reference examples the model may be shown for similar threads.",
-      "noExamples": "The example set is unchanged.",
-      "noneOfKind": "None",
-      "added": "Added",
-      "removed": "Removed",
+      "noSettings": "No processing settings have changed.",
       "noValue": "None",
-      "withdrawn": "Example #{{id}}: its confirmation was withdrawn, so its text is not shown.",
       "kinds": {
         "added": "Added",
         "removed": "Removed",
@@ -1335,29 +1313,27 @@
       "areas": {
         "schema_version": "Snapshot format",
         "pipeline": "Prompt, categories and cleaning rules",
-        "example_set_version_id": "Example set version",
         "company_domains": "Company domains",
         "groups": "Groups",
         "filters": "Allow and block lists",
         "priority": "Priorities",
         "classification": "Classification",
-        "retrieval": "Example retrieval",
         "evaluation": "Evaluation gate",
         "model": "Model",
-        "embedding": "Embedding",
-        "digest_sender": "Digest sender"
+        "digest_sender": "Digest sender",
+        "workflows": "Classification workflows"
       }
     },
     "evaluation": {
       "title": "Evaluate",
-      "hint": "Runs the model on the held-out evaluation cases, which it never sees as examples. Both configurations use the candidate's example set, so only the pipeline differs.",
+      "hint": "Run both classifiers on held-out cases to evaluate platform categories. Evaluation leaves current results unchanged and never dispatches License tasks.",
       "targets": {
         "active": "Active",
         "candidate": "Candidate",
         "other": "Configuration #{{id}}"
       },
       "noCandidate": "No candidate configuration",
-      "noCandidateHint": "Change a setting, accept a suggestion or confirm a correction for training to create one, then evaluate it here.",
+      "noCandidateHint": "Save a setting or accept a suggestion to create a candidate, then evaluate it here.",
       "noCases": "No evaluation cases yet. Confirm corrections as evaluation cases first.",
       "estimate_one": "{{count}} evaluation case · up to {{tokens}} tokens",
       "estimate_other": "{{count}} evaluation cases · up to {{tokens}} tokens",
@@ -1370,7 +1346,7 @@
         "same": "Same"
       },
       "comparison": "Comparison and gate",
-      "comparisonHint": "The latest run of each configuration on the candidate's example set.",
+      "comparisonHint": "Latest results for each configuration. The two runs must use the same evaluation cases.",
       "missing": {
         "both": "Evaluate both configurations to compare them. The release gate and the activate button appear once both are evaluated.",
         "active": "Evaluate the active configuration too, so the candidate has a baseline. The release gate and the activate button appear once both are evaluated.",
@@ -1411,7 +1387,6 @@
         "viewerHint": "Only admins can activate a configuration."
       },
       "reasons": {
-        "example_set_mismatch": "The runs used different example sets.",
         "model_mismatch": "The runs used different models.",
         "held_out_mismatch": "The runs evaluated different cases.",
         "ad_false_kill_rose": "More ads would be wrongly excluded.",
@@ -1423,12 +1398,13 @@
         "macro_f1_drop": "Macro F1 dropped.",
         "recall_drop": "Recall dropped for {{category}}.",
         "license_changed": "License routing changed. Verify its predictions independently before signing.",
-        "default_workflows": "The default platform and License workflows are active."
+        "default_workflows": "The default platform and License workflows are active.",
+        "workflow_predictions_missing": "A run lacks platform or License predictions. Run the evaluation again."
       },
       "discard": {
         "button": "Discard candidate",
         "title": "Discard the candidate configuration?",
-        "content": "Processing keeps the active configuration. Settings, filter lists, priorities, accepted suggestions and examples return to it as well, so there is nothing to undo one by one.",
+        "content": "Settings, filter lists, priorities and accepted suggestions return to the active configuration. Processing continues with that configuration.",
         "ok": "Discard",
         "done": "The candidate configuration was discarded."
       },
@@ -1454,7 +1430,7 @@
         "showFewer": "Show fewer",
         "rollback": "Roll back",
         "rollbackTitle": "Roll back to configuration #{{id}}?",
-        "rollbackContent": "New mail is processed with that configuration again and the candidate is discarded. Settings, filter lists, priorities, accepted suggestions and examples return to it as well. Results already produced stay as they are.",
+        "rollbackContent": "New mail will use the selected configuration. This discards the candidate and restores settings, filter lists, priorities and accepted suggestions. Existing results stay unchanged.",
         "rolledBack": "The configuration was rolled back.",
         "log": "Log",
         "empty": "Nothing has happened yet",
@@ -1466,39 +1442,6 @@
           "discard": "Candidate discarded"
         }
       }
-    },
-    "examples": {
-      "title_one": "{{count}} example",
-      "title_other": "{{count}} examples",
-      "hint": "Redacted threads the model may be shown when it classifies similar mail. Disabling one keeps it out of the next candidate; the active configuration keeps it until activation.",
-      "filter": "Show",
-      "filters": {
-        "all": "All",
-        "enabled": "Enabled",
-        "disabled": "Disabled"
-      },
-      "empty": "No examples yet",
-      "emptyHint": "Confirm field corrections for training under Annotation purposes.",
-      "emptyFiltered": "No examples here",
-      "emptyFilteredHint": "Choose another filter.",
-      "enabled": "The example will be used again by the next candidate.",
-      "disabled": "The example is left out of the next candidate.",
-      "columns": {
-        "example": "Example",
-        "sets": "In example set",
-        "status": "Status"
-      },
-      "sets": {
-        "active": "Active",
-        "candidate": "Candidate",
-        "none": "Neither"
-      },
-      "statuses": {
-        "enabled": "Enabled",
-        "disabled": "Disabled"
-      },
-      "disable": "Disable",
-      "enable": "Enable"
     },
     "reprocess": {
       "title": "Reprocess a date range",
@@ -1695,10 +1638,6 @@
           "body_retention_days": {
             "label": "Mail bodies",
             "hint": "Original and cleaned bodies; metadata and results stay"
-          },
-          "example_retention_days": {
-            "label": "Example texts",
-            "hint": "Redacted bodies of retrieval examples"
           },
           "eval_retention_days": {
             "label": "Evaluation snapshots",
@@ -2169,8 +2108,17 @@
     "description": "This page is for administrators. You can view the overview, threads, daily digest and weekly digest."
   },
   "routing": {
-    "short": { "activation": "Activation", "reset": "Reset", "trial": "Trial", "renew": "Renewal" },
-    "shortStatus": { "review": "Review", "failed": "Retry", "dispatched": "Sent" },
+    "short": {
+      "activation": "Activation",
+      "reset": "Reset",
+      "trial": "Trial",
+      "renew": "Renewal"
+    },
+    "shortStatus": {
+      "review": "Review",
+      "failed": "Retry",
+      "dispatched": "Sent"
+    },
     "title": "License routing",
     "intentLabel": "License intent",
     "statusLabel": "License status",
@@ -2239,8 +2187,6 @@
     "active": "Both default workflows are active",
     "customActive": "Custom classification settings are active",
     "pending": "Changes to advanced settings await approval",
-    "legacy": "The original classifier is active. License routing is off.",
-    "legacyHint": "The workflows below are available. The current configuration does not identify License requests.",
     "scope": "Each workflow evaluates the same messages independently. Only clear License requests enter the queue. Delivery requires a connected Agent.",
     "platform": "Platform categories",
     "license": "License requests",
@@ -2271,6 +2217,12 @@
     "invalid": "Check model versions, languages and English prompts. Voting requires three distinct models.",
     "save": "Save candidate",
     "cancel": "Discard edits",
-    "saved": "Candidate configuration saved."
+    "saved": "Candidate configuration saved.",
+    "demoActive": "Offline demo is active",
+    "demoScope": "Both classifiers run locally. This demo creates no License tasks.",
+    "demoPlatform": "Local keyword matching",
+    "demoLicense": "Offline demo · Dispatch off",
+    "demoPlatformHint": "The demo matches keywords in the subject and customer messages.",
+    "demoLicenseHint": "The demo marks License requests as unclassified."
   }
 }

@@ -33,9 +33,8 @@ from app.delivery import EmailSender, create_email_sender
 from app.digest.issue import DELIVERY_FAILED, issue_digests, send_digest, send_pending
 from app.digest.periods import previous_business_day, previous_week_start
 from app.learning.configs import processing_config
-from app.learning.embeddings import embed_configured_examples
 from app.learning.suggestions import mine_suggestions
-from app.llm import Classifier, LLMClient, create_classifier, create_llm_client
+from app.llm import LLMClient, create_llm_client
 from app.models import EffectiveConfig
 from app.models.enums import DigestPeriod, DigestStatus, JobStatus
 from app.pipeline.classify import threads_to_classify
@@ -50,7 +49,6 @@ CLASSIFY = "classify"
 LICENSE_DISPATCH = "license_dispatch"
 SEND = "send"
 MINE_SUGGESTIONS = "mine_suggestions"
-EMBED_EXAMPLES = "embed_examples"
 RETAIN = "retain"
 DAILY_DIGEST = "daily_digest"
 WEEKLY_DIGEST = "weekly_digest"
@@ -111,16 +109,13 @@ class WorkerServices:
 @contextmanager
 def _classification_clients(
     settings: Settings, factory: sessionmaker[Session]
-) -> Iterator[tuple[EffectiveConfig, LLMClient, Classifier | None]]:
+) -> Iterator[tuple[EffectiveConfig, LLMClient]]:
     with session_scope(factory) as session:
         effective = processing_config(session, settings)
     with ExitStack() as cleanup:
         client = create_llm_client(settings, factory, effective_config=effective.snapshot)
         cleanup.callback(client.close)
-        classifier = create_classifier(settings, effective.snapshot)
-        if classifier is not None:
-            cleanup.callback(classifier.close)
-        yield effective, client, classifier
+        yield effective, client
 
 
 def _steps(report: PipelineReport) -> dict[str, Any]:
@@ -167,7 +162,7 @@ def classify_job(services: WorkerServices) -> Job:
     def run(context: JobContext) -> JobResult:
         with ExitStack() as clients:
             try:
-                effective, client, classifier = clients.enter_context(
+                effective, client = clients.enter_context(
                     _classification_clients(services.settings, services.factory)
                 )
             except ValueError as exc:
@@ -178,7 +173,6 @@ def classify_job(services: WorkerServices) -> Job:
                 services.factory,
                 config=services.config,
                 client=client,
-                classifier=classifier,
                 effective=effective,
             )
         c = report.classification
@@ -360,19 +354,8 @@ def suggestion_job(services: WorkerServices) -> Job:
     return run
 
 
-def embed_job(services: WorkerServices) -> Job:
-    """Recompute example vectors that are missing or were built for another model."""
-
-    def run(context: JobContext) -> JobResult:
-        with session_scope(services.factory) as session:
-            count = embed_configured_examples(session, services.settings)
-        return JobResult(processed=count, details={"embedded": count})
-
-    return run
-
-
 def retain_job(services: WorkerServices) -> Job:
-    """Drop expired bodies, example text, evaluation text and log details."""
+    """Drop expired bodies, evaluation text and log details."""
 
     def run(context: JobContext) -> JobResult:
         from app.learning.retention import apply_retention
@@ -404,11 +387,6 @@ def default_jobs(services: WorkerServices, at: dt_time | None = None) -> list[Sc
             RETAIN,
             CronTrigger(hour=4, minute=15, timezone=tz),
             retain_job(services),
-        ),
-        ScheduledJob(
-            EMBED_EXAMPLES,
-            IntervalTrigger(minutes=settings.embedding_interval_minutes, timezone=tz),
-            embed_job(services),
         ),
         ScheduledJob(
             MINE_SUGGESTIONS,

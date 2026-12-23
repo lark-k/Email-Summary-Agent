@@ -12,7 +12,6 @@ import {
   batchJob,
   comparison,
   configHistory,
-  managedExample,
   metricsTrend,
   page,
   proposal,
@@ -173,7 +172,7 @@ describe('evaluation and activation', () => {
       compare: comparison({
         gate: {
           status: 'not_comparable',
-          reasons: ['model_mismatch'],
+          reasons: ['model_mismatch', 'workflow_predictions_missing'],
           comparable: false,
           sufficient: false,
         },
@@ -182,6 +181,7 @@ describe('evaluation and activation', () => {
     renderApp('/optimization?section=evaluation');
 
     expect(await screen.findByText('The runs used different models.')).toBeInTheDocument();
+    expect(screen.getByText(/A run lacks platform or License predictions/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Activate candidate/ })).toBeDisabled();
     expect(screen.queryByLabelText('Signed reason')).not.toBeInTheDocument();
   });
@@ -246,7 +246,9 @@ describe('evaluation and activation', () => {
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Discard candidate/ }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/nothing to undo one by one/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/accepted suggestions return to the active configuration/),
+    ).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));
 
     expect(
@@ -323,41 +325,6 @@ describe('evaluation and activation', () => {
     api({ role: 'viewer' });
     renderApp('/optimization');
     expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
-  });
-});
-
-describe('example management', () => {
-  it('lists the sets an example is in and disables it for the next candidate', async () => {
-    const fetchMock = api({
-      routes: {
-        '/api/examples': (url) =>
-          jsonResponse(
-            page(
-              url.searchParams.get('enabled') === 'false'
-                ? []
-                : [managedExample({ in_candidate: false })],
-            ),
-          ),
-        '/api/examples/61/disable': () =>
-          jsonResponse(managedExample({ disabled_at: '2026-11-16T00:00:00Z' })),
-      },
-    });
-    renderApp('/optimization?section=examples');
-
-    const item = (await screen.findByText('Quote request')).closest('tr')!;
-    expect(within(item).getByText('Active')).toBeInTheDocument();
-    expect(within(item).queryByText('Candidate')).not.toBeInTheDocument();
-    await userEvent.click(within(item).getByRole('button', { name: /Disable/ }));
-    expect(
-      await screen.findByText('The example is left out of the next candidate.'),
-    ).toBeInTheDocument();
-    expect(requests(fetchMock, '/api/examples/61/disable')).toHaveLength(1);
-
-    await userEvent.click(segment('Disabled'));
-    expect(await screen.findByText('No examples here')).toBeInTheDocument();
-    expect(
-      requests(fetchMock, '/api/examples', 'GET').at(-1)!.url.searchParams.get('enabled'),
-    ).toBe('false');
   });
 });
 

@@ -13,7 +13,6 @@ export type GateStatus = 'pass' | 'fail' | 'needs_signature' | 'not_comparable';
 export interface EvalRun {
   id: number;
   effective_config_id: number | null;
-  example_set_version_id: number | null;
   macro_f1: number | null;
   ad_false_kill_rate: number | null;
   parsing_pass_rate: number | null;
@@ -44,8 +43,6 @@ export interface GateInfo {
 export interface Comparison {
   active: ConfigRef;
   candidate: ConfigRef | null;
-  /** The example set both runs must use: the candidate's. */
-  example_set_version_id: number | null;
   baseline: EvalRun | null;
   proposed: EvalRun | null;
   gate: GateInfo | null;

@@ -14,25 +14,21 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import structlog
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.digest.periods import business_date, weekly_window
 from app.learning.annotations import conflict
-from app.learning.configs import active_config
-from app.learning.retrieval import disagreement_score, retrieve_examples
 from app.models import (
     Annotation,
     AnnotationConfirmation,
     AnnotationDecision,
     Classification,
     DatasetGroup,
-    EffectiveConfig,
     Message,
     Thread,
 )
 from app.models.enums import SenderKind
-from app.pipeline.classify import customer_messages
 
 logger = structlog.get_logger(__name__)
 
@@ -40,56 +36,6 @@ logger = structlog.get_logger(__name__)
 def week_containing(moment: datetime, tz: ZoneInfo) -> date:
     today = business_date(moment, tz)
     return today - timedelta(days=today.weekday())
-
-
-def thread_disagreements(session: Session, *scope: ColumnElement[bool]) -> dict[int, float]:
-    """Threads whose category differs from an example that was not in the prompt.
-
-    The retrieval uses the configuration that classified the thread, and skips the
-    example ids stored on `examples_used`. A locked category is already settled.
-    """
-    active = active_config(session)
-    # Without a fallback example set, only load messages for threads whose own
-    # snapshot has examples. Most installations have no examples at all.
-    if active is None or active.example_set_version_id is None:
-        with_examples = select(EffectiveConfig.id).where(
-            EffectiveConfig.example_set_version_id.is_not(None)
-        )
-        scope = (*scope, Classification.effective_config_id.in_(with_examples))
-    threads = session.scalars(
-        select(Thread)
-        .join(Classification, Classification.thread_id == Thread.id)
-        .where(Classification.category_id.is_not(None), *scope)
-        .options(
-            selectinload(Thread.messages).selectinload(Message.exclusion),
-            selectinload(Thread.classification).selectinload(Classification.category),
-        )
-        .order_by(Thread.id)
-    ).unique()
-    configs: dict[int, EffectiveConfig | None] = {}
-    found: dict[int, float] = {}
-    for thread in threads:
-        row = thread.classification
-        if row is None or row.category is None or "category" in (row.locked_fields or ()):
-            continue
-        config = _config(session, row, active, configs)
-        if config is None or config.example_set_version_id is None:
-            continue
-        customer = customer_messages(thread.messages)
-        if not customer:
-            continue
-        hits = retrieve_examples(
-            session,
-            thread=thread,
-            messages=customer,
-            version_id=config.example_set_version_id,
-            snapshot=config.snapshot,
-            exclude_ids=_used_ids(row),
-        )
-        score = disagreement_score(row.category.code, hits)
-        if score is not None:
-            found[thread.id] = score
-    return found
 
 
 def operation_metrics(
@@ -220,32 +166,6 @@ def export_parsing_case(session: Session, annotation_id: int, directory: Path) -
     )
     logger.info("parsing_case_exported", annotation_id=annotation.id, name=name)
     return name
-
-
-def _config(
-    session: Session,
-    row: Classification,
-    active: EffectiveConfig | None,
-    cache: dict[int, EffectiveConfig | None],
-) -> EffectiveConfig | None:
-    if row.effective_config_id is not None:
-        if row.effective_config_id not in cache:
-            cache[row.effective_config_id] = session.get(EffectiveConfig, row.effective_config_id)
-        chosen = cache[row.effective_config_id]
-        if chosen is not None and chosen.example_set_version_id is not None:
-            return chosen
-    if active is not None and active.example_set_version_id is not None:
-        return active
-    return None
-
-
-def _used_ids(row: Classification) -> set[int]:
-    ids: set[int] = set()
-    for item in row.examples_used or []:
-        value = item.get("example_id") if isinstance(item, dict) else None
-        if isinstance(value, int):
-            ids.add(value)
-    return ids
 
 
 def _rate(part: int, whole: int) -> float | None:

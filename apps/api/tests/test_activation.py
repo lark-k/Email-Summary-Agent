@@ -88,12 +88,11 @@ def _runs(
     session: Session, active_id: int, candidate_id: int, *, candidate_kill: float = 0.0
 ) -> tuple[EvalRun, EvalRun]:
     shared = {
-        "example_set_version_id": None,
         "macro_f1": 1.0,
         "parsing_pass_rate": 1.0,
         "recall": {"quote_new": 1.0},
         "confusion": {},
-        "case_count": 1,
+        "case_count": 0,  # These fixed gate metrics have no stored case rows.
     }
     baseline = EvalRun(effective_config_id=active_id, ad_false_kill_rate=0.0, **shared)
     proposed = EvalRun(

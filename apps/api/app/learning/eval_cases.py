@@ -23,12 +23,11 @@ from app.learning.batch import (
     offered_categories,
     open_job,
 )
-from app.learning.configs import config_hash
+from app.learning.configs import config_hash, runtime_snapshot
 from app.learning.metrics import EvalReport, ScoredCase, score_cases
 from app.llm import (
     ClassificationRequest,
     ClassificationResult,
-    Classifier,
     LLMClient,
     MessageInput,
     TokenBudget,
@@ -44,7 +43,6 @@ from app.models import (
     Message,
 )
 from app.models.enums import CategoryCode, SenderKind
-from app.pipeline.classify import ClassificationPolicy
 from app.pipeline.predictions import PredictionLog
 
 logger = structlog.get_logger(__name__)
@@ -124,7 +122,7 @@ def customer_parts(
         for message in messages
         if message.sender_kind == SenderKind.CUSTOMER and message.exclusion is None
     ]
-    limit = settings.example_max_messages
+    limit = settings.eval_max_messages
     if keep_opening:
         # An empty follow-up must not displace the original customer request.
         customer = [m for m in customer if m.cleaned_body is None or m.cleaned_body.strip()]
@@ -148,7 +146,7 @@ def build_eval_case(
     platform: bool,
 ) -> EvalCase:
     """Freeze only the eligible customer input. Empty historical cases keep their identity."""
-    text = _clip("\n\n".join(parts), settings.example_max_chars)
+    text = _clip("\n\n".join(parts), settings.eval_max_chars)
     values = {
         "confirmation_id": confirmation.id,
         "thread_id": annotation.thread_id,
@@ -176,12 +174,10 @@ def save_eval_run(
     report: EvalReport,
     *,
     effective_config_id: int | None = None,
-    example_set_version_id: int | None = None,
     predictions: dict[int, dict[str, Any] | None] | None = None,
 ) -> EvalRun:
     run = EvalRun(
         effective_config_id=effective_config_id,
-        example_set_version_id=example_set_version_id,
         macro_f1=report.macro_f1,
         ad_false_kill_rate=report.ad_false_kill_rate,
         parsing_pass_rate=report.parsing_pass_rate,
@@ -229,7 +225,6 @@ def run_evaluation(
     effective: EffectiveConfig | None,
     limits: BatchLimits,
     budget: TokenBudget | None = None,
-    classifier: Classifier | None = None,
 ) -> BatchJob:
     """Classify every frozen case inside the batch limits, then store one complete run.
 
@@ -242,7 +237,6 @@ def run_evaluation(
         effective=effective,
         limits=limits,
         budget=budget,
-        example_set_version_id=effective.example_set_version_id if effective else None,
     )
     if job.status != "running":
         return job
@@ -253,7 +247,6 @@ def run_evaluation(
         effective=effective,
         limits=limits,
         budget=budget,
-        classifier=classifier,
     )
 
 
@@ -263,14 +256,9 @@ def start_evaluation(
     effective: EffectiveConfig | None,
     limits: BatchLimits,
     budget: TokenBudget | None,
-    example_set_version_id: int | None,
     user_id: int | None = None,
 ) -> BatchJob:
-    """Plan the run and open its job; a refused plan finishes the job at once.
-
-    The run is recorded against `example_set_version_id`. A baseline of the active
-    configuration pins the candidate's set, so the gate compares the two on one set.
-    """
+    """Plan the run and open its job; a refused plan finishes the job at once."""
     items = _eval_items(session, effective)
     plan = judge_plan(
         estimate_requests(
@@ -281,7 +269,6 @@ def start_evaluation(
     )
     job = open_job(session, kind="eval", plan=plan)
     job.effective_config_id = effective.id if effective else None
-    job.example_set_version_id = example_set_version_id
     job.created_by_id = user_id
     job.params = {"case_ids": [case.id for case, _request in items]}
     session.flush()
@@ -297,14 +284,9 @@ def finish_evaluation(
     limits: BatchLimits,
     budget: TokenBudget | None = None,
     checkpoint: Callable[[], None] | None = None,
-    classifier: Classifier | None = None,
 ) -> BatchJob:
     """Classify the cases fixed when the job was planned and save the run if all finished."""
     items = _eval_items(session, effective, case_ids=job.params.get("case_ids"))
-    recorded = effective.snapshot.get("classification") if effective is not None else None
-    policy = (
-        ClassificationPolicy(**recorded) if isinstance(recorded, dict) else ClassificationPolicy()
-    )
     execution = execute(
         session,
         job,
@@ -325,8 +307,6 @@ def finish_evaluation(
         limits=limits,
         budget=budget,
         checkpoint=checkpoint,
-        classifier=classifier,
-        policy=policy,
     )
     if execution.stop != "completed" or any(call.error for call in execution.calls):
         finish_job(session, job, "failed" if execution.stop == "completed" else execution.stop)
@@ -341,7 +321,6 @@ def finish_evaluation(
             for (case, _), call in zip(items, execution.calls, strict=True)
         },
         effective_config_id=effective.id if effective else None,
-        example_set_version_id=job.example_set_version_id,
     )
     job.eval_run_id = run.id
     finish_job(session, job, "completed")
@@ -352,9 +331,9 @@ def _eval_items(
     session: Session, effective: EffectiveConfig | None, *, case_ids: list[int] | None = None
 ) -> list[tuple[EvalCase, ClassificationRequest]]:
     offered = offered_categories(session, effective)
-    config = effective.snapshot if effective else None
+    config = runtime_snapshot(effective.snapshot) if effective else None
     items: list[tuple[EvalCase, ClassificationRequest]] = []
-    # The legacy evaluator scores platform categories only. Keep License targets separate.
+    # This gate scores platform categories only. Keep License targets separate.
     query = (
         select(EvalCase)
         .join(AnnotationConfirmation)
@@ -372,7 +351,7 @@ def _eval_items(
     if cases and not offered:
         raise conflict("eval_categories_required")
     for case in cases:
-        starts = (case.post_starts or [0]) if config and config.get("workflows") else [0]
+        starts = case.post_starts or [0]
         ends = [*(i - 2 for i in starts[1:]), len(case.text)]
         items.append(
             (

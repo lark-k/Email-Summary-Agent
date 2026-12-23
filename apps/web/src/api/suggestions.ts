@@ -3,7 +3,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import type { Page } from './client';
 import { api } from './client';
 import { configKeys } from './configs';
-import type { ExampleItem } from './examples';
 
 export const SUGGESTION_KINDS = [
   'domain_filter',
@@ -27,7 +26,6 @@ export interface SuggestionEvidence {
   annotation_id: number;
   confirmation_id: number;
   thread_id: number;
-  example_id: number | null;
 }
 
 export interface SuggestionItem {
@@ -55,11 +53,6 @@ export interface SuggestionItem {
   revoked_by_id: number | null;
   revoked_at: string | null;
   revocation_note: string | null;
-}
-
-export interface SuggestionDetail extends SuggestionItem {
-  /** Redacted examples behind the proposal, at most five. */
-  examples: ExampleItem[];
 }
 
 export interface SuggestionParams {
@@ -98,11 +91,11 @@ export function useSuggestion(id: number | null) {
   return useQuery({
     enabled: id !== null,
     queryKey: suggestionKeys.detail(id ?? 0),
-    queryFn: ({ signal }) => api.get<SuggestionDetail>(`/api/suggestions/${id}`, { signal }),
+    queryFn: ({ signal }) => api.get<SuggestionItem>(`/api/suggestions/${id}`, { signal }),
   });
 }
 
-/** Mines recent confirmed examples now instead of waiting for the daily job. */
+/** Mines confirmed training corrections now instead of waiting for the daily job. */
 export function useMineSuggestions() {
   const client = useQueryClient();
   return useMutation({

@@ -1,11 +1,7 @@
-"""Field-level differences between two configuration snapshots and their example sets."""
+"""Field-level differences between two configuration snapshots."""
 
 from dataclasses import dataclass
 from typing import Any, Literal
-
-from sqlalchemy.orm import Session
-
-from app.models import ExampleSetVersion
 
 ChangeKind = Literal["added", "removed", "changed"]
 # Prefer a readable identity when a keyed list item names itself.
@@ -62,11 +58,3 @@ def snapshot_changes(before: Any, after: Any, path: tuple[str, ...] = ()) -> lis
         else:
             changes.extend(snapshot_changes(old, new, (*path, key)))
     return changes
-
-
-def set_members(session: Session, version_id: int | None) -> list[int]:
-    """Example ids declared by an immutable set version, in their order."""
-    if version_id is None:
-        return []
-    version = session.get_one(ExampleSetVersion, version_id)
-    return [m["example_id"] for m in version.snapshot["members"]]

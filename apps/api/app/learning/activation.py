@@ -9,19 +9,20 @@ edit the working copy back to the configuration that stays active.
 from collections import Counter
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
 from app.learning.annotations import conflict
 from app.learning.catalog import introduced_codes
-from app.learning.configs import MODEL_FIELDS, lock_configs
+from app.learning.configs import lock_configs, runtime_snapshot
 from app.learning.diff import Change
 from app.learning.gate import GateDecision, GatePolicy, judge_gate, same_model
 from app.learning.isolation import lock_confirmation_changes
 from app.learning.metrics import EvalReport
 from app.learning.restore import restore_working_copy
+from app.llm.factory import MODEL_FIELDS
 from app.models import ConfigAudit, ConfigState, EffectiveConfig, EvalResult, EvalRun
 
 logger = structlog.get_logger(__name__)
@@ -170,20 +171,23 @@ def _decision(
     baseline: EvalRun,
     candidate_run: EvalRun,
 ) -> GateDecision:
+    baseline_cases = _workflow_cases(session, baseline)
+    proposed_cases = _workflow_cases(session, candidate_run)
+    if baseline_cases is None or proposed_cases is None:
+        return GateDecision("not_comparable", ("workflow_predictions_missing",), False, False)
     decision = judge_gate(
         _report(baseline),
         _report(candidate_run),
         case_counts=_counts(session, candidate_run.id),
         policy=GatePolicy.from_snapshot(active.snapshot),
-        same_example_set=baseline.example_set_version_id == candidate_run.example_set_version_id,
         same_model=same_model(active.snapshot, candidate.snapshot, MODEL_FIELDS),
-        same_held_out=_case_ids(session, baseline.id) == _case_ids(session, candidate_run.id),
+        same_held_out=baseline_cases == proposed_cases,
         introduced=introduced_codes(active.snapshot, candidate.snapshot),
     )
     # The current evaluation gate scores platform categories only. A platform score cannot
     # authorize a new routing model or a change in its dispatch thresholds.
-    old = active.snapshot.get("workflows", {}).get("license")
-    new = candidate.snapshot.get("workflows", {}).get("license")
+    old = runtime_snapshot(active.snapshot)["workflows"]["license"]
+    new = runtime_snapshot(candidate.snapshot)["workflows"]["license"]
     if old != new and decision.status in {"pass", "needs_signature"}:
         return GateDecision(
             "needs_signature", (*decision.reasons, "license_changed"), True, decision.sufficient
@@ -209,10 +213,18 @@ def _counts(session: Session, run_id: int) -> Counter[str]:
     return Counter(labels)
 
 
-def _case_ids(session: Session, run_id: int) -> set[int]:
-    return set(
-        session.scalars(select(EvalResult.eval_case_id).where(EvalResult.eval_run_id == run_id))
+def _workflow_cases(session: Session, run: EvalRun) -> set[int] | None:
+    """Historical single-line scores remain readable but cannot release a new workflow."""
+    cases = set(
+        session.scalars(
+            select(EvalResult.eval_case_id).where(
+                EvalResult.eval_run_id == run.id,
+                func.jsonb_typeof(EvalResult.predictions["platform"]) == "object",
+                func.jsonb_typeof(EvalResult.predictions["license"]) == "object",
+            )
+        )
     )
+    return cases if len(cases) == run.case_count else None
 
 
 def _record(

@@ -38,12 +38,16 @@ class Flaky(FakeLLM):
         self.subjects: list[str | None] = []
 
     def classify(
-        self, request: ClassificationRequest, *, errors: Sequence[str] = ()
+        self,
+        request: ClassificationRequest,
+        *,
+        errors: Sequence[str] = (),
+        decision: str | None = None,
     ) -> LLMResponse:
         self.subjects.append(request.subject)
         if self.marker in (request.subject or ""):
             raise self.error
-        return super().classify(request, errors=errors)
+        return super().classify(request, errors=errors, decision=decision)
 
 
 @pytest.fixture
@@ -249,20 +253,14 @@ class TestFailures:
             report = run(factory, Flaky("Apple Silicon", RuntimeError("secret mail text")))
 
         assert not report.complete
-        assert len(report.failed_threads) == 1
+        assert (report.classification.failed, report.failed_threads) == (1, [])
+        assert report.classification.license_classified == len(CLASSIFIED)
         assert report.classification.classified == len(CLASSIFIED) - 1
         assert classification(db_session, "inquiry_1") is None
         assert classification(db_session, "inquiry_2") is not None
-        failed = [e for e in logs if e["event"] == "pipeline_thread_failed"]
-        assert failed == [
-            {
-                "event": "pipeline_thread_failed",
-                "log_level": "error",
-                "step": "classify",
-                "thread_id": report.failed_threads[0],
-                "error": "RuntimeError",
-            }
-        ]
+        failed = [e for e in logs if e["event"] == "platform_failed"]
+        assert len(failed) == 1 and failed[0]["error"] == "RuntimeError"
+        assert "secret mail text" not in str(logs)
 
         retry = run(factory, files=False)
 
@@ -289,8 +287,14 @@ class TestFailures:
 
         assert not report.complete
         assert report.classification.budget_exhausted
-        assert report.classification.checked == 1
-        assert db_session.scalars(select(Classification)).all() == []
+        assert report.classification.checked == len(CLASSIFIED)
+        assert report.classification.license_classified == len(CLASSIFIED)
+        rows = db_session.scalars(select(Classification)).all()
+        assert len(rows) == len(CLASSIFIED)
+        assert all(
+            r.classified_message_id is None and r.platform_result["summary_pending_for"]
+            for r in rows
+        )
 
         retry = run(factory, files=False)
 

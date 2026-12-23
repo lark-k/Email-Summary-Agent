@@ -154,7 +154,7 @@ def decision(prediction: Prediction) -> tuple[str, float, bool]:
     # probability for this class, never a License logit or another class's score.
     scores = prediction["scores"]
     code = category_code(prediction)
-    return code, scores.get(code, max(scores.values())), False
+    return code, scores.get(code, max(scores.values())), bool(prediction.get("is_marketing"))
 
 
 def preview(

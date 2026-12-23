@@ -1,6 +1,6 @@
 import { Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { BookOpenCheck, Fingerprint, Lock } from 'lucide-react';
+import { Fingerprint, Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -9,7 +9,6 @@ import type { ClassificationDetail, ThreadDetail } from '@/api/threads';
 import { Panel, PanelHeader } from '@/components/Panel';
 import { CategoryTag, GroupTags, PriorityBadge, StatusBadge } from '@/components/ThreadBadges';
 import { isFieldName, isReviewReason } from '@/i18n/codes';
-import { useFormat } from '@/i18n/format';
 import { useCategoryName } from '@/i18n/useCategoryName';
 
 import type { AnnotationTarget } from './annotationFields';
@@ -201,71 +200,6 @@ function Configuration({ row, index }: { row: ClassificationDetail | null; index
   );
 }
 
-/** The labelled examples the prompt was shown, with their retrieval scores. */
-function Examples({ row, index }: { row: ClassificationDetail | null; index: number }) {
-  const { t } = useTranslation();
-  const format = useFormat();
-  const examples = row?.examples_used ?? [];
-  return (
-    <Panel index={index} aria-labelledby="thread-examples">
-      <PanelHeader
-        id="thread-examples"
-        title={t('threadDetail.examples.title')}
-        subtitle={t('threadDetail.examples.subtitle')}
-      />
-      {examples.length === 0 ? (
-        <div className={styles.examplesEmpty}>
-          <BookOpenCheck size={18} aria-hidden="true" />
-          <p>{t('threadDetail.examples.empty')}</p>
-        </div>
-      ) : (
-        <ol className={styles.examples}>
-          {examples.map((example, i) => {
-            const about = [example.category_name ?? example.category, example.subject]
-              .filter((part) => typeof part === 'string' && part.length > 0)
-              .join(' · ');
-            return (
-              <li key={example.example_id ?? i}>
-                <span className={styles.exampleId}>
-                  {example.example_id !== undefined
-                    ? t('threadDetail.examples.id', { id: example.example_id })
-                    : t('threadDetail.examples.unnamed')}
-                </span>
-                <span className={styles.exampleMeta}>
-                  {[
-                    example.method,
-                    example.example_set_version_id !== undefined &&
-                      t('threadDetail.examples.version', { id: example.example_set_version_id }),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </span>
-                {about && (
-                  <span className={styles.exampleSubject} title={about}>
-                    {about}
-                  </span>
-                )}
-                {typeof example.score === 'number' && (
-                  <span className={styles.score}>
-                    <span className={styles.scoreBar} aria-hidden="true">
-                      <span
-                        style={{ width: `${Math.min(1, Math.max(0, example.score)) * 100}%` }}
-                      />
-                    </span>
-                    <span className="tabular">
-                      {format.number(Math.round(example.score * 100) / 100)}
-                    </span>
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      )}
-    </Panel>
-  );
-}
-
 /** Where the thread came from and when things happened. */
 function Facts({ thread, index }: { thread: ThreadDetail; index: number }) {
   const { t } = useTranslation();
@@ -302,8 +236,7 @@ export function DetailSidebar({
       <ModelOutput thread={thread} index={2} onAnnotate={onAnnotate} />
       <CustomerPanel thread={thread} index={3} />
       <Configuration row={thread.classification} index={4} />
-      <Examples row={thread.classification} index={5} />
-      <Facts thread={thread} index={6} />
+      <Facts thread={thread} index={5} />
     </aside>
   );
 }

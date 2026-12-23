@@ -12,6 +12,7 @@ import argparse
 import json
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import TextIO
@@ -37,7 +38,7 @@ from app.digest.render import render_digest
 from app.digest.rules import Content
 from app.digest.weekly import build_weekly_digest
 from app.learning.configs import active_config, ensure_active, finish_settings_change, lock_configs
-from app.llm import create_classifier, create_llm_client
+from app.llm import create_llm_client
 from app.models import AppUser, Digest, MailGroup
 from app.models.enums import (
     DeliveryStatus,
@@ -113,30 +114,22 @@ def run_command(
     args: argparse.Namespace, settings: Settings, factory: sessionmaker[Session], out: TextIO
 ) -> int:
     config = PipelineConfig.from_settings(settings)
-    client = None
-    classifier = None
     try:
         with session_scope(factory) as session:
             current = ensure_active(session, settings)
         client = create_llm_client(settings, factory, effective_config=current.snapshot)
-        classifier = create_classifier(settings, current.snapshot)
     except ValueError as exc:
-        if client is not None:
-            client.close()
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
     try:
         report = run_pipeline(
             factory,
             FileSource(args.paths).fetch(),
-            config=config,
+            config=replace(config, effective=current),
             client=client,
-            classifier=classifier,
         )
     finally:
         client.close()
-        if classifier is not None:
-            classifier.close()
     for step in report.steps:
         counts = ", ".join(f"{name.replace('_', ' ')} {n}" for name, n in step.counts.items())
         print(f"{step.name}: {step.processed} in {step.duration_ms} ms ({counts})", file=out)
@@ -145,7 +138,7 @@ def run_command(
     for thread_id in report.failed_threads:
         print(f"failed thread {thread_id}: classification error, retried next run", file=out)
     if report.classification.budget_exhausted:
-        print("daily token limit reached; the remaining threads wait for the next run", file=out)
+        print("daily token limit reached; unfinished work will retry on the next run", file=out)
     return EXIT_OK if report.complete else EXIT_PARTIAL
 
 

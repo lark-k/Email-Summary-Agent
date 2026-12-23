@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.learning.configs import runtime_snapshot
 from app.models import EffectiveConfig, LicenseDecision, LicenseTask, Message, Thread
 from app.pipeline.classify import customer_messages
 from app.pipeline.workflow_config import LICENSE_LABELS
@@ -25,9 +26,9 @@ _TARGET = re.compile(
 def same_license_policy(session: Session, config_id: int, active: EffectiveConfig | None) -> bool:
     if active is None:
         return False
-    policy = active.snapshot.get("workflows", {}).get("license")
+    policy = runtime_snapshot(active.snapshot)["workflows"]["license"]
     original = session.get_one(EffectiveConfig, config_id)
-    return bool(policy) and policy == original.snapshot.get("workflows", {}).get("license")
+    return bool(policy) and policy == runtime_snapshot(original.snapshot)["workflows"]["license"]
 
 
 def _markers(message: Message) -> tuple[str | None, str | None]:

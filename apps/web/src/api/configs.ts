@@ -3,13 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
 import type { GateStatus } from './evaluations';
 import { evaluationKeys } from './evaluations';
-import type { ExampleItem } from './examples';
 
 /** A snapshot of everything that shapes processing results. */
 export interface ConfigItem {
   id: number;
   pipeline_version_id: number;
-  example_set_version_id: number | null;
   content_hash: string;
   snapshot: Record<string, unknown>;
   created_by_id: number | null;
@@ -33,19 +31,10 @@ export interface SnapshotChange {
   after: unknown;
 }
 
-export interface ExampleChange {
-  example_id: number;
-  /** Null once the example's source was withdrawn; its text is no longer shown. */
-  example: ExampleItem | null;
-}
-
 export interface ConfigDiff {
   base: ConfigRef;
   target: ConfigRef;
   changes: SnapshotChange[];
-  examples_added: ExampleChange[];
-  examples_removed: ExampleChange[];
-  examples_kept: number;
 }
 
 export type AuditAction = 'activate' | 'gate' | 'rollback' | 'discard';
@@ -113,8 +102,8 @@ export function useConfigHistory() {
 }
 
 /**
- * Switching configurations changes the comparison, the example set and the trend. A rollback
- * or discard also edits settings, suggestion decisions and examples back.
+ * Switching configurations changes the comparison and the trend. A rollback
+ * or discard also restores settings and suggestion decisions.
  */
 function useRefreshConfigs() {
   const client = useQueryClient();
@@ -123,14 +112,9 @@ function useRefreshConfigs() {
     // the comparison hides it, fail with `candidate_missing` and report a stale-data error.
     client.removeQueries({ queryKey: evaluationKeys.estimate('candidate') });
     return Promise.all(
-      [
-        configKeys.all,
-        evaluationKeys.all,
-        ['examples'],
-        ['metrics'],
-        ['settings'],
-        ['suggestions'],
-      ].map((queryKey) => client.invalidateQueries({ queryKey })),
+      [configKeys.all, evaluationKeys.all, ['metrics'], ['settings'], ['suggestions']].map(
+        (queryKey) => client.invalidateQueries({ queryKey }),
+      ),
     );
   };
 }
@@ -154,7 +138,7 @@ export function useRollbackConfig() {
   });
 }
 
-/** Settings, accepted suggestions and examples return to the active configuration too. */
+/** Settings and accepted suggestions return to the active configuration too. */
 export function useDiscardCandidate() {
   const refresh = useRefreshConfigs();
   return useMutation({

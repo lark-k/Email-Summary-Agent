@@ -100,6 +100,15 @@ const row = (text: string) => screen.getByText(text).closest('tr')!;
 const segment = (name: string) => screen.getByRole('radio', { name }).closest('label')!;
 
 describe('improvement center', () => {
+  it('opens confirmations for an old examples bookmark without fetching the removed endpoint', async () => {
+    const fetchMock = api();
+    renderApp('/optimization?section=examples');
+    expect(
+      await screen.findByRole('heading', { name: /2 annotations awaiting confirmation/ }),
+    ).toBeInTheDocument();
+    expect(requests(fetchMock, '/api/examples')).toHaveLength(0);
+  });
+
   it('shows accepted categories without a before and after comparison', async () => {
     api({
       pending: [
@@ -292,7 +301,10 @@ describe('suggestions', () => {
       }),
     );
     const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText('We need 20 seats for a new team.')).toBeInTheDocument();
+    expect(await within(dialog).findByRole('link', { name: 'Thread #7' })).toHaveAttribute(
+      'href',
+      '/threads/7',
+    );
     const rule = within(dialog).getByRole('textbox', { name: 'Instruction for the model' });
     expect(rule).toHaveValue('Adding seats for a new team is a new quote.');
 
@@ -400,12 +412,8 @@ describe('candidate changes', () => {
     const groups = screen.getByRole('region', { name: 'Groups' });
     expect(within(groups).getByText('Sales EMEA')).toBeInTheDocument();
 
-    const added = screen.getByRole('region', { name: 'Added' });
-    expect(within(added).getByText('We need 20 seats for a new team.')).toBeInTheDocument();
-    const removed = screen.getByRole('region', { name: 'Removed' });
-    expect(
-      within(removed).getByText(/Example #58: its confirmation was withdrawn/),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Setting changes').previousElementSibling).toHaveTextContent('2');
+    expect(screen.queryByText('Example set')).not.toBeInTheDocument();
   });
 
   it('says when there is no candidate', async () => {

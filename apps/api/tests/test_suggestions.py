@@ -165,18 +165,22 @@ def test_category_hints_are_weak_matched_rules_preserved_by_later_settings(
     assert response.status_code == 201, response.text
     later = state(admin)["candidate"]
     assert later["snapshot"]["pipeline"]["prompt_rules"]["category_hints"] == hints
-    assert later["example_set_version_id"] == before["example_set_version_id"]
+    assert "example_set_version_id" not in later["snapshot"]
 
 
-def test_distinction_attaches_redacted_examples_and_admin_rule_is_versioned(
+def test_distinction_cites_annotations_and_admin_rule_is_versioned(
     admin: TestClient, db_session: Session
 ) -> None:
     batch(admin, db_session)
     mine(admin)
     (row,) = listed(admin, "distinction")
     detail = admin.get(f"/api/suggestions/{row['id']}").json()
-    assert len(detail["examples"]) == 3
-    assert {e["category"] for e in detail["examples"]} == {"demo"}
+    assert len(detail["evidence"]) == 3
+    assert all(
+        set(item) == {"thread_id", "annotation_id", "confirmation_id"}
+        for item in detail["evidence"]
+    )
+    assert "examples" not in detail
     rule = "Choose demo for a demonstration request; quote_new for a first price request."
     result = accept(admin, row, rule=rule)
     assert result["payload"] == row["payload"]
@@ -276,17 +280,18 @@ def test_acceptance_rechecks_evidence_and_mining_marks_stale_then_recovers(
     assert {r["status"] for r in listed(admin)} == {"pending"}
 
 
-def test_suggestion_detail_never_returns_withdrawn_example_text(
+def test_historical_suggestions_do_not_expose_retired_references(
     admin: TestClient, db_session: Session
 ) -> None:
-    annotations = batch(admin, db_session)
+    batch(admin, db_session)
     mine(admin)
-    (row,) = listed(admin, "distinction")
-    assert len(admin.get(f"/api/suggestions/{row['id']}").json()["examples"]) == 3
-    assert admin.post(f"/api/annotations/{annotations[0]['id']}/unconfirm").status_code == 200
-    detail = admin.get(f"/api/suggestions/{row['id']}").json()
-    assert len(detail["examples"]) == 2
-    assert annotations[0]["thread_id"] not in {e["thread_id"] for e in detail["examples"]}
+    (item,) = listed(admin, "distinction")
+    row = db_session.get_one(Suggestion, item["id"])
+    row.evidence = [dict(entry, example_id=42) for entry in row.evidence]
+    db_session.flush()
+    detail = admin.get(f"/api/suggestions/{row.id}").json()
+    assert detail["evidence"] == item["evidence"]
+    assert "examples" not in detail
 
 
 def test_rejection_is_terminal_and_no_duplicate_on_rerun(

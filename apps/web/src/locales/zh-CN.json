@@ -571,14 +571,6 @@
       "legacy": "分类时尚未记录配置快照。",
       "pending": "会话分类后记录。"
     },
-    "examples": {
-      "title": "参考样例",
-      "subtitle": "提供给模型的已确认样例及检索分数",
-      "empty": "本次没有使用样例。启用样例检索后，相似的已确认样例会显示在这里。",
-      "id": "样例 #{{id}}",
-      "unnamed": "样例",
-      "version": "样例集 v{{id}}"
-    },
     "facts": {
       "title": "时间线",
       "first": "第一封邮件",
@@ -1064,7 +1056,6 @@
       "unclassified": "模型没有给出类别。选择正确的类别即可完成复核。",
       "invalid_output": "模型输出两次都没通过校验。手动设置类别即可完成复核。",
       "possible_marketing": "过滤规则保留了这些邮件，但模型认为是广告。标注是否为广告即可完成复核。",
-      "example_disagreement": "类别与未提供给模型的相似已确认样例不一致。请确认或修正当前类别。",
       "unknown_group": "客户邮件没有到达任何已登记的 Group。为邮件指定 Group 即可完成复核。",
       "restricted": "这些邮件不进入模型，由人工分类。",
       "license_review": "核对客户来信，选择 License 处理方式。核实后，其他未解决的原因仍会保留在待处理中。",
@@ -1081,7 +1072,6 @@
       "unclassified": "未归类",
       "invalid_output": "输出不合法",
       "possible_marketing": "疑似广告",
-      "example_disagreement": "样例不一致",
       "unknown_group": "未知 Group",
       "restricted": "禁止外发",
       "license_review": "License 待核实",
@@ -1092,7 +1082,6 @@
       "unclassified": "选择类别即可完成复核",
       "invalid_output": "设置类别即可完成复核",
       "possible_marketing": "标注是否为广告即可完成复核",
-      "example_disagreement": "确认或修正当前类别",
       "unknown_group": "为邮件指定 Group 即可完成复核",
       "restricted": "手动设置类别即可完成复核",
       "license_review": "核实 License 请求",
@@ -1149,15 +1138,11 @@
       },
       "changes": {
         "title": "候选变更",
-        "hint": "等待激活的设置和示例"
+        "hint": "待激活的设置变更"
       },
       "evaluation": {
         "title": "评测与激活",
         "hint": "对比指标、通过门禁、回滚"
-      },
-      "examples": {
-        "title": "示例管理",
-        "hint": "启用或停用参考示例"
       },
       "reprocess": {
         "title": "重处理",
@@ -1275,7 +1260,7 @@
       "empty": {
         "pending": "没有待处理的建议",
         "filtered": "没有该状态的建议",
-        "hint": "足够多的已确认示例意见一致时才会生成建议。可以立即挖掘，检查最新的标注。"
+        "hint": "足够多的已确认修正指向同一条规则时，系统会生成建议。可立即挖掘最近的修正。"
       },
       "dialog": {
         "title": "建议 #{{id}}",
@@ -1284,8 +1269,6 @@
         "rule": "给模型的说明",
         "ruleHint": "会加入提示词。可按需改写，你的文字将替换自动生成的内容。",
         "ruleRequired": "请填写说明。",
-        "examples": "相关示例",
-        "noExamples": "没有可用的相关示例。",
         "note": "备注（可选）",
         "notePlaceholder": "接受或拒绝的理由",
         "effect": "接受后加入候选配置。在候选配置通过评测并由管理员激活之前，新邮件仍按当前激活的配置处理。",
@@ -1300,7 +1283,9 @@
         "revokeEffect": "撤销后，下一个候选配置将不再包含这条规则。在不含它的候选配置被激活之前，当前激活的配置仍会使用它。",
         "revokeRemovesEntry": "撤销会把这次接受时加入名单的 {{value}} 移除，下一个候选配置也将不再包含这条规则。在不含它的候选配置被激活之前，当前激活的配置仍会使用它。",
         "revokeKeepsEntry": "{{value}} 在这次接受之前就已在名单中，因此会保留。如需一并移除，请到设置中删除。",
-        "revoked": "建议已撤销。"
+        "revoked": "建议已撤销。",
+        "sources": "来源会话",
+        "source": "会话 #{{id}}"
       }
     },
     "changes": {
@@ -1309,24 +1294,17 @@
       "active": "当前配置",
       "candidate": "候选配置",
       "none": "没有候选配置",
-      "noneHint": "保存影响处理结果的设置、接受建议或确认修正用于训练都会生成候选配置。在此之前，处理一律使用当前激活的配置。",
+      "noneHint": "保存影响处理结果的设置或接受建议即可生成候选配置。激活前仍使用当前配置。",
       "stats": {
         "settings": "设置变更",
-        "examplesAdded": "新增示例",
-        "examplesRemoved": "移除示例",
-        "examplesKept": "保留示例"
+        "added": "新增",
+        "removed": "移除",
+        "changed": "修改"
       },
       "settings": "设置",
       "settingsHint": "列出每个变化的值。Group 和类别按 ID 对应。",
-      "noSettings": "设置没有变化，只有示例集不同。",
-      "examples": "示例集",
-      "examplesHint": "模型处理相似会话时可能参考的示例。",
-      "noExamples": "示例集没有变化。",
-      "noneOfKind": "无",
-      "added": "新增",
-      "removed": "移除",
+      "noSettings": "处理设置没有变化。",
       "noValue": "无",
-      "withdrawn": "示例 #{{id}}：其确认已撤回，不再显示正文。",
       "kinds": {
         "added": "新增",
         "removed": "移除",
@@ -1335,29 +1313,27 @@
       "areas": {
         "schema_version": "快照格式",
         "pipeline": "提示词、类别与清洗规则",
-        "example_set_version_id": "示例集版本",
         "company_domains": "公司域名",
         "groups": "Group",
         "filters": "黑白名单",
         "priority": "优先级",
         "classification": "分类",
-        "retrieval": "示例检索",
         "evaluation": "评测门禁",
         "model": "模型",
-        "embedding": "Embedding",
-        "digest_sender": "摘要发件人"
+        "digest_sender": "摘要发件人",
+        "workflows": "分类流程"
       }
     },
     "evaluation": {
       "title": "运行评测",
-      "hint": "在留出评测用例上运行模型，这些用例从不作为示例提供给模型。两份配置都使用候选配置的示例集，因此只比较处理流程的差异。",
+      "hint": "在留出的评测用例上运行两条分类流程，评估平台类别。评测保留当前结果，不会派发 License 任务。",
       "targets": {
         "active": "当前配置",
         "candidate": "候选配置",
         "other": "配置 #{{id}}"
       },
       "noCandidate": "没有候选配置",
-      "noCandidateHint": "修改设置、接受建议或确认修正用于训练即可生成候选配置，然后在这里评测。",
+      "noCandidateHint": "修改设置或接受建议即可生成候选配置，然后在这里评测。",
       "noCases": "还没有评测用例。请先把标注确认为评测用例。",
       "estimate_one": "{{count}} 个评测用例 · 最多 {{tokens}} 个 Token",
       "estimate_other": "{{count}} 个评测用例 · 最多 {{tokens}} 个 Token",
@@ -1370,7 +1346,7 @@
         "same": "持平"
       },
       "comparison": "对比与门禁",
-      "comparisonHint": "每份配置在候选示例集上最近一次评测的结果。",
+      "comparisonHint": "对比两份配置的最新评测结果。两次评测必须使用相同的用例。",
       "missing": {
         "both": "请评测两份配置后再对比。两份都评测完，这里会出现发布门禁和激活按钮。",
         "active": "请同时评测当前配置，作为候选配置的基线。两份都评测完，这里会出现发布门禁和激活按钮。",
@@ -1411,7 +1387,6 @@
         "viewerHint": "只有管理员可以激活配置。"
       },
       "reasons": {
-        "example_set_mismatch": "两次评测使用了不同的示例集。",
         "model_mismatch": "两次评测使用了不同的模型。",
         "held_out_mismatch": "两次评测的用例不同。",
         "ad_false_kill_rose": "广告误杀率上升。",
@@ -1423,12 +1398,13 @@
         "macro_f1_drop": "Macro F1 下降。",
         "recall_drop": "{{category}} 的召回率下降。",
         "license_changed": "License 派发配置已变更，签字前请单独核实派发判断。",
-        "default_workflows": "已启用平台分类和 License 请求识别的默认方案。"
+        "default_workflows": "已启用平台分类和 License 请求识别的默认方案。",
+        "workflow_predictions_missing": "有评测记录缺少平台或 License 预测，请重新评测。"
       },
       "discard": {
         "button": "丢弃候选配置",
         "title": "丢弃候选配置？",
-        "content": "处理仍使用当前激活的配置。设置、黑白名单、优先级、已接受的建议和示例也会一并恢复到当前配置，不需要再逐项撤回。",
+        "content": "设置、黑白名单、优先级和已接受的建议将恢复到当前激活的配置。邮件继续按该配置处理。",
         "ok": "丢弃",
         "done": "候选配置已丢弃。"
       },
@@ -1454,7 +1430,7 @@
         "showFewer": "收起",
         "rollback": "回滚",
         "rollbackTitle": "回滚到配置 #{{id}}？",
-        "rollbackContent": "新邮件将重新按该配置处理，候选配置会被丢弃。设置、黑白名单、优先级、已接受的建议和示例也会一并恢复到该配置。已有结果保持不变。",
+        "rollbackContent": "新邮件将按所选配置处理。回滚会丢弃候选配置，并恢复设置、黑白名单、优先级和已接受的建议。已有结果保持不变。",
         "rolledBack": "配置已回滚。",
         "log": "记录",
         "empty": "还没有任何记录",
@@ -1466,39 +1442,6 @@
           "discard": "候选配置已丢弃"
         }
       }
-    },
-    "examples": {
-      "title_one": "{{count}} 个示例",
-      "title_other": "{{count}} 个示例",
-      "hint": "模型分类相似邮件时可能参考的脱敏会话。停用后下一个候选配置不再包含它；在激活前，当前配置仍会使用它。",
-      "filter": "显示",
-      "filters": {
-        "all": "全部",
-        "enabled": "已启用",
-        "disabled": "已停用"
-      },
-      "empty": "还没有示例",
-      "emptyHint": "在「标注用途」中把字段修正确认为训练用途。",
-      "emptyFiltered": "这里没有示例",
-      "emptyFilteredHint": "请换一个筛选条件。",
-      "enabled": "下一个候选配置将重新使用该示例。",
-      "disabled": "下一个候选配置不再包含该示例。",
-      "columns": {
-        "example": "示例",
-        "sets": "所在示例集",
-        "status": "状态"
-      },
-      "sets": {
-        "active": "当前配置",
-        "candidate": "候选配置",
-        "none": "都不在"
-      },
-      "statuses": {
-        "enabled": "已启用",
-        "disabled": "已停用"
-      },
-      "disable": "停用",
-      "enable": "启用"
     },
     "reprocess": {
       "title": "重处理日期范围",
@@ -1695,10 +1638,6 @@
           "body_retention_days": {
             "label": "邮件正文",
             "hint": "原文和清洗后正文；元数据和分类结果保留"
-          },
-          "example_retention_days": {
-            "label": "样例正文",
-            "hint": "检索样例的脱敏正文"
           },
           "eval_retention_days": {
             "label": "评测快照",
@@ -2169,8 +2108,17 @@
     "description": "此页面仅对管理员开放。你可以查看总览、会话、每日总结和每周总结。"
   },
   "routing": {
-    "short": { "activation": "激活", "reset": "重置", "trial": "试用", "renew": "续期" },
-    "shortStatus": { "review": "待核实", "failed": "待重试", "dispatched": "已派发" },
+    "short": {
+      "activation": "激活",
+      "reset": "重置",
+      "trial": "试用",
+      "renew": "续期"
+    },
+    "shortStatus": {
+      "review": "待核实",
+      "failed": "待重试",
+      "dispatched": "已派发"
+    },
     "title": "License 派发",
     "intentLabel": "License 意图",
     "statusLabel": "License 派发状态",
@@ -2239,8 +2187,6 @@
     "active": "两套默认方案已生效",
     "customActive": "当前使用自定义分类方案",
     "pending": "高级设置有待审批的修改",
-    "legacy": "当前使用原分类流程",
-    "legacyHint": "下方展示可用方案。当前配置尚未启用 License 请求识别。",
     "scope": "平台与 License 分别判断同一封来信。只有明确的 License 请求会生成待派发任务，连接 Agent 后才会派发。",
     "platform": "平台业务分类",
     "license": "License 请求识别",
@@ -2271,6 +2217,12 @@
     "invalid": "请检查版本、输入语言和英文提示词。投票需选择三个不同的模型。",
     "save": "保存候选配置",
     "cancel": "撤销编辑",
-    "saved": "候选配置已保存。"
+    "saved": "候选配置已保存。",
+    "demoActive": "当前使用离线演示配置",
+    "demoScope": "两条分类流程均在本地运行，演示模式不会生成 License 任务。",
+    "demoPlatform": "本地关键词匹配",
+    "demoLicense": "离线演示 · 不派发",
+    "demoPlatformHint": "演示模式根据主题和客户邮件正文中的关键词判断类别。",
+    "demoLicenseHint": "演示模式将 License 请求标记为未分类。"
   }
 }

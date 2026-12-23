@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 
 from app.core.config import get_settings
 from app.llm import CategoryInput, ClassificationRequest, ClassifierError, LLMClient, TokenUsage
+from app.llm.fake import MARKETING, FakeLLM
 from app.models.enums import CategoryCode
 from app.pipeline.workflow_config import LICENSE_LABELS, Model, Probability
 
@@ -116,7 +117,6 @@ def _llm(
     }
     scoped = request.model_copy(
         update={
-            "examples": (),
             "categories": tuple(CategoryInput(code=k, name=v) for k, v in labels.items()),
             "processing_config": {
                 **config,
@@ -143,7 +143,8 @@ def infer(
         raise ClassifierError("unsupported_language")
     usage = TokenUsage()
     version = model.version
-    if model.provider == "f94":
+    provider = model.provider
+    if provider == "f94":
         result = _frozen(task, version, request)
     else:
         labels = (
@@ -153,13 +154,18 @@ def infer(
         )
         if shortlist:
             labels = {k: labels[k] for k in shortlist}
-        if model.provider == "gliner":
+        if provider == "gliner":
             data = _local(
                 "gliner",
                 version,
                 text=f"Subject: {request.subject or ''}\n\n{text}",
                 labels={k: f"{model.prompt} {v}".strip() for k, v in labels.items()},
             )
+        elif version == FakeLLM.model:
+            if client.provider != FakeLLM.provider:
+                raise ClassifierError("wrong_provider")
+            provider = FakeLLM.provider
+            data = {"scores": FakeLLM.distribution(request, labels, license_line=task == "license")}
         else:
             data, version, usage = _llm(model, client, request, labels)
         scores = Distribution.model_validate(data).scores
@@ -171,4 +177,6 @@ def infer(
         result = {"scores": scores, "code": code}
         if task == "platform":
             result["fit"] = 1 - scores.get(OTHER, 0.0)
-    return {**result, "provider": model.provider, "model": version}, usage
+            if provider == FakeLLM.provider:
+                result["is_marketing"] = bool(MARKETING.search(f"{request.subject or ''}\n{text}"))
+    return {**result, "provider": provider, "model": version}, usage

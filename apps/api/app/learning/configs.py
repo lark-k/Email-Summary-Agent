@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.llm.embedding import embedding_settings
+from app.llm.factory import MODEL_FIELDS, pinned_model
 from app.llm.prompt import load_prompt_rules, prompt_contract
 from app.models import AppSetting, Category, ConfigAudit, FilterEntry, MailGroup, PriorityRule
 from app.models.app_setting import SETTINGS_ROW_ID
@@ -30,26 +30,21 @@ from app.pipeline.workflow_config import Workflows
 logger = structlog.get_logger(__name__)
 
 CONFIG_LOCK = 503004299811
-MODEL_FIELDS = (
-    "llm_provider",
-    "llm_base_url",
-    "llm_model",
-    "llm_region",
-    "llm_temperature",
-    "llm_max_output_tokens",
-    "llm_timeout_seconds",
-    "llm_max_retries",
-    "classifier_provider",
-    "classifier_model",
-)
 
 
-def _model_snapshot(settings: Settings) -> dict[str, Any]:
-    """Model settings that may be pinned. The TypeSafe key stays in the environment."""
-    recorded = {name: getattr(settings, name) for name in MODEL_FIELDS}
-    if settings.classifier_provider == "fake":
-        recorded["classifier_model"] = "fake-keywords"
-    return recorded
+def runtime_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Read a historical snapshot without changing its stored content or hash.
+
+    Pre-workflow configurations use the fixed platform and License defaults. Only
+    supported LLM fields can reach the client or a candidate derived from history.
+    """
+    data = dict(snapshot)
+    for key in ("retrieval", "embedding", "example_set_version_id"):
+        data.pop(key, None)
+    data["model"] = pinned_model(snapshot)
+    if not data.get("workflows"):
+        data["workflows"] = Workflows().model_dump(mode="json")
+    return data
 
 
 def json_value(value: Any) -> Any:
@@ -133,7 +128,6 @@ def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
                 ],
                 "cleaning_rules": load_cleaning_rules(settings.cleaning_rules_file),
             },
-            "example_set_version_id": None,
             "company_domains": sorted(
                 set(domains if domains is not None else settings.company_domains)
             ),
@@ -165,28 +159,32 @@ def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
                 "thresholds": settings.low_confidence_overrides,
                 "max_messages": settings.classification_max_messages,
             },
-            "retrieval": {
-                "method": "fulltext",
-                "limit": settings.example_retrieval_limit,
-                "min_score": settings.example_retrieval_min_score,
-                "per_category": settings.example_retrieval_per_category,
-                "pool": settings.example_retrieval_pool,
-            },
             "evaluation": {
                 "min_cases_per_category": settings.eval_min_cases_per_category,
                 "macro_f1_drop": settings.eval_macro_f1_drop,
                 "recall_drop": settings.eval_recall_drop,
             },
-            "model": _model_snapshot(settings),
-            "embedding": embedding_settings(settings),
+            "model": {name: getattr(settings, name) for name in MODEL_FIELDS},
             "digest_sender": settings.digest_sender,
         }
     )
-    workflows = general.workflows if general is not None else None
-    if workflows is None and _local_defaults(settings):
-        workflows = Workflows().model_dump(mode="json")
-    if workflows:
-        snapshot["workflows"] = workflows
+    workflows = general.workflows if general else None
+    if not workflows:
+        demo = (
+            settings.mail_source == "file"
+            and not settings.classification_url
+            and settings.llm_provider == "fake"
+        )
+        workflows = (Workflows.offline() if demo else Workflows()).model_dump(mode="json")
+        if demo and (settings.low_confidence_threshold != 0.7 or settings.low_confidence_overrides):
+            # Only the file demo inherits the keyword model's confidence settings.
+            workflows["platform"]["thresholds"] = {
+                c.code: settings.low_confidence_overrides.get(
+                    c.code, settings.low_confidence_threshold
+                )
+                for c in open_categories
+            }
+    snapshot["workflows"] = workflows
     # Keep hashes of pre-hint configurations unchanged when there are no hints.
     if not snapshot["pipeline"]["prompt_rules"]["category_hints"]:
         snapshot["pipeline"]["prompt_rules"].pop("category_hints")
@@ -199,6 +197,7 @@ def working_snapshot(session: Session, settings: Settings) -> dict[str, Any]:
 def save_snapshot(
     session: Session, snapshot: dict[str, Any], *, user_id: int | None = None
 ) -> EffectiveConfig:
+    snapshot = runtime_snapshot(snapshot)
     pipeline = snapshot["pipeline"]
     pipeline_hash = config_hash(pipeline)
     session.execute(
@@ -214,7 +213,6 @@ def save_snapshot(
         insert(EffectiveConfig)
         .values(
             pipeline_version_id=pipeline_id,
-            example_set_version_id=snapshot["example_set_version_id"],
             content_hash=digest,
             snapshot=snapshot,
             created_by_id=user_id,
@@ -224,6 +222,16 @@ def save_snapshot(
     return session.scalars(
         select(EffectiveConfig).where(EffectiveConfig.content_hash == digest)
     ).one()
+
+
+def _needs_install(current: EffectiveConfig, settings: Settings) -> bool:
+    if not _local_defaults(settings):
+        return False
+    workflows = current.snapshot.get("workflows")
+    if not workflows:
+        return True
+    offline = Workflows.offline().model_dump(mode="json")
+    return all(workflows[line]["models"] == offline[line]["models"] for line in offline)
 
 
 def _install_defaults(session: Session, current: EffectiveConfig) -> EffectiveConfig:
@@ -239,8 +247,11 @@ def _install_defaults(session: Session, current: EffectiveConfig) -> EffectiveCo
         # Rebase existing edits without activating them. The original snapshots
         # and their evaluation results remain immutable and addressable by id.
         old = session.get_one(EffectiveConfig, state.candidate_id)
+        edited = old.snapshot.get("workflows")
+        if not edited or edited == current.snapshot.get("workflows"):
+            edited = defaults
         rebased = save_snapshot(
-            session, {"workflows": defaults, **old.snapshot}, user_id=old.created_by_id
+            session, {**old.snapshot, "workflows": edited}, user_id=old.created_by_id
         )
         state.candidate_id = rebased.id if rebased.id != installed.id else None
     session.add(
@@ -258,7 +269,7 @@ def _install_defaults(session: Session, current: EffectiveConfig) -> EffectiveCo
 def processing_config(session: Session, settings: Settings) -> EffectiveConfig:
     """Fast read once installed. Only bootstrap and upgrades need the config lock."""
     current = active_config(session)
-    if current and ("workflows" in current.snapshot or not _local_defaults(settings)):
+    if current and not _needs_install(current, settings):
         return current
     return ensure_active(session, settings)
 
@@ -267,7 +278,7 @@ def ensure_active(session: Session, settings: Settings) -> EffectiveConfig:
     lock_configs(session)
     current = active_config(session)
     if current is not None:
-        if _local_defaults(settings) and "workflows" not in current.snapshot:
+        if _needs_install(current, settings):
             return _install_defaults(session, current)
         return current
     current = save_snapshot(session, working_snapshot(session, settings))
@@ -286,24 +297,21 @@ def finish_settings_change(
 ) -> EffectiveConfig:
     session.flush()
     state = session.get_one(ConfigState, 1)
-    # Later versions may already have a candidate example set. Settings do not reset it.
-    previous = session.get_one(EffectiveConfig, state.candidate_id or state.active_id)
     if workflows_only:
-        # A routing edit cannot silently refresh model parameters or other settings
-        # from the environment, especially on pre-classifier snapshots.
-        snapshot = dict(previous.snapshot)
+        # A routing edit must not pick up unapproved environment or file changes.
+        previous = session.get_one(EffectiveConfig, state.candidate_id or state.active_id)
         row = session.get_one(AppSetting, SETTINGS_ROW_ID)
-        if not row.workflows:
-            snapshot.pop("workflows", None)
-        else:
-            snapshot["workflows"] = row.workflows
+        snapshot = {**runtime_snapshot(previous.snapshot), "workflows": row.workflows}
     else:
         snapshot = working_snapshot(session, settings)
-    snapshot["example_set_version_id"] = previous.example_set_version_id
-    # `none` does not wipe a model already stored on the candidate.
-    if embedding_settings(settings) is None:
-        snapshot["embedding"] = previous.snapshot.get("embedding")
-    candidate = save_snapshot(session, snapshot, user_id=user_id)
+    # Saving the same visible settings after rollback must not create a candidate
+    # merely because the historical snapshot still holds retired keys.
+    current = session.get_one(EffectiveConfig, state.active_id)
+    candidate = (
+        current
+        if runtime_snapshot(current.snapshot) == snapshot
+        else save_snapshot(session, snapshot, user_id=user_id)
+    )
     state.candidate_id = candidate.id if candidate.id != state.active_id else None
     session.flush()
     logger.info(

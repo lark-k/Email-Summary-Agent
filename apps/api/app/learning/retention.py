@@ -1,6 +1,6 @@
 """Delete expired bodies, stored originals and log details. Classifications stay.
 
-A legal hold keeps a thread's mail, examples and evaluation text until its expiry date.
+A legal hold keeps a thread's mail and evaluation text until its expiry date.
 Sent digest mail cannot be recalled; a deletion only clears what this system still stores.
 """
 
@@ -22,7 +22,6 @@ from app.models import (
     Delivery,
     Digest,
     EvalCase,
-    Example,
     JobRun,
     LegalHold,
     Message,
@@ -43,9 +42,6 @@ def apply_retention(
         "bodies": _expire_bodies(
             session, moment - timedelta(days=policy.body_retention_days), held
         ),
-        "examples": _expire_examples(
-            session, moment - timedelta(days=policy.example_retention_days), held, moment
-        ),
         "eval_cases": _expire_cases(
             session, moment - timedelta(days=policy.eval_retention_days), held, today, moment
         ),
@@ -61,7 +57,7 @@ def apply_retention(
 def delete_thread_content(
     session: Session, thread_id: int, *, actor_id: int, tz: Any
 ) -> dict[str, int]:
-    """Clear stored mail text, example text and evaluation text for one thread.
+    """Clear stored mail text and evaluation text for one thread.
 
     Sent digests are counted and left in place.
     """
@@ -81,18 +77,13 @@ def delete_thread_content(
     for message in messages:
         if _clear_body(message):
             cleared += 1
-    examples = 0
-    for example in session.scalars(select(Example).where(Example.thread_id == thread_id)):
-        if example.expired_at is None:
-            _expire_example(example, datetime.now(UTC))
-            examples += 1
     cases = 0
     for case in session.scalars(select(EvalCase).where(EvalCase.thread_id == thread_id)):
         if case.disabled_at is None:
             _disable_case(case, datetime.now(UTC))
             cases += 1
     sent = _sent_digests(session, thread_id)
-    result = {"messages": cleared, "examples": examples, "eval_cases": cases, "sent_digests": sent}
+    result = {"messages": cleared, "eval_cases": cases, "sent_digests": sent}
     record(
         session,
         actor_id=actor_id,
@@ -242,29 +233,6 @@ def _clear_body(message: Message) -> bool:
     message.original_attachments.clear()
     message.bodies_expired_at = datetime.now(UTC)
     return True
-
-
-def _expire_examples(session: Session, cutoff: datetime, held: set[int], now: datetime) -> int:
-    rows = session.scalars(
-        select(Example).where(Example.created_at < cutoff, Example.expired_at.is_(None))
-    ).all()
-    count = 0
-    for example in rows:
-        if example.thread_id in held:
-            continue
-        _expire_example(example, now)
-        count += 1
-    return count
-
-
-def _expire_example(example: Example, now: datetime) -> None:
-    example.text = ""
-    example.subject = None
-    example.reason = None
-    example.embedding = None
-    example.embedding_model = None
-    example.embedding_hash = None
-    example.expired_at = now
 
 
 def _expire_cases(

@@ -11,7 +11,6 @@ const ENVIRONMENT: GeneralValues = {
   company_domains: ['example.com'],
   digest_send_time: '09:00:00',
   body_retention_days: 180,
-  example_retention_days: 365,
   eval_retention_days: 365,
   log_retention_days: 90,
   audit_retention_days: 730,
@@ -131,7 +130,6 @@ function configItem(overrides: Partial<ConfigItem> = {}): ConfigItem {
   return {
     id: 1,
     pipeline_version_id: 1,
-    example_set_version_id: null,
     content_hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
     snapshot: {},
     created_by_id: null,

@@ -9,7 +9,6 @@ import { Link } from 'react-router';
 
 import { useIsAdmin, useMe } from '@/api/session';
 import type {
-  SuggestionDetail,
   SuggestionItem,
   SuggestionKind,
   SuggestionPayload,
@@ -321,13 +320,12 @@ function SuggestionDialog({ id, onClose }: { id: number | null; onClose: () => v
   );
 }
 
-function SuggestionReview({ item, onClose }: { item: SuggestionDetail; onClose: () => void }) {
+function SuggestionReview({ item, onClose }: { item: SuggestionItem; onClose: () => void }) {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const admin = useIsAdmin();
   const me = useMe().data;
   const proposal = useProposalText();
-  const label = useValueLabel();
   const accept = useAcceptSuggestion();
   const reject = useRejectSuggestion();
   const formId = useId();
@@ -426,29 +424,20 @@ function SuggestionReview({ item, onClose }: { item: SuggestionDetail; onClose: 
         </div>
       )}
 
-      <div className={styles.field}>
-        <span className={styles.fieldLabel}>{t('optimization.suggestions.dialog.examples')}</span>
-        {item.examples.length === 0 ? (
-          <span className={settingsStyles.muted}>
-            {t('optimization.suggestions.dialog.noExamples')}
-          </span>
-        ) : (
-          <ul className={styles.examples}>
-            {item.examples.map((example) => (
-              <li key={example.id} className={styles.example}>
-                <span className={styles.exampleHead}>
-                  <span className={styles.categoryTag}>{label('category', example.category)}</span>
-                  <Link to={`/threads/${example.thread_id}`} className={styles.exampleSubject}>
-                    {example.subject || t('threads.noSubject')}
-                  </Link>
-                </span>
-                <span className={styles.exampleText}>{example.text}</span>
+      {item.evidence.length > 0 && (
+        <div className={styles.field}>
+          <span className={styles.fieldLabel}>{t('optimization.suggestions.dialog.sources')}</span>
+          <ul className={styles.sources}>
+            {item.evidence.slice(0, 5).map(({ thread_id, annotation_id }) => (
+              <li key={annotation_id}>
+                <Link to={`/threads/${thread_id}`}>
+                  {t('optimization.suggestions.dialog.source', { id: thread_id })}
+                </Link>
               </li>
             ))}
           </ul>
-        )}
-      </div>
-
+        </div>
+      )}
       {deciding ? (
         <>
           <div className={styles.field}>

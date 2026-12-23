@@ -1,4 +1,4 @@
-"""Legal hold and rules that keep mail out of the model, examples and evaluation."""
+"""Legal hold and rules that keep mail out of the model, training and evaluation."""
 
 from datetime import date, datetime
 

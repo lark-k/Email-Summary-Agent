@@ -255,9 +255,9 @@ def test_historical_inputs_keep_the_first_request_even_after_empty_replies():
         return Message(sender_kind=SenderKind.CUSTOMER, cleaned_body=text)
 
     messages = [post(text) for text in ("opening", "two", "three", "four", "", " ", "")]
-    settings = Settings(_env_file=None, example_max_messages=3)
+    settings = Settings(_env_file=None, eval_max_messages=3)
     assert customer_parts(messages, settings, keep_opening=True) == ["opening", "three", "four"]
-    settings.example_max_messages = 1
+    settings.eval_max_messages = 1
     assert customer_parts(messages, settings, keep_opening=True) == ["opening"]
     assert not customer_parts([post(None)], settings, keep_opening=True)
 

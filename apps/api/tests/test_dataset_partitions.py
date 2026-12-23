@@ -27,7 +27,6 @@ from app.models import (
     DatasetFingerprint,
     DatasetGroup,
     EvalCase,
-    Example,
     Message,
     Thread,
 )
@@ -151,7 +150,6 @@ def test_batch_keeps_independent_labels_and_one_training_group(
         ("reset", None),
         ("unclassified", "demo"),
     ]
-    assert db_session.scalar(select(Example.id)) is None
     more = sheet(admin, db_session, "three", "Please reset GHI789 now.", "renew")
     denied = admin.post(f"/api/annotations/{more['id']}/confirm", json={"purpose": "eval"})
     assert denied.status_code == 409

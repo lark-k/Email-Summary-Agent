@@ -29,9 +29,9 @@ from app.learning.batch import (
     offered_categories,
     open_job,
 )
+from app.learning.configs import runtime_snapshot
 from app.llm import (
     ClassificationRequest,
-    Classifier,
     ClassifierError,
     LLMClient,
     LLMError,
@@ -40,7 +40,7 @@ from app.llm import (
 )
 from app.models import Category, Classification, EffectiveConfig, Message, ReprocessProposal, Thread
 from app.models.enums import CategoryCode, Signal
-from app.pipeline.classify import ClassificationPolicy, customer_messages
+from app.pipeline.classify import customer_messages
 from app.pipeline.coordination import category_code, category_confidence, platform_review_flags
 from app.pipeline.predictions import PredictionLog
 
@@ -66,18 +66,14 @@ def reprocess_range(
     end: datetime,
     client: LLMClient,
     effective: EffectiveConfig | None,
-    policy: ClassificationPolicy,
-    classifier: Classifier | None = None,
 ) -> list[ReprocessProposal]:
     """Classify every thread with customer mail in ``[start, end)``, cache included."""
-    work, codes = _reprocess_work(session, start=start, end=end, effective=effective, policy=policy)
+    work, codes = _reprocess_work(session, start=start, end=end, effective=effective)
     proposals: list[ReprocessProposal] = []
     for thread, request in work:
         history = _history(thread, effective)
         try:
-            result = classify_one(
-                client, request, classifier=classifier, policy=policy, history=history
-            )
+            result = classify_one(client, request, history=history)
         except TokenLimitExceeded:
             logger.warning("reprocess_budget_exhausted", thread_id=thread.id)
             break
@@ -98,13 +94,10 @@ def estimate_reprocess(
     start: datetime,
     end: datetime,
     effective: EffectiveConfig | None,
-    policy: ClassificationPolicy,
     limits: BatchLimits,
 ) -> BatchEstimate:
     """Conversation count and token upper bound for the range. Does not call the model."""
-    work, _codes = _reprocess_work(
-        session, start=start, end=end, effective=effective, policy=policy
-    )
+    work, _codes = _reprocess_work(session, start=start, end=end, effective=effective)
     reserve = _reserve(work, limits)
     return estimate_requests([request for _thread, request in work], max_output_tokens=reserve)
 
@@ -116,10 +109,8 @@ def run_reprocess(
     end: datetime,
     client: LLMClient,
     effective: EffectiveConfig | None,
-    policy: ClassificationPolicy,
     limits: BatchLimits,
     budget: TokenBudget | None = None,
-    classifier: Classifier | None = None,
 ) -> BatchJob:
     """Estimate the range, then classify it inside the batch, budget and cancel limits.
 
@@ -130,7 +121,6 @@ def run_reprocess(
         start=start,
         end=end,
         effective=effective,
-        policy=policy,
         limits=limits,
         budget=budget,
     )
@@ -141,10 +131,8 @@ def run_reprocess(
         job,
         client=client,
         effective=effective,
-        policy=policy,
         limits=limits,
         budget=budget,
-        classifier=classifier,
     )
 
 
@@ -154,15 +142,12 @@ def start_reprocess(
     start: datetime,
     end: datetime,
     effective: EffectiveConfig | None,
-    policy: ClassificationPolicy,
     limits: BatchLimits,
     budget: TokenBudget | None,
     user_id: int | None = None,
 ) -> BatchJob:
     """Plan the range and open its job; a refused plan finishes the job at once."""
-    work, _codes = _reprocess_work(
-        session, start=start, end=end, effective=effective, policy=policy
-    )
+    work, _codes = _reprocess_work(session, start=start, end=end, effective=effective)
     reserve = _reserve(work, limits)
     plan = judge_plan(
         estimate_requests([request for _thread, request in work], max_output_tokens=reserve),
@@ -171,7 +156,6 @@ def start_reprocess(
     )
     job = open_job(session, kind="reprocess", plan=plan)
     job.effective_config_id = effective.id if effective else None
-    job.example_set_version_id = effective.example_set_version_id if effective else None
     job.created_by_id = user_id
     job.params = {
         "start": start.isoformat(),
@@ -188,11 +172,9 @@ def finish_reprocess(
     *,
     client: LLMClient,
     effective: EffectiveConfig | None,
-    policy: ClassificationPolicy,
     limits: BatchLimits,
     budget: TokenBudget | None = None,
     checkpoint: Callable[[], None] | None = None,
-    classifier: Classifier | None = None,
 ) -> BatchJob:
     """Classify the threads fixed when the job was planned and store pending proposals."""
     work, codes = _reprocess_work(
@@ -200,7 +182,6 @@ def finish_reprocess(
         start=datetime.fromisoformat(job.params["start"]),
         end=datetime.fromisoformat(job.params["end"]),
         effective=effective,
-        policy=policy,
         thread_ids=job.params.get("thread_ids"),
     )
     execution = execute(
@@ -211,8 +192,6 @@ def finish_reprocess(
         limits=limits,
         budget=budget,
         checkpoint=checkpoint,
-        classifier=classifier,
-        policy=policy,
     )
     for (thread, _request), outcome in zip(work, execution.calls, strict=False):
         if outcome.error == "budget":
@@ -287,13 +266,13 @@ def _reprocess_work(
     start: datetime,
     end: datetime,
     effective: EffectiveConfig | None,
-    policy: ClassificationPolicy,
     thread_ids: list[int] | None = None,
 ) -> tuple[list[tuple[Thread, ClassificationRequest]], dict[int, str]]:
     if start >= end:
         raise conflict("reprocess_range_invalid")
     codes = {row.id: row.code for row in session.scalars(select(Category))}
     offered = offered_categories(session, effective)
+    config = runtime_snapshot(effective.snapshot) if effective else None
     query = select(Thread).where(
         Thread.last_customer_message_at >= start,
         Thread.last_customer_message_at < end,
@@ -316,8 +295,9 @@ def _reprocess_work(
         customer = customer_messages(thread.messages)
         if not customer:
             continue
-        dual = effective is not None and effective.snapshot.get("workflows")
-        recent = customer if dual else customer[-policy.max_messages :]
+        recent = [message for message in customer if message.bodies_expired_at is None]
+        if not recent or recent[-1] is not customer[-1]:
+            continue
         if any(message.cleaned_body is None for message in recent):
             continue
         request = ClassificationRequest(
@@ -325,7 +305,8 @@ def _reprocess_work(
             subject=thread.subject,
             messages=tuple(_message_input(message) for message in recent),
             categories=offered,
-            processing_config=effective.snapshot if effective else None,
+            processing_config=config,
+            incomplete_history=len(recent) < len(customer),
         )
         work.append((thread, request))
     return work, codes

@@ -202,6 +202,26 @@ describe('settings page', () => {
     expect(screen.getByText(title).closest('[role="status"]')).toBe(banner);
   });
 
+  it('identifies the offline demo and its dispatch behavior', async () => {
+    const models = [
+      { provider: 'llm', version: 'fake-keywords', languages: ['en', 'zh'], prompt: '' },
+    ];
+    const active = {
+      platform: { ...defaults.platform, models },
+      license: { ...defaults.license, models },
+    };
+    api({
+      routes: {
+        '/api/settings/classification': () => jsonResponse({ defaults, active, working: active }),
+      },
+    });
+    renderApp('/settings?section=classification');
+    expect(await screen.findByText('Offline demo is active')).toBeVisible();
+    expect(screen.getByText('Local keyword matching')).toBeVisible();
+    expect(screen.getByText('Offline demo · Dispatch off')).toBeVisible();
+    expect(screen.queryByText('Custom configuration · LLM')).not.toBeInTheDocument();
+  });
+
   it('uses both defaults directly and stages only explicit advanced edits', async () => {
     let saved: Record<string, unknown> | undefined;
     api({
@@ -392,7 +412,7 @@ describe('general settings', () => {
     const fetchMock = api();
     renderApp('/settings');
     const foot = await screen.findByText('Default from the environment: 180 days');
-    expect(screen.getAllByText('Uses the default from the environment.')).toHaveLength(5);
+    expect(screen.getAllByText('Uses the default from the environment.')).toHaveLength(4);
 
     await userEvent.click(within(foot).getByRole('button', { name: 'Use default' }));
 
@@ -401,7 +421,7 @@ describe('general settings', () => {
       { body_retention_days: null },
     ]);
     expect(screen.getByRole('spinbutton', { name: /Mail bodies/ })).toHaveValue('180');
-    expect(screen.getAllByText('Uses the default from the environment.')).toHaveLength(6);
+    expect(screen.getAllByText('Uses the default from the environment.')).toHaveLength(5);
     expect(screen.getByText('All changes are saved.')).toBeInTheDocument();
   });
 

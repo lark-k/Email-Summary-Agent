@@ -78,26 +78,16 @@ def test_bootstrap_is_idempotent_and_omits_credentials(db_session: Session) -> N
     first = ensure_active(db_session, SETTINGS)
     again = ensure_active(
         db_session,
-        SETTINGS.model_copy(
-            update={"llm_api_key": "DO-NOT-STORE", "typesafe_api_key": "ts-DO-NOT-STORE"}
-        ),
+        SETTINGS.model_copy(update={"llm_api_key": "DO-NOT-STORE"}),
     )
     assert first.id == again.id
     assert first.content_hash == config_hash(first.snapshot)
     snapshot = canonical_json(first.snapshot)
     assert "DO-NOT-STORE" not in snapshot
     assert "llm_api_key" not in snapshot
-    assert "typesafe_api_key" not in snapshot
-    assert first.snapshot["model"]["classifier_provider"] == "fake"
-    assert first.snapshot["model"]["classifier_model"] == "fake-keywords"
-    assert first.example_set_version_id is None
-    assert first.snapshot["retrieval"] == {
-        "method": "fulltext",
-        "limit": 5,
-        "min_score": 0.4,
-        "per_category": 2,
-        "pool": 40,
-    }
+    assert set(first.snapshot["workflows"]) == {"platform", "license"}
+    assert not {"classifier_provider", "classifier_model"} & first.snapshot["model"].keys()
+    assert not {"retrieval", "embedding", "example_set_version_id"} & first.snapshot.keys()
     assert first.snapshot["evaluation"] == {
         "min_cases_per_category": 20,
         "macro_f1_drop": 0.01,
@@ -298,9 +288,9 @@ class RecordingFake(FakeLLM):
     def __init__(self) -> None:
         self.configs: list[dict] = []
 
-    def classify(self, request: Any, *, errors: Any = ()) -> Any:
+    def classify(self, request: Any, *, errors: Any = (), decision: str | None = None) -> Any:
         self.configs.append(request.processing_config)
-        return super().classify(request, errors=errors)
+        return super().classify(request, errors=errors, decision=decision)
 
 
 def test_database_rejects_mismatched_result_hash(db_session: Session) -> None:

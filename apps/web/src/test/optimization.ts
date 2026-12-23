@@ -5,10 +5,9 @@ import type { BatchJob } from '@/api/batchJobs';
 import type { Page } from '@/api/client';
 import type { ConfigDiff, ConfigHistory, ConfigRef } from '@/api/configs';
 import type { Comparison, EvalRun } from '@/api/evaluations';
-import type { ExampleItem, ManagedExample } from '@/api/examples';
 import type { MetricsTrend } from '@/api/metrics';
 import type { Proposal } from '@/api/reprocess';
-import type { SuggestionDetail, SuggestionItem } from '@/api/suggestions';
+import type { SuggestionItem } from '@/api/suggestions';
 
 import { annotation } from './annotations';
 
@@ -43,25 +42,6 @@ export const PENDING: PendingAnnotation[] = [
     thread_purpose: 'eval',
   }),
 ];
-
-export function exampleItem(overrides: Partial<ExampleItem> = {}): ExampleItem {
-  return {
-    id: 61,
-    confirmation_id: 51,
-    thread_id: 7,
-    category: 'quote_new',
-    subject: 'Quote request',
-    text: 'We need 20 seats for a new team.',
-    reason: { category: 'They add seats to a new team; this is not a renewal.' },
-    redaction_policy: { version: 1 },
-    content_hash: 'c0ffee',
-    created_by_id: 1,
-    created_at: '2026-11-12T05:00:00Z',
-    disabled_at: null,
-    disabled_by_id: null,
-    ...overrides,
-  };
-}
 
 export function suggestion(overrides: Partial<SuggestionItem> = {}): SuggestionItem {
   return {
@@ -102,23 +82,22 @@ export const SUGGESTIONS: SuggestionItem[] = [
   }),
 ];
 
-export const suggestionDetail = (item: SuggestionItem): SuggestionDetail => ({
+export const suggestionDetail = (item: SuggestionItem): SuggestionItem => ({
   ...item,
-  examples: [exampleItem()],
+  evidence: [{ thread_id: 7, annotation_id: 35, confirmation_id: 51 }],
 });
 
 export function configRef(overrides: Partial<ConfigRef> = {}): ConfigRef {
   return {
     id: 1,
     content_hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
-    example_set_version_id: 1,
     created_by_id: null,
     created_at: '2026-11-01T00:00:00Z',
     ...overrides,
   };
 }
 
-/** The candidate blocks a domain, renames a group and swaps one example for another. */
+/** The candidate blocks a domain and renames a group. */
 export function configDiff({ pending = true } = {}): ConfigDiff {
   const base = configRef();
   if (!pending) {
@@ -126,9 +105,6 @@ export function configDiff({ pending = true } = {}): ConfigDiff {
       base,
       target: base,
       changes: [],
-      examples_added: [],
-      examples_removed: [],
-      examples_kept: 4,
     };
   }
   return {
@@ -136,7 +112,6 @@ export function configDiff({ pending = true } = {}): ConfigDiff {
     target: configRef({
       id: 2,
       content_hash: 'ffee00112233445566778899aabbccddeeff00112233445566778899aabbccdd',
-      example_set_version_id: 2,
       created_by_id: 1,
       created_at: '2026-11-14T06:20:00Z',
     }),
@@ -148,18 +123,13 @@ export function configDiff({ pending = true } = {}): ConfigDiff {
         after: ['spam.example', 'ads.example'],
       },
       { path: ['groups', 'Sales', 'name'], kind: 'changed', before: 'Sales', after: 'Sales EMEA' },
-      { path: ['example_set_version_id'], kind: 'changed', before: 1, after: 2 },
     ],
-    examples_added: [{ example_id: 61, example: exampleItem() }],
-    examples_removed: [{ example_id: 58, example: null }],
-    examples_kept: 4,
   };
 }
 
 export const CANDIDATE_REF = configRef({
   id: 2,
   content_hash: 'ffee00112233445566778899aabbccddeeff00112233445566778899aabbccdd',
-  example_set_version_id: 2,
   created_by_id: 1,
   created_at: '2026-11-14T06:20:00Z',
 });
@@ -168,7 +138,6 @@ export function evalRun(overrides: Partial<EvalRun> = {}): EvalRun {
   return {
     id: 81,
     effective_config_id: 1,
-    example_set_version_id: 2,
     macro_f1: 0.8,
     ad_false_kill_rate: 0.05,
     parsing_pass_rate: 1,
@@ -185,7 +154,6 @@ export function comparison(overrides: Partial<Comparison> = {}): Comparison {
   return {
     active: configRef(),
     candidate: CANDIDATE_REF,
-    example_set_version_id: 2,
     baseline: evalRun(),
     proposed: evalRun({
       id: 82,
@@ -219,7 +187,6 @@ export function batchJob(overrides: Partial<BatchJob> = {}): BatchJob {
     started_at: '2026-11-15T03:00:00Z',
     finished_at: '2026-11-15T03:01:00Z',
     effective_config_id: 2,
-    example_set_version_id: 2,
     eval_run_id: 82,
     created_by_id: 1,
     params: {},
@@ -245,10 +212,6 @@ export function configHistory(overrides: Partial<ConfigHistory> = {}): ConfigHis
     previous: [configRef({ id: 0, content_hash: '0011223344556677' })],
     ...overrides,
   };
-}
-
-export function managedExample(overrides: Partial<ManagedExample> = {}): ManagedExample {
-  return { ...exampleItem(), in_active: true, in_candidate: true, ...overrides };
 }
 
 export function proposal(overrides: Partial<Proposal> = {}): Proposal {

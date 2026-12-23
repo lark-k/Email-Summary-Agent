@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.config import Settings
 from app.learning.annotations import conflict
 from app.learning.audit import record
-from app.learning.configs import active_config, config_hash
+from app.learning.configs import active_config, config_hash, runtime_snapshot
 from app.learning.confirmations import new_confirmation, partition_input
 from app.learning.eval_cases import build_eval_case, customer_parts
 from app.learning.history_baselines import LICENSE, SHA256, Experiment, verify_baselines
@@ -342,7 +342,7 @@ def historical_report(session: Session) -> dict | None:
     if not batch:
         return None
     config = active_config(session)
-    workflows = config.snapshot.get("workflows", {}) if config else {}
+    workflows = runtime_snapshot(config.snapshot)["workflows"] if config else {}
     baselines = {}
     for line, baseline in batch.baselines.items():
         models = workflows.get(line, {}).get("models", [])

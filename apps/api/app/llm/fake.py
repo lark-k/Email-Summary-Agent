@@ -97,7 +97,7 @@ class FakeLLM(LLMClient):
         category, confidence = self._category(subject, text, allowed)
         label_en = label_zh = decision or category.value
         config = request.processing_config or {}
-        if decision and config.get("workflows"):
+        if decision and config.get("pipeline"):
             catalog = config["pipeline"]["categories"]
             entry = next((c for c in catalog if c["code"] == decision), {})
             label_en = entry.get("name") or decision
@@ -119,10 +119,25 @@ class FakeLLM(LLMClient):
             usage=TokenUsage(prompt_tokens=_tokens(subject, text), completion_tokens=50),
         )
 
+    @classmethod
+    def distribution(
+        cls, request: ClassificationRequest, labels: dict[str, str], *, license_line: bool
+    ) -> dict[str, float]:
+        """Score a file demo locally. Synthetic mail must never trigger a dispatch."""
+        text = "\n".join(m.text for m in request.messages)
+        if license_line:
+            code, peak = CategoryCode.UNCLASSIFIED, 1.0
+        else:
+            code, peak = cls._category(request.subject or "", text, set(labels))
+        if code not in labels:
+            raise ValueError("offline model requires the unclassified label")
+        if len(labels) == 1:
+            return {code.value: 1.0}
+        other = (1.0 - peak) / (len(labels) - 1)
+        return {label: peak if label == code else other for label in labels}
+
     @staticmethod
-    def _category(
-        subject: str, text: str, allowed: set[CategoryCode]
-    ) -> tuple[CategoryCode, float]:
+    def _category(subject: str, text: str, allowed: set[str]) -> tuple[CategoryCode, float]:
         for source, confidence in ((subject, SUBJECT_CONFIDENCE), (text, TEXT_CONFIDENCE)):
             for code, pattern in CATEGORY_RULES:
                 if code in allowed and pattern.search(source):

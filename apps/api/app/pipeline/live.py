@@ -7,7 +7,7 @@ from typing import Any
 import structlog
 from sqlalchemy.orm import Session
 
-from app.learning.retrieval import retrieve_examples, used_record
+from app.learning.configs import runtime_snapshot
 from app.llm import (
     CategoryInput,
     ClassificationRequest,
@@ -22,7 +22,6 @@ from app.pipeline.classify import (
     ClassificationPolicy,
     ClassificationReport,
     _message_input,
-    _prompt_example,
     _store,
     is_cached,
 )
@@ -51,7 +50,6 @@ def run_workflows(
     offered: tuple[CategoryInput, ...],
     category_ids: Mapping[str, int],
     report: ClassificationReport,
-    embedder: Any,
 ) -> None:
     latest = customer[-1]
     previous = thread.license_decision
@@ -69,14 +67,15 @@ def run_workflows(
         if previous and previous.status == "pending" and previous.message_id != latest.id:
             record_decision(session, thread, latest.id, effective.id, None)
         return
-    workflows = Workflows.model_validate(effective.snapshot["workflows"])
+    snapshot = runtime_snapshot(effective.snapshot)
+    workflows = Workflows.model_validate(snapshot["workflows"])
     request = ClassificationRequest(
         subject=thread.subject,
         thread_key=str(thread.id),
         categories=offered,
         messages=tuple(_message_input(m) for m in retained),
         incomplete_history=len(retained) < len(customer),
-        processing_config=effective.snapshot,
+        processing_config=snapshot,
     )
     row = thread.classification
     locked = row is not None and "category" in (row.locked_fields or ())
@@ -157,7 +156,6 @@ def run_workflows(
             policy,
             category_ids,
             report,
-            embedder,
         )
     except Exception as exc:
         if isinstance(exc, TokenLimitExceeded):
@@ -177,7 +175,6 @@ def _platform(
     policy: ClassificationPolicy,
     category_ids: Mapping[str, int],
     report: ClassificationReport,
-    embedder: Any,
 ) -> None:
     row = thread.classification
     if prediction is None:
@@ -187,28 +184,9 @@ def _platform(
     else:
         decided = decision(prediction)
 
-    version = effective.example_set_version_id
-    recent = customer[-policy.max_messages :]
-    retrieved = (
-        retrieve_examples(
-            session,
-            thread=thread,
-            messages=recent,
-            version_id=version,
-            snapshot=effective.snapshot,
-            embedder=embedder,
-        )
-        if version is not None
-        else []
-    )
     if client.provider != effective.snapshot["model"]["llm_provider"]:
         raise LLMError("client provider does not match active configuration")
-    summary = request.model_copy(
-        update={
-            "messages": request.messages[-policy.max_messages :],
-            "examples": tuple(_prompt_example(item) for item in retrieved),
-        }
-    )
+    summary = request.model_copy(update={"messages": request.messages[-policy.max_messages :]})
     failure = None
     try:
         result = classify(client, summary, decided=decided)
@@ -228,17 +206,22 @@ def _platform(
         result,
         customer[-1],
         category_ids,
-        policy,
         scores=platform_scores(prediction) if prediction else None,
         platform=prediction,
     )
-    row.examples_used = [used_record(item, version) for item in retrieved] if version else []
     row.effective_config_id = effective.id
     row.effective_config_hash = effective.content_hash
     if failure is not None:
         raise failure
     report.classified += 1
     report.thread_ids.append(thread.id)
+    logger.info(
+        "thread_classified",
+        thread_id=thread.id,
+        effective_config_id=effective.id,
+        messages=len(summary.messages),
+        review_reasons=reasons,
+    )
     if reasons:
         report.needs_review += 1
         report.by_review_reason.update(reasons)

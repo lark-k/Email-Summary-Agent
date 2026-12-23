@@ -1,7 +1,7 @@
 """Release gate for a candidate configuration against the active one.
 
-The two runs must use the same example-set version, the same model parameters and the
-same held-out cases. Classification metrics auto-pass only after every expected category
+The two runs must use the same model parameters and held-out cases.
+Classification metrics auto-pass only after every expected category
 has enough cases. Fewer cases still show the numbers, but a person has to sign. An ad
 false-kill increase or a parsing regression fails outright.
 """
@@ -52,15 +52,12 @@ def judge_gate(
     *,
     case_counts: Mapping[str, int],
     policy: GatePolicy,
-    same_example_set: bool,
     same_model: bool,
     same_held_out: bool,
     introduced: Sequence[str] = (),
 ) -> GateDecision:
-    if not (same_example_set and same_model and same_held_out):
+    if not (same_model and same_held_out):
         reasons = []
-        if not same_example_set:
-            reasons.append("example_set_mismatch")
         if not same_model:
             reasons.append("model_mismatch")
         if not same_held_out:

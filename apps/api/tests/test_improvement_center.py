@@ -9,12 +9,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.learning.batch import fail_abandoned_jobs
-from app.models import ConfigAudit, ConfigState, FilterEntry, Message, MessageGroup, Suggestion
+from app.models import ConfigAudit, EvalResult, FilterEntry, Message, MessageGroup, Suggestion
 from app.models.enums import GroupMatch, UserRole
-from app.pipeline.classify import ClassificationPolicy, classify_threads
+from app.pipeline.classify import ClassificationPolicy
 from tests.api_utils import sign_in
 from tests.test_annotation_confirmations import confirm, new_annotation
-from tests.test_classify import VALID, Recorder, classification, prepare, quote
+from tests.test_classify import VALID, Recorder, classification, classify_local, prepare, quote
 from tests.test_suggestions import accept, batch, listed, mine, state
 from tests.test_threads import at, msg
 
@@ -111,7 +111,7 @@ def test_evaluate_compare_activate_and_roll_back(held_out: TestClient) -> None:
     assert finished["effective_config_id"] == candidate["id"]
     baseline = job(admin, evaluate(admin, "active")["id"])
     assert baseline["effective_config_id"] == original["id"]
-    assert baseline["example_set_version_id"] == candidate["example_set_version_id"]
+    assert "example_set_version_id" not in baseline.keys() | candidate.keys()
 
     result = ok(admin.get("/api/evaluations/comparison"))
     assert result["candidate"]["id"] == candidate["id"]
@@ -151,6 +151,43 @@ def test_evaluate_compare_activate_and_roll_back(held_out: TestClient) -> None:
     assert [e["active"] for e in trend["evaluations"]] == [False, True]
 
 
+@pytest.mark.parametrize("legacy", ["active", "candidate"])
+def test_single_line_evaluations_remain_visible_but_cannot_authorize_activation(
+    held_out: TestClient, db_session: Session, legacy: str
+) -> None:
+    admin = held_out
+    original = state(admin)["active"]
+    make_candidate(admin)
+    runs = {
+        target: job(admin, evaluate(admin, target)["id"])["eval_run_id"]
+        for target in ("active", "candidate")
+    }
+    # Simulate a stored score from before both workflow outputs were recorded.
+    old = db_session.scalars(
+        select(EvalResult).where(EvalResult.eval_run_id == runs[legacy])
+    ).first()
+    assert old is not None
+    old.predictions = None
+    db_session.flush()
+    comparison = ok(admin.get("/api/evaluations/comparison"))
+    assert comparison["baseline"]["id"] == runs["active"]
+    assert comparison["proposed"]["id"] == runs["candidate"]
+    assert comparison["gate"]["reasons"] == ["workflow_predictions_missing"]
+    refused = admin.post(
+        "/api/configs/activate",
+        json={
+            "baseline_run_id": runs["active"],
+            "candidate_run_id": runs["candidate"],
+            "signature": "Reviewed the stored scores",
+        },
+    )
+    assert error_code(refused, 409) == "not_comparable"
+    assert state(admin)["active"]["id"] == original["id"]
+
+    job(admin, evaluate(admin, legacy)["id"])
+    assert ok(admin.get("/api/evaluations/comparison"))["gate"]["comparable"]
+
+
 def test_cancel_stops_a_waiting_job_and_abandoned_jobs_fail(
     held_out: TestClient, runner: Runner, db_session: Session
 ) -> None:
@@ -176,7 +213,7 @@ def test_reprocess_proposals_are_applied_or_discarded(
     first, second = prepare(
         db_session, quote(), msg("<q2@x>", at(3, 10), body_text="Quote for 30 seats please.")
     )
-    classify_threads(
+    classify_local(
         db_session, [first, second], client=Recorder(VALID, VALID), policy=ClassificationPolicy()
     )
     classification(db_session, first).locked_fields = ["summary_en"]
@@ -213,32 +250,11 @@ def test_reprocess_proposals_are_applied_or_discarded(
     assert ok(admin.get("/api/reprocess/proposals", params={"status": "applied"}))["total"] == 1
 
 
-def test_disabling_an_example_changes_only_the_candidate(
-    admin: TestClient, db_session: Session
-) -> None:
-    confirm(admin, new_annotation(admin, db_session, key="sample"), "train")
-    (sample,) = ok(admin.get("/api/examples"))["items"]
-    assert (sample["in_active"], sample["in_candidate"]) == (False, True)
-    candidate = state(admin)["candidate"]
-    db_state = db_session.get_one(ConfigState, 1)
-    db_state.active_id, db_state.candidate_id = candidate["id"], None
-    db_session.flush()
-
-    disabled = ok(admin.post(f"/api/examples/{sample['id']}/disable"))
-    assert disabled["disabled_at"] and disabled["disabled_by_id"]
-    (listed_row,) = ok(admin.get("/api/examples", params={"enabled": False}))["items"]
-    assert (listed_row["in_active"], listed_row["in_candidate"]) == (True, False)
-    assert ok(admin.get("/api/examples", params={"enabled": True}))["items"] == []
-    assert state(admin)["active"]["id"] == candidate["id"]
-    assert state(admin)["candidate"] is not None
-    assert ok(admin.post(f"/api/examples/{sample['id']}/disable"))["id"] == sample["id"]
-
-    enabled = ok(admin.post(f"/api/examples/{sample['id']}/enable"))
-    assert enabled["disabled_at"] is None
-    assert state(admin)["candidate"] is None
-    assert ok(admin.get("/api/examples", params={"category": "demo"}))["total"] == 1
-    assert ok(admin.get("/api/examples", params={"category": "inquiry"}))["total"] == 0
-    assert admin.post("/api/examples/999999999/disable").status_code == 404
+def test_library_endpoints_are_removed(admin: TestClient) -> None:
+    assert admin.get("/api/examples").status_code == 404
+    assert admin.get("/api/example-sets/1").status_code == 404
+    for action in ("enable", "disable"):
+        assert admin.post(f"/api/examples/1/{action}").status_code == 404
 
 
 def test_revoking_removes_only_the_entry_the_acceptance_created(
@@ -307,9 +323,7 @@ def test_discard_clears_the_candidate_and_is_audited(
     assert ok(admin.get("/api/configs/history"))["entries"][0]["action"] == "discard"
 
 
-def test_discard_takes_back_settings_rules_and_examples(
-    admin: TestClient, db_session: Session
-) -> None:
+def test_discard_takes_back_settings_and_rules(admin: TestClient, db_session: Session) -> None:
     original = state(admin)["active"]
     batch(admin, db_session)
     mine(admin)
@@ -323,7 +337,6 @@ def test_discard_takes_back_settings_rules_and_examples(
     ok(admin.put("/api/settings/priorities/inquiry", json={"priority": "high"}))
     group = {"address": "billing@example.com", "name": "Billing"}
     ok(admin.post("/api/settings/groups", json=group), 201)
-    assert ok(admin.get("/api/examples", params={"enabled": True}))["total"] > 0
 
     result = ok(admin.post("/api/configs/discard"))
     assert (result["active"]["id"], result["unresolved"]) == (original["id"], [])
@@ -332,7 +345,6 @@ def test_discard_takes_back_settings_rules_and_examples(
     assert state(admin)["candidate"] is None
     assert all(g["address"] != group["address"] for g in ok(admin.get("/api/settings/groups")))
     assert {r["status"] for r in listed(admin, "category_hint")} == {"revoked"}
-    assert ok(admin.get("/api/examples", params={"enabled": True}))["total"] == 0
 
 
 def test_discard_disables_a_group_in_use_and_reports_it(
@@ -368,7 +380,6 @@ def test_viewers_cannot_read_or_act(api: TestClient, db_session: Session, runner
         "/api/metrics/trend",
         "/api/metrics/operations",
         "/api/configs/history",
-        "/api/examples",
         "/api/suggestions",
     ):
         assert api.get(path).status_code == 403, path
@@ -380,8 +391,6 @@ def test_viewers_cannot_read_or_act(api: TestClient, db_session: Session, runner
         ("/api/reprocess/proposals/1/apply", None),
         ("/api/reprocess/proposals/1/discard", None),
         ("/api/configs/discard", None),
-        ("/api/examples/1/disable", None),
-        ("/api/examples/1/enable", None),
         ("/api/suggestions/1/revoke", None),
     ]:
         assert api.post(path, json=body).status_code == 403, path

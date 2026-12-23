@@ -79,11 +79,11 @@ def test_snapshot_changes_match_records_by_id_and_compare_lists_whole() -> None:
             {"id": 3, "address": "new@example.com", "enabled": True},
         ],
         "filters": {"blocked_domains": ["a.example", "b.example"]},
-        "embedding": {"model": "e5"},
+        "evaluation": {"model": "e5"},
     }
     assert snapshot_changes(before, before) == []
     assert snapshot_changes(before, after) == [
-        Change(("embedding",), "added", after={"model": "e5"}),
+        Change(("evaluation",), "added", after={"model": "e5"}),
         Change(
             ("filters", "blocked_domains"), "changed", ["a.example"], ["a.example", "b.example"]
         ),
@@ -108,7 +108,8 @@ def test_snapshot_changes_match_records_by_id_and_compare_lists_whole() -> None:
 def test_diff_shows_candidate_settings_against_active(admin: TestClient) -> None:
     clean = diff(admin)
     assert clean["base"] == clean["target"]
-    assert (clean["changes"], clean["examples_added"], clean["examples_kept"]) == ([], [], 0)
+    assert clean["changes"] == []
+    assert set(clean) == {"base", "target", "changes"}
 
     response = admin.post(
         "/api/settings/filters",
@@ -135,30 +136,13 @@ def test_diff_shows_candidate_settings_against_active(admin: TestClient) -> None
     ] == "removed"
 
 
-def test_diff_lists_example_changes_without_withdrawn_text(
-    admin: TestClient, db_session: Session
-) -> None:
+def test_training_does_not_create_a_candidate(admin: TestClient, db_session: Session) -> None:
+    before = diff(admin)
     annotation = new_annotation(admin, db_session)
     confirm(admin, annotation, "train")
-    with_example = diff(admin)
-    assert with_example["changes"] == [
-        {
-            "path": ["example_set_version_id"],
-            "kind": "changed",
-            "before": None,
-            "after": with_example["target"]["example_set_version_id"],
-        }
-    ]
-    (added,) = with_example["examples_added"]
-    assert added["example"]["id"] == added["example_id"]
-    assert added["example"]["category"] == "demo"
-    assert (with_example["examples_removed"], with_example["examples_kept"]) == ([], 0)
-
-    response = admin.post(f"/api/annotations/{annotation['id']}/unconfirm")
-    assert response.status_code == 200, response.text
-    later = diff(admin, base_id=with_example["target"]["id"])
-    assert later["examples_removed"] == [{"example_id": added["example_id"], "example": None}]
-    assert later["examples_added"] == []
+    assert diff(admin) == before
+    assert admin.post(f"/api/annotations/{annotation['id']}/unconfirm").status_code == 200
+    assert diff(admin) == before
 
 
 def test_diff_unknown_configs(admin: TestClient) -> None:

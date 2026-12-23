@@ -1,4 +1,4 @@
-"""Deterministic mining from confirmed example-purpose corrections, never held-out labels."""
+"""Deterministic mining from confirmed training corrections, never held-out labels."""
 
 import copy
 import re
@@ -15,7 +15,6 @@ from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
 from app.learning.annotations import conflict
 from app.learning.configs import config_hash, ensure_active, save_snapshot, working_snapshot
-from app.learning.examples import eligible_query
 from app.learning.isolation import lock_confirmation_changes
 from app.learning.redaction import RedactionPolicy, readable
 from app.learning.suggestion_rules import apply_rule
@@ -24,7 +23,6 @@ from app.models import (
     AnnotationConfirmation,
     Category,
     ConfigState,
-    EffectiveConfig,
     FilterEntry,
     Message,
     Suggestion,
@@ -60,8 +58,7 @@ def _tail(old: Any, new: Any, policy: RedactionPolicy) -> str | None:
     literal = tail.splitlines()[0].strip()
     if not 12 <= len(literal) <= 200 or literal != readable(literal):
         return None
-    # Rules must match the literal source. Do not retain identifiers as rule text,
-    # even when masking was disabled for example generation.
+    # Rules must match the literal source. Do not retain identifiers as rule text.
     if policy.redact(literal) != literal:
         return None
     return literal
@@ -100,9 +97,6 @@ def collect_proposals(session: Session, settings: Settings, now: datetime) -> li
     )
     by_id = {m.id: m for m in messages}
     latest = {m.thread_id: m for m in messages}
-    examples: dict[int, int] = {}
-    for row in session.scalars(eligible_query().order_by("id")):
-        examples[row.confirmation_id] = row.id
     categories = {c.code: c.description_en for c in session.scalars(select(Category))}
     # A thread contributes one vote to a grouping, regardless of repeated annotations.
     votes: dict[tuple, dict[int, tuple[Any, dict]]] = defaultdict(dict)
@@ -126,7 +120,6 @@ def collect_proposals(session: Session, settings: Settings, now: datetime) -> li
             "annotation_id": annotation.id,
             "confirmation_id": confirmation.id,
             "thread_id": annotation.thread_id,
-            "example_id": examples.get(confirmation.id),
         }
         if annotation.field in {"is_marketing", "exclusion"}:
             label = None
@@ -257,7 +250,6 @@ def accept_suggestion(
         raise conflict("suggestion_evidence_stale")
     ensure_active(session, settings)
     state = session.get_one(ConfigState, 1)
-    previous = session.get_one(EffectiveConfig, state.candidate_id or state.active_id)
     payload = copy.deepcopy(row.payload)
     if rule is not None:
         payload["rule"] = rule
@@ -290,8 +282,6 @@ def accept_suggestion(
             row.filter_entry_id = entry.id
         session.flush()
     snapshot = working_snapshot(session, settings)
-    snapshot["example_set_version_id"] = previous.example_set_version_id
-    snapshot["embedding"] = previous.snapshot["embedding"]
     apply_rule(snapshot, row.kind, payload)
     candidate = save_snapshot(session, snapshot, user_id=user_id)
     state.candidate_id = candidate.id if candidate.id != state.active_id else None
@@ -354,7 +344,6 @@ def revoke_suggestion(
         raise conflict("suggestion_not_accepted")
     ensure_active(session, settings)
     state = session.get_one(ConfigState, 1)
-    previous = session.get_one(EffectiveConfig, state.candidate_id or state.active_id)
     if row.filter_entry_id is not None:
         entry = session.get(FilterEntry, row.filter_entry_id)
         if entry is not None:
@@ -366,8 +355,6 @@ def revoke_suggestion(
     row.revocation_note = note
     session.flush()
     snapshot = working_snapshot(session, settings)
-    snapshot["example_set_version_id"] = previous.example_set_version_id
-    snapshot["embedding"] = previous.snapshot["embedding"]
     candidate = save_snapshot(session, snapshot, user_id=user_id)
     state.candidate_id = candidate.id if candidate.id != state.active_id else None
     session.flush()

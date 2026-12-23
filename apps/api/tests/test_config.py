@@ -11,9 +11,6 @@ from app.models.enums import CategoryCode, Signal
 ENV_VARS = (
     "MAIL_SOURCE",
     "LLM_PROVIDER",
-    "CLASSIFIER_PROVIDER",
-    "TYPESAFE_API_KEY",
-    "TYPESAFE_BASE_URL",
     "EMAIL_SENDER",
     "AUTH_MODE",
     "DATABASE_URL",
@@ -57,8 +54,9 @@ ENV_VARS = (
     "BLOCKED_KEYWORDS",
     "CLEANING_RULES_FILE",
     "BODY_RETENTION_DAYS",
-    "EXAMPLE_RETENTION_DAYS",
     "EVAL_RETENTION_DAYS",
+    "EVAL_MAX_CHARS",
+    "EVAL_MAX_MESSAGES",
     "LOG_RETENTION_DAYS",
     "AUDIT_RETENTION_DAYS",
     "LLM_BASE_URL",
@@ -74,16 +72,6 @@ ENV_VARS = (
     "BATCH_CONCURRENCY",
     "PARSING_CASES_DIR",
     "LLM_PROMPT_FILE",
-    "EXAMPLE_RETRIEVAL_LIMIT",
-    "EXAMPLE_RETRIEVAL_MIN_SCORE",
-    "EXAMPLE_RETRIEVAL_PER_CATEGORY",
-    "EXAMPLE_RETRIEVAL_POOL",
-    "EMBEDDING_PROVIDER",
-    "EMBEDDING_BASE_URL",
-    "EMBEDDING_API_KEY",
-    "EMBEDDING_MODEL",
-    "EMBEDDING_TIMEOUT_SECONDS",
-    "EMBEDDING_INTERVAL_MINUTES",
     "EVAL_MIN_CASES_PER_CATEGORY",
     "EVAL_MACRO_F1_DROP",
     "EVAL_RECALL_DROP",
@@ -107,7 +95,6 @@ def test_defaults_use_local_implementations() -> None:
 
     assert settings.mail_source == "file"
     assert settings.llm_provider == "fake"
-    assert settings.classifier_provider == "fake"
     assert settings.email_sender == "file"
     assert settings.auth_mode == "dev"
     assert settings.database_url == (
@@ -149,13 +136,12 @@ def test_defaults_use_local_implementations() -> None:
     assert settings.allowed_senders == settings.blocked_senders == []
     assert settings.blocked_keywords == []
     assert settings.cleaning_rules_file is None
-    assert (settings.body_retention_days, settings.example_retention_days) == (90, 90)
+    assert settings.body_retention_days == 90
+    assert (settings.eval_max_chars, settings.eval_max_messages) == (2000, 3)
     assert (settings.eval_retention_days, settings.log_retention_days) == (180, 365)
     assert settings.audit_retention_days == 730
     assert settings.llm_base_url == "https://api.deepseek.com"
     assert settings.llm_api_key is None
-    assert settings.typesafe_api_key is None
-    assert settings.typesafe_base_url == "https://api.typesafe.ai"
     assert settings.llm_model == "deepseek-chat"
     assert settings.llm_region == ""
     assert settings.llm_timeout_seconds == 30.0
@@ -206,7 +192,6 @@ def test_switches_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None
     [
         ("MAIL_SOURCE", "imap"),
         ("LLM_PROVIDER", "anthropic"),
-        ("CLASSIFIER_PROVIDER", "openai"),
         ("EMAIL_SENDER", "smtp"),
         ("AUTH_MODE", "none"),
     ],
@@ -472,13 +457,11 @@ def test_batch_limits_are_bounded(monkeypatch: pytest.MonkeyPatch, name: str, va
 
 def test_empty_llm_api_key_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_API_KEY", " ")
-    monkeypatch.setenv("TYPESAFE_API_KEY", " ")
     monkeypatch.setenv("LLM_PROMPT_FILE", "")
 
     settings = make_settings()
 
     assert settings.llm_api_key is None
-    assert settings.typesafe_api_key is None
     assert settings.llm_prompt_file is None
 
 
@@ -486,7 +469,6 @@ def test_empty_llm_api_key_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     ("name", "value"),
     [
         ("LLM_BASE_URL", "api.deepseek.com"),
-        ("TYPESAFE_BASE_URL", "api.typesafe.ai"),
         ("CONSOLE_BASE_URL", "console.example.com"),
         ("LLM_MODEL", " "),
         ("LLM_TIMEOUT_SECONDS", "0"),

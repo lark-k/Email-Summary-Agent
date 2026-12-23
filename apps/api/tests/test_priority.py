@@ -12,7 +12,15 @@ from app.pipeline.priority import (
     prioritize_threads,
     raise_one,
 )
-from tests.test_classify import VALID, Recorder, all_threads, classification, prepare, quote
+from tests.test_classify import (
+    VALID,
+    Recorder,
+    all_threads,
+    classification,
+    prepare,
+    quote,
+    set_platform,
+)
 from tests.test_classify import run as classify
 from tests.test_threads import at, msg
 
@@ -138,14 +146,17 @@ class TestPrioritizeThreads:
         assert prioritize(db_session).changed == 1
         assert classification(db_session, thread_id).priority is Priority.LOW
 
-    def test_reclassification_moves_to_the_new_category_default(self, db_session: Session) -> None:
+    def test_reclassification_moves_to_the_new_category_default(
+        self, db_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         (thread_id,) = prepare(db_session, quote())
         set_default(db_session, "demo", Priority.HIGH)
         classify(db_session, Recorder(VALID))
         prioritize(db_session)
         prepare(db_session, msg("<f@x>", at(2, 12), in_reply_to="<q@x>", body_text="Demo?"))
 
-        classify(db_session, Recorder(VALID | {"category": "demo"}))
+        set_platform(monkeypatch, {"demo": 0.9, "quote_new": 0.1})
+        classify(db_session, Recorder(VALID))
         prioritize(db_session)
 
         assert classification(db_session, thread_id).priority is Priority.HIGH

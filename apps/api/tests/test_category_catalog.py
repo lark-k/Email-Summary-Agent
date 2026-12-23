@@ -7,9 +7,17 @@ from sqlalchemy.orm import Session
 from app.learning.catalog import offered_categories
 from app.llm.prompt import build_messages, load_prompt_rules
 from app.models import EffectiveConfig, EvalRun
-from app.pipeline.classify import ClassificationPolicy, classify_threads
+from app.pipeline.classify import ClassificationPolicy
 from tests.api_utils import sign_in
-from tests.test_classify import VALID, Recorder, classification, prepare, quote
+from tests.test_classify import (
+    VALID,
+    Recorder,
+    classification,
+    classify_local,
+    prepare,
+    quote,
+    set_platform,
+)
 
 RENEWAL = {
     "code": "renewal",
@@ -27,8 +35,9 @@ def admin(api: TestClient, db_session: Session) -> TestClient:
 
 
 def test_a_new_category_is_inactive_until_a_signed_activation(
-    admin: TestClient, db_session: Session
+    admin: TestClient, db_session: Session, monkeypatch
 ) -> None:
+    set_platform(monkeypatch, {"renewal": 0.9})
     original = ok(admin.get("/api/configs"))["active"]
     before = {item["code"]: item["id"] for item in ok(admin.get("/api/categories"))}
     created = ok(admin.post("/api/categories", json=RENEWAL), 201)
@@ -50,7 +59,7 @@ def test_a_new_category_is_inactive_until_a_signed_activation(
     (thread_id,) = prepare(db_session, quote())
     active = db_session.get(EffectiveConfig, configs["active"]["id"])
     refused = {**VALID, "category": "renewal"}
-    classify_threads(
+    classify_local(
         db_session,
         [thread_id],
         client=Recorder(refused, refused),
@@ -68,7 +77,7 @@ def test_a_new_category_is_inactive_until_a_signed_activation(
 
     (renewal_id,) = prepare(db_session, quote(rfc_message_id="<renewal@x>"))
     model = Recorder(refused)
-    classify_threads(db_session, [renewal_id], client=model, policy=ClassificationPolicy())
+    classify_local(db_session, [renewal_id], client=model, policy=ClassificationPolicy())
     assert classification(db_session, renewal_id).category_id == created["id"]
     (request,) = model.requests
     prompt = build_messages(request, load_prompt_rules())
@@ -88,18 +97,19 @@ def test_a_new_category_is_inactive_until_a_signed_activation(
     assert "renewal" not in _daily_codes(admin)
     assert ok(admin.get(f"/api/threads/{renewal_id}"))["category"] == "renewal"
     (new_id,) = prepare(db_session, quote(rfc_message_id="<after-rollback@x>"))
-    classify_threads(
+    classify_local(
         db_session, [new_id], client=Recorder(refused, refused), policy=ClassificationPolicy()
     )
     assert classification(db_session, new_id).category.code == "unclassified"
 
 
 def test_archive_waits_for_activation_and_keeps_the_old_result(
-    admin: TestClient, db_session: Session
+    admin: TestClient, db_session: Session, monkeypatch
 ) -> None:
+    set_platform(monkeypatch, {"demo": 0.9})
     original = ok(admin.get("/api/configs"))["active"]
     (thread_id,) = prepare(db_session, quote())
-    classify_threads(
+    classify_local(
         db_session,
         [thread_id],
         client=Recorder({**VALID, "category": "demo"}),
@@ -187,12 +197,11 @@ def _activate(api: TestClient, session: Session, active_id: int, candidate_id: i
 
 def _runs(session: Session, active_id: int, candidate_id: int) -> tuple[EvalRun, EvalRun]:
     shared = {
-        "example_set_version_id": None,
         "macro_f1": 1.0,
         "parsing_pass_rate": 1.0,
         "recall": {"quote_new": 1.0},
         "confusion": {},
-        "case_count": 1,
+        "case_count": 0,  # These fixed gate metrics have no stored case rows.
     }
     baseline = EvalRun(effective_config_id=active_id, ad_false_kill_rate=0.0, **shared)
     proposed = EvalRun(effective_config_id=candidate_id, ad_false_kill_rate=0.0, **shared)

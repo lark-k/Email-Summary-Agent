@@ -227,7 +227,6 @@ class ClassificationDetail(BaseModel):
     locked_fields: list[str]
     effective_config_hash: str | None
     effective_config_id: int | None
-    examples_used: list[dict[str, Any]]
     updated_at: datetime
 
 
@@ -410,7 +409,6 @@ def list_threads(
     unclassified = _unclassified(session)
     names = _customer_names(session, threads)
     score_codes = _score_codes(session, access)
-    # On the unfiltered list, evaluate example disagreements only for this page.
     pending_ids = set()
     if needs_review is None and threads:
         reviews = ReviewSet(session, unclassified.id, Thread.id.in_([t.id for t in threads]))
