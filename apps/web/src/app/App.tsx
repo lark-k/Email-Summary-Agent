@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { RouterProvider, createBrowserRouter } from 'react-router';
 
 import type { ErrorReporter } from '@/api/queryClient';
@@ -18,7 +19,7 @@ export function App() {
   return (
     <Providers queryClient={queryClient}>
       <ErrorNotifier register={registerReporter} />
-      <RouterProvider router={router} />
+      <RouterProvider router={router} flushSync={(update) => void flushSync(update)} />
     </Providers>
   );
 }

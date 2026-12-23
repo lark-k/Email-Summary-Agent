@@ -21,7 +21,14 @@ from app.learning.grouping_v1 import (
     normalize_body,
     template_signature,
 )
-from app.models import Annotation, AnnotationConfirmation, Message, Thread
+from app.models import (
+    Annotation,
+    AnnotationConfirmation,
+    DatasetFingerprint,
+    DatasetGroup,
+    Message,
+    Thread,
+)
 from app.models.enums import SenderKind
 
 __all__ = [
@@ -36,6 +43,7 @@ __all__ = [
     "input_fingerprints",
     "invalidate_confirmations",
     "lock_confirmation_changes",
+    "held_out_threads",
 ]
 
 Purpose = Literal["train", "eval"]
@@ -50,6 +58,20 @@ def lock_confirmation_changes(session: Session) -> None:
 
     lock_configs(session)
     session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _LOCK_KEY})
+
+
+def held_out_threads():
+    """Also protect prior inputs after a confirmation is withdrawn or its thread is merged."""
+    return (
+        select(DatasetFingerprint.thread_id)
+        .join(DatasetGroup, DatasetGroup.id == DatasetFingerprint.group_id)
+        .where(DatasetGroup.purpose == "eval")
+        .union_all(
+            select(Annotation.thread_id)
+            .join(AnnotationConfirmation, AnnotationConfirmation.annotation_id == Annotation.id)
+            .where(AnnotationConfirmation.purpose == "eval")
+        )
+    )
 
 
 def default_purpose(category: str, split_key: str) -> Purpose:

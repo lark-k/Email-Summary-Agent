@@ -1,6 +1,7 @@
 import { Drawer, Spin, Tag } from 'antd';
 import dayjs from 'dayjs';
 import { ArrowUpRight, ChevronRight, Info } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
@@ -14,12 +15,12 @@ import styles from './Datasets.module.css';
 
 type Category = (code: string) => string;
 
-function Decision({
+export function Decision({
   item,
   line,
   category,
 }: {
-  item: DatasetThread;
+  item: Pick<DatasetThread, 'category' | 'platform_name' | 'platform_name_zh'>;
   line: BusinessLine;
   category: Category;
 }) {
@@ -105,13 +106,14 @@ export function DatasetTable({ items, filters, category, selected }: TableProps)
 }
 
 interface DrawerProps {
+  context?: ReactNode;
   threadId?: number;
   line: BusinessLine;
   onClose: () => void;
   category: Category;
 }
 
-export function DetailDrawer({ threadId, line, onClose, category }: DrawerProps) {
+export function DetailDrawer({ threadId, line, onClose, category, context }: DrawerProps) {
   const { t } = useTranslation();
   const admin = useIsAdmin();
   const query = useDatasetDetail(line, threadId);
@@ -138,6 +140,7 @@ export function DetailDrawer({ threadId, line, onClose, category }: DrawerProps)
         )
       }
     >
+      {context}
       {query.error && <LoadError error={query.error} retry={query.refetch} />}
       {query.isPending && <Spin />}
       {item && (

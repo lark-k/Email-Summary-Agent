@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.digest.periods import business_date, weekly_window
 from app.learning.annotations import conflict
+from app.learning.isolation import held_out_threads
+from app.learning.restrictions import Restrictions
 from app.models import (
     Annotation,
     AnnotationConfirmation,
@@ -103,6 +105,7 @@ def annotation_jsonl(session: Session) -> str:
             Annotation.purpose == "train",
             AnnotationConfirmation.active,
             DatasetGroup.purpose == "train",
+            Annotation.thread_id.not_in(held_out_threads()),
         )
         .order_by(Annotation.id)
     ).all()
@@ -115,16 +118,19 @@ def annotation_jsonl(session: Session) -> str:
             select(Thread)
             .where(Thread.id.in_(thread_ids))
             .options(
-                selectinload(Thread.messages),
+                selectinload(Thread.messages).selectinload(Message.exclusion),
+                selectinload(Thread.messages).selectinload(Message.group_links),
                 selectinload(Thread.classification).selectinload(Classification.category),
             )
         )
     }
+    restrictions = Restrictions.load(session)
     lines = [
-        json.dumps(_export_row(row, threads.get(row.thread_id), group), ensure_ascii=False)
+        json.dumps(_export_row(row, threads[row.thread_id], group), ensure_ascii=False)
         for row, group in rows
+        if row.thread_id in threads and not restrictions.blocks(threads[row.thread_id])
     ]
-    return "\n".join(lines) + "\n"
+    return "".join(line + "\n" for line in lines)
 
 
 def export_parsing_case(session: Session, annotation_id: int, directory: Path) -> str:
@@ -186,7 +192,10 @@ def _export_row(row: Annotation, thread: Thread | None, group: DatasetGroup) -> 
         customer = [
             message.cleaned_body or ""
             for message in sorted(thread.messages, key=lambda item: (item.internal_date, item.id))
-            if message.sender_kind == SenderKind.CUSTOMER and message.cleaned_body
+            if message.sender_kind == SenderKind.CUSTOMER
+            and message.cleaned_body
+            and message.exclusion is None
+            and message.bodies_expired_at is None
         ]
     return {
         **(

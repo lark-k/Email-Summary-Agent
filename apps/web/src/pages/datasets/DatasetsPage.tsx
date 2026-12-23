@@ -1,5 +1,5 @@
 import { Button, Empty, Input, Pagination, Select, Spin, Tag } from 'antd';
-import { RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { Download, GitCompareArrows, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
@@ -26,6 +26,8 @@ import {
   useDisplay,
 } from './datasetState';
 import { DatasetTable, DetailDrawer } from './DatasetThreads';
+import { TrainingPage } from './TrainingPage';
+import { trainingUrl } from './trainingState';
 import { LineSwitch, LoadError, SplitBar } from './shared';
 import styles from './Datasets.module.css';
 
@@ -87,6 +89,16 @@ function ReportFilters({
 }
 
 export default function DatasetsPage() {
+  const admin = useIsAdmin();
+  const [params] = useSearchParams();
+  const view = params.get('view');
+  if (admin && (view === 'exports' || view === 'disagreements')) {
+    return <TrainingPage view={view} />;
+  }
+  return <ConversationList />;
+}
+
+function ConversationList() {
   const { t } = useTranslation();
   const admin = useIsAdmin();
   const [params] = useSearchParams();
@@ -132,7 +144,29 @@ export default function DatasetsPage() {
       <PageHeader
         title={t('nav.datasets')}
         description={t(admin ? 'datasets.description' : 'datasets.assigned')}
-        extra={<DatasetStatsButton line={line} />}
+        extra={
+          <>
+            {admin && (
+              <>
+                <Button
+                  icon={<GitCompareArrows size={16} />}
+                  onClick={() =>
+                    navigate(trainingUrl({ business_line: line, view: 'disagreements' }))
+                  }
+                >
+                  {t('training.disagreements')}
+                </Button>
+                <Button
+                  icon={<Download size={16} />}
+                  onClick={() => navigate(trainingUrl({ business_line: line, view: 'exports' }))}
+                >
+                  {t('training.exports')}
+                </Button>
+              </>
+            )}
+            <DatasetStatsButton line={line} />
+          </>
+        }
       />
       <Panel index={0} className={styles.panel} data-fill-viewport>
         <div className={styles.toolbar}>
@@ -144,6 +178,7 @@ export default function DatasetsPage() {
                   business_line,
                   dataset: dataset === 'isolated' ? 'train' : dataset,
                 }),
+                { flushSync: true },
               )
             }
           />

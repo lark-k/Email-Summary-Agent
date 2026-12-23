@@ -93,7 +93,7 @@ export interface DatasetDetail extends DatasetThread {
 const root = '/api/datasets';
 
 // A reassignment can revoke access while the list or detail is open.
-function useScope() {
+export function useDatasetScope() {
   const me = useMe().data;
   return {
     prefix: [...annotationKeys.datasets, me?.id, me?.role],
@@ -102,7 +102,7 @@ function useScope() {
 }
 
 export function useDatasetSummary(business_line: BusinessLine) {
-  const { prefix, refresh } = useScope();
+  const { prefix, refresh } = useDatasetScope();
   return useQuery({
     ...refresh,
     queryKey: [...prefix, 'summary', business_line],
@@ -112,7 +112,7 @@ export function useDatasetSummary(business_line: BusinessLine) {
 }
 
 export function useDatasetThreads(filters: Filters) {
-  const { prefix, refresh } = useScope();
+  const { prefix, refresh } = useDatasetScope();
   return useQuery({
     ...refresh,
     queryKey: [...prefix, 'threads', filters],
@@ -125,7 +125,7 @@ export function useDatasetThreads(filters: Filters) {
 }
 
 export function useDatasetDetail(business_line: BusinessLine, threadId: number | undefined) {
-  const { prefix, refresh } = useScope();
+  const { prefix, refresh } = useDatasetScope();
   return useQuery({
     ...refresh,
     enabled: threadId !== undefined,

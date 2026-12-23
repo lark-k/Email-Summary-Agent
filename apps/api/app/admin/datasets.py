@@ -135,6 +135,15 @@ def _score_filter(query, c, line, dataset, run_id, result, expected, predicted):
     return query
 
 
+def search_threads(query, c, q: str):
+    if text := q.strip():
+        number = text.removeprefix("#")
+        if number.isdecimal() and int(number) < 2**63:
+            return query.where(c.thread_id == int(number))
+        return query.where(c.subject.icontains(text, autoescape=True))
+    return query
+
+
 @router.get("/threads")
 def threads(
     session: DbSession,
@@ -161,12 +170,7 @@ def threads(
         query = query.where(c.review_status == review_status)
     if usable is not None:
         query = query.where((c.availability == "available") == usable)
-    if text := q.strip():
-        number = text.removeprefix("#")
-        if number.isdecimal() and int(number) < 2**63:
-            query = query.where(c.thread_id == int(number))
-        else:
-            query = query.where(c.subject.icontains(text, autoescape=True))
+    query = search_threads(query, c, q)
     query = _score_filter(query, c, business_line, dataset, run_id, result, expected, predicted)
     total = count_rows(session, query)
     page = paging.apply(query.order_by(c.last_at.desc().nullslast(), c.thread_id.desc()))
