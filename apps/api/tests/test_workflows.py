@@ -113,6 +113,79 @@ def tasks(session):
     return list(session.scalars(select(LicenseTask)))
 
 
+def test_live_model_results_do_not_label_an_incoming_thread_or_change_a_human_vote(
+    api, db_session, active, models
+):
+    sign_in(api, db_session)
+    models.platform, models.automatic = "inquiry", False
+    (tid,) = prepare(db_session, quote())
+    run(db_session, active)
+    queue = "/api/annotations/threads"
+    detail = f"{queue}/{tid}"
+    current = api.get(queue).json()
+    assert current["result_counts"] == {"unlabeled": 1, "platform": 0, "license": 0, "disputed": 0}
+    assert current["items"][0]["business_line"] is None
+    assert current["items"][0]["review_status"] == "unlabeled"
+    predictions = api.get(detail).json()["predictions"]
+    assert predictions["platform"]["code"] == "inquiry"
+    assert predictions["platform"]["unit"] == "probability"
+    assert predictions["platform"]["scores"]["inquiry"] == 0.8
+    assert predictions["license"] == {
+        "code": "trial",
+        "unit": "decision",
+        "scores": {k: 1.4 if k == "trial" else -1.1 for k in LICENSE_LABELS},
+    }
+    assert thread_detail(db_session, tid).category == "free_trial_new"
+    path = f"/api/threads/{tid}/annotations"
+    label = {
+        "stage": "classification",
+        "field": "business_label",
+        "value": "reset",
+        "is_license": True,
+        "reason": "Human decision",
+    }
+    api.post(path, json=label).raise_for_status()
+    models.platform, models.automatic, models.license = "demo", True, "unclassified"
+    prepare(db_session, reply("<later@x>", at(3, 10), "<q@x>", body_text="Book a demo."))
+    assert api.get(detail).json()["predictions"] == {"platform": None, "license": None}
+    run(db_session, active)
+    assert api.get(detail).json()["predictions"]["platform"]["code"] == "demo"
+    assert api.get(queue).json()["result_counts"]["license"] == 1
+    (vote,) = api.get(path, params={"view": "labels"}).json()["items"]
+    assert vote["new_value"] == "reset" and vote["reason"] == "Human decision"
+
+
+def test_legacy_license_review_exposes_only_original_suggestion(api, db_session, active):
+    sign_in(api, db_session)
+    (tid,) = prepare(db_session, quote())
+    details = {
+        "provider": "f94",
+        "code": "reset",
+        "reviewed": True,
+        "suggested": "trial",
+        "agent": {"private": "internal"},
+        "scores": {"trial": -2.4, "unknown": 0},
+    }
+    db_session.add(
+        LicenseDecision(
+            thread_id=tid,
+            message_id=db_session.scalar(select(Message.id).where(Message.thread_id == tid)),
+            effective_config_id=active.id,
+            status="pending",
+            intent="reset",
+            details=details,
+        )
+    )
+    db_session.flush()
+    response = api.get(f"/api/annotations/threads/{tid}")
+    assert response.json()["predictions"]["license"] == {
+        "code": "trial",
+        "scores": {"trial": -2.4},
+        "unit": "decision",
+    }
+    assert "private" not in response.text
+
+
 def test_prediction_history_survives_coordination_followup_and_correction(
     api, db_session, active, models
 ):

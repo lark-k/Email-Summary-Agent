@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   annotationKeys,
   LABEL_PAGE_SIZE,
+  type LabelConversation,
   type ReviewStatus,
   type BusinessLine,
   type ResultCounts,
@@ -46,15 +47,9 @@ export interface Label {
   reason: string;
 }
 
-interface AssignmentDetail extends Assignment {
+interface AssignmentDetail extends Assignment, LabelConversation {
   mine: Label | null;
   categories: { code: string; name: string; name_zh: string }[];
-  messages: {
-    id: number;
-    internal_date: string;
-    sender_kind: 'customer' | 'internal' | null;
-    cleaned_body: string | null;
-  }[];
 }
 
 export interface Filters {
@@ -83,14 +78,18 @@ const keys = [...annotationKeys.all, 'assignments'] as const;
 // Newly transferred tasks must disappear on refocus, including any open mail.
 const refresh = { staleTime: 0, gcTime: 0, refetchInterval: 15_000, refetchOnWindowFocus: true };
 
-export function useAssignments(filters: Filters, page: number) {
+export function useAssignments(
+  filters: Filters,
+  page: number,
+  position?: { order: 'assigned'; anchor?: number | 'next' },
+) {
   const me = useMe().data;
   return useQuery({
     ...refresh,
-    queryKey: [...keys, me?.id, me?.role, filters, page],
+    queryKey: [...keys, me?.id, me?.role, filters, page, position],
     queryFn: ({ signal }) =>
       api.get<AssignmentPage>(root, {
-        query: { ...filters, page, page_size: LABEL_PAGE_SIZE },
+        query: { ...filters, ...position, page, page_size: LABEL_PAGE_SIZE },
         signal,
       }),
   });

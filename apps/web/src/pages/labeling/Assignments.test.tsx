@@ -67,6 +67,7 @@ function detail(row: Assignment) {
   return jsonResponse({
     ...row,
     categories: CATEGORIES,
+    predictions: { platform: null, license: null },
     messages: [
       {
         id: 10,
@@ -87,6 +88,93 @@ function selectOption(name: string) {
 }
 
 describe('personal labeling queue', () => {
+  it('steps across pages and restores the selected assignment and batch without storing its content', async () => {
+    const items = Array.from({ length: 9 }, (_, index) => ({
+      ...assigned,
+      id: 42 + index,
+      thread_id: 7 + index,
+      subject: 'Test subject ' + index,
+    }));
+    const requests: URL[] = [];
+    mockFetch({
+      ...session(),
+      [root]: (url) => {
+        requests.push(url);
+        const params = url.searchParams;
+        const number = params.get('anchor') === '50' ? 2 : Number(params.get('page'));
+        return jsonResponse({
+          ...page(items),
+          page: number,
+          items: items.slice((number - 1) * 8, number * 8),
+        });
+      },
+      [root + '/42']: () => detail(items[0]!),
+      [root + '/49']: () => detail(items[7]!),
+      [root + '/50']: () => detail(items[8]!),
+    });
+    const user = userEvent.setup();
+    const app = renderApp('/annotations?batch_id=4');
+    expect(await screen.findByText('Customer text 42')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /Test subject 7/ }));
+    expect(await screen.findByText('Customer text 49')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Customer text 50')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'Private draft');
+    expect(JSON.stringify(localStorage)).not.toMatch(
+      /Test subject|Customer text|Private draft|March/,
+    );
+    app.unmount();
+    renderApp('/annotations');
+    expect(await screen.findByText('Customer text 50')).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Reason' })).toHaveValue('');
+    const restored = requests.at(-1)!.searchParams;
+    expect(restored.get('order')).toBe('assigned');
+    expect(restored.get('batch_id')).toBe('4');
+    expect(restored.get('anchor')).toBe('50');
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(await screen.findByText('Customer text 49')).toBeVisible();
+    const resume = screen.getByRole('button', { name: 'Resume labeling' });
+    expect(resume).toBeEnabled();
+    await user.click(resume);
+    expect(await screen.findByText('Customer text 42')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Resume labeling' })).toBeDisabled();
+  });
+
+  it('sends only the chosen License label and reason and allows completion without a model', async () => {
+    const posts: unknown[] = [];
+    let task = assigned;
+    mockFetch({
+      ...session(),
+      [root]: () => jsonResponse(page([task])),
+      [root + '/42']: () => detail(task),
+      [root + '/42/label']: (_url, init) => {
+        posts.push(JSON.parse(String(init.body)));
+        task = { ...task, labeled: true, review_status: 'labeled', business_line: 'license' };
+        return jsonResponse(task);
+      },
+    });
+    const user = userEvent.setup();
+    renderApp('/annotations');
+    await user.click(await screen.findByRole('button', { name: 'Model suggestions' }));
+    expect(screen.getAllByText('No prediction')).toHaveLength(2);
+    await user.click(screen.getByRole('radio', { name: 'Yes' }));
+    await user.click(screen.getByRole('radio', { name: 'Activation failure' }));
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'The key would not activate.');
+    await user.click(screen.getByRole('button', { name: 'Submit label' }));
+    expect(await screen.findByText('All tasks complete')).toBeVisible();
+    expect(posts).toEqual([
+      {
+        stage: 'classification',
+        field: 'business_label',
+        is_license: true,
+        value: 'activation',
+        reason: 'The key would not activate.',
+      },
+    ]);
+  });
+
   it('redirects restricted routes, submits through the assignment and resumes the next task', async () => {
     let rows = [assigned, other];
     const posts: unknown[] = [];

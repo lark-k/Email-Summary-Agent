@@ -171,7 +171,8 @@ Run `alembic upgrade head` before assigning the `annotator` role. Administrators
 | `POST /api/annotations/assignments` | Admins send up to 100 thread IDs and up to 20 assignee IDs. Omit both batch fields for automatic naming, set `batch` for a custom name or set `batch_id` to append. Returns the new task IDs and the batch ID and name. |
 | `PATCH /api/annotations/assignments/batches/{id}` | Admins send `{"name":"March review"}` to rename the batch. Task IDs and progress stay the same. |
 | `GET /api/annotations/assignments` | Lists active tasks and available batches. Filter by `business_line`, `status`, `batch_id` or `batch` (name). Admins can also filter by `assignee_id`. Annotators see only their own tasks. |
-| `GET /api/annotations/assignments/{id}` | The assigned annotator receives the subject, cleaned text of retained messages, label options and their own current choice. |
+| `GET /api/annotations/threads/{id}` | Admins receive the subject, retained messages with cleaned text and sender names, and model suggestions for the latest retained customer message. |
+| `GET /api/annotations/assignments/{id}` | The assigned annotator receives the subject, retained messages with cleaned text and sender roles, model suggestions, label options and their own current choice. |
 | `POST /api/annotations/assignments/{id}/label` | The assigned annotator submits a business label using the format below. A batch can contain both Platform and License results. |
 | `POST /api/annotations/assignments/reassign` | Admins send `assignment_ids` and a new `assignee_id`. The previous grants end and prior votes retain their authors. The new tasks start unfinished. A duplicate or stale transfer rejects the whole request. |
 
@@ -186,6 +187,10 @@ The server suggests a name using the business date and the next daily sequence n
 Both list endpoints accept `business_line=platform` or `business_line=license` as a filter on the current human decision. Each returns `result_counts` for the entire filtered set, grouped into `unlabeled`, `platform`, `license` and `disputed`. The conversation picker counts threads. The assignment list counts tasks, which stay unlabeled until their assignee submits a label. Unlabeled and disputed entries have a null `business_line`.
 
 The list reports `total`, `labeled`, `reviewed`, `next_assignment_id` and `next_thread_id` across the filtered set, independent of pagination. Both next IDs are null when no unfinished tasks remain. A previous vote on the same thread can prefill a new task. Each task needs an explicit submission to count toward progress. Repeating the same choice and reason reuses the active vote. Review status follows the shared decision after submission. One reviewed conversation with two submitted assignments counts as two reviewed tasks for the administrator and one for each annotator.
+
+The default task order puts unfinished work first. Use `order=assigned` for a stable sequence across submissions. In that order, `anchor=next` opens the page containing the first unfinished task. A numeric `anchor` opens the page containing that assignment ID. If the ID is outside the current user's filtered assignments, the server falls back to the next unfinished task or page one. Use the returned `page` for navigation.
+
+Both detail endpoints return `predictions.platform` and `predictions.license`. Each is null or contains the model's `code`, per-category `scores` and `unit` (`probability` or `decision`). Decision scores can be negative or greater than one. An absent score stays absent. The lookup uses live predictions for the latest retained customer message and supports stored per-workflow outputs on older conversations. It excludes evaluation runs, previews, coordinated labels and manual corrections. Only a human business label affects the labeling queue.
 
 ### Field annotations
 
