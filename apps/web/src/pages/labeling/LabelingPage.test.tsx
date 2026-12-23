@@ -57,7 +57,13 @@ function openPage(initial: AnnotationItem[] = [], role = 'admin') {
     '/api/categories': () => jsonResponse(CATEGORIES),
     '/api/annotations/threads': (url) => {
       const items = threads.filter((row) => row.subject.includes(url.searchParams.get('q') ?? ''));
-      return jsonResponse({ items, page: 1, page_size: 8, total: items.length });
+      return jsonResponse({
+        items,
+        page: 1,
+        page_size: 8,
+        total: items.length,
+        result_counts: { unlabeled: items.length, platform: 0, license: 0, disputed: 0 },
+      });
     },
     '/api/threads/7': () => jsonResponse(threadDetail()),
     '/api/threads/8': () => jsonResponse(threadDetail({ id: 8, subject: 'Another request' })),
@@ -102,6 +108,37 @@ function openPage(initial: AnnotationItem[] = [], role = 'admin') {
 }
 
 describe('manual labeling', () => {
+  it('clears incompatible filters when switching between pending and labeled conversations', async () => {
+    const { fetchMock } = openPage();
+    const user = userEvent.setup();
+    const lastQuery = () => {
+      const call = fetchMock.mock.calls
+        .filter(([url]) => String(url).startsWith('/api/annotations/threads'))
+        .at(-1);
+      return new URL(String(call?.[0]), 'http://localhost').searchParams;
+    };
+    const pick = async (filter: string, choice: string) => {
+      await user.click(screen.getByRole('combobox', { name: filter }));
+      await user.click(
+        await screen.findByText(
+          (value, element) =>
+            value === choice && !!element?.classList.contains('ant-select-item-option-content'),
+        ),
+      );
+    };
+    expect(await screen.findByRole('group', { name: 'Label results' })).toHaveTextContent(
+      'Unlabeled 2',
+    );
+    await pick('All statuses', 'Unlabeled');
+    await waitFor(() => expect(lastQuery().get('status')).toBe('unlabeled'));
+    await pick('Filter by label result', 'License');
+    await waitFor(() => expect(lastQuery().get('business_line')).toBe('license'));
+    expect(lastQuery().has('status')).toBe(false);
+    await pick('All statuses', 'Disputed');
+    await waitFor(() => expect(lastQuery().get('status')).toBe('disputed'));
+    expect(lastQuery().has('business_line')).toBe(false);
+  });
+
   it('opens the selected platform thread even when no customer timestamp exists', async () => {
     openPage();
     const user = userEvent.setup();

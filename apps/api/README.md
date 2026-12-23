@@ -119,6 +119,7 @@ Run `uvicorn app.main:app --reload` and check [health](http://127.0.0.1:8000/hea
 
 ```sh
 email-digest users add ada@example.com --role admin --name Ada
+email-digest users add sam@example.com --role annotator --name Sam
 email-digest users list
 ```
 
@@ -131,7 +132,7 @@ Use a company domain and an enabled user. Personal mail providers such as `gmail
 | `GET /api/users`, `POST /api/users/validate-email` | Admins list accounts or check company domain eligibility. |
 | `POST /api/users`, `PATCH /api/users/{user_id}` | Admins add or re-enable an account, or update selected fields. Use `?create_only=true` to reject duplicates. |
 
-The CLI equivalent of disabling a user is `email-digest users disable ada@example.com`. Disabling immediately ends sessions. An administrator cannot disable their own account or leave the system without an enabled administrator. Protected routes require a session. Admin-only operations reject viewers. Viewers need department scopes to see mail.
+The CLI equivalent of disabling a user is `email-digest users disable ada@example.com`. Disabling immediately ends sessions. An administrator cannot disable their own account or leave the system without an enabled administrator. Protected routes require a session. Viewers need department scopes to see mail. Annotators can read their profile, change their language and work on their current assignments. Department membership gives an annotator no additional access.
 
 ### Console read endpoints
 
@@ -160,6 +161,31 @@ The following operations require an administrator. Paged lists accept `page` and
 | `PUT /api/threads/{thread_id}/license` | Resolve a pending License review with the latest `message_id` and an `intent` of `activation`, `reset`, `trial`, `renew` or `unclassified`. |
 
 The License review checks the current input, content restrictions and active policy. Refresh stale data before deciding. It leaves the platform category intact. Selecting an actionable intent can create a pending task. The Agent separately checks the customer, requested operation and approval.
+
+### Labeling assignments
+
+Run `alembic upgrade head` before assigning the `annotator` role. Administrators select eligible conversations from `GET /api/annotations/threads` and enabled annotators from `GET /api/users`. Each selected person receives a separate task for each conversation. An identical active assignment is skipped.
+
+| Request | Behavior |
+| --- | --- |
+| `POST /api/annotations/assignments` | Admins send up to 100 thread IDs and up to 20 assignee IDs. Omit both batch fields for automatic naming, set `batch` for a custom name or set `batch_id` to append. Returns the new task IDs and the batch ID and name. |
+| `PATCH /api/annotations/assignments/batches/{id}` | Admins send `{"name":"March review"}` to rename the batch. Task IDs and progress stay the same. |
+| `GET /api/annotations/assignments` | Lists active tasks and available batches. Filter by `business_line`, `status`, `batch_id` or `batch` (name). Admins can also filter by `assignee_id`. Annotators see only their own tasks. |
+| `GET /api/annotations/assignments/{id}` | The assigned annotator receives the subject, cleaned text of retained messages, label options and their own current choice. |
+| `POST /api/annotations/assignments/{id}/label` | The assigned annotator submits a business label using the format below. A batch can contain both Platform and License results. |
+| `POST /api/annotations/assignments/reassign` | Admins send `assignment_ids` and a new `assignee_id`. The previous grants end and prior votes retain their authors. The new tasks start unfinished. A duplicate or stale transfer rejects the whole request. |
+
+For example, an administrator can assign two conversations to two annotators with this request body.
+
+```json
+{"thread_ids":[7,9],"assignee_ids":[2,3]}
+```
+
+The server suggests a name using the business date and the next daily sequence number. It checks availability again on submission. A duplicate custom name returns `409 annotation_batch_exists`. To add to batch 4, send `{"batch_id":4,"thread_ids":[9,11],"assignee_ids":[2]}`. An existing active task for the same person, batch and thread is skipped.
+
+Both list endpoints accept `business_line=platform` or `business_line=license` as a filter on the current human decision. Each returns `result_counts` for the entire filtered set, grouped into `unlabeled`, `platform`, `license` and `disputed`. The conversation picker counts threads. The assignment list counts tasks, which stay unlabeled until their assignee submits a label. Unlabeled and disputed entries have a null `business_line`.
+
+The list reports `total`, `labeled`, `reviewed`, `next_assignment_id` and `next_thread_id` across the filtered set, independent of pagination. Both next IDs are null when no unfinished tasks remain. A previous vote on the same thread can prefill a new task. Each task needs an explicit submission to count toward progress. Repeating the same choice and reason reuses the active vote. Review status follows the shared decision after submission. One reviewed conversation with two submitted assignments counts as two reviewed tasks for the administrator and one for each annotator.
 
 ### Field annotations
 

@@ -66,7 +66,9 @@ describe('user settings', () => {
     await userEvent.click(await screen.findByRole('link', { name: /^Users/ }));
     expect(router.state.location.search).toBe('?section=users');
     expect(
-      await screen.findByText('Read-only users need a department scope to see mail.'),
+      await screen.findByText(
+        'Annotators see only assigned conversations. Viewers need a department scope to see mail.',
+      ),
     ).toBeVisible();
     expect(screen.getByRole('link', { name: 'Manage department scopes' })).toHaveAttribute(
       'href',
@@ -124,7 +126,10 @@ describe('user settings', () => {
     expect(dialog().getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true');
   });
 
-  it('edits a name and role by ID and keeps the address read-only', async () => {
+  it.each([
+    ['Admin', 'admin'],
+    ['Annotator', 'annotator'],
+  ])('changes a role to %s by ID and keeps the address read-only', async (label, role) => {
     const fetchMock = api();
     renderApp(usersPath);
     await screen.findByText(VIEWER.email);
@@ -136,18 +141,17 @@ describe('user settings', () => {
     await userEvent.click(
       await screen.findByText(
         (name, element) =>
-          name === 'Admin' &&
-          element?.classList.contains('ant-select-item-option-content') === true,
+          name === label && element?.classList.contains('ant-select-item-option-content') === true,
       ),
     );
     await userEvent.click(dialog().getByRole('button', { name: 'Save' }));
 
     expect(await viewerRow().findByText('Robert')).toBeVisible();
-    expect(viewerRow().getByText('Admin')).toBeVisible();
+    expect(viewerRow().getByText(label)).toBeVisible();
     const patch = fetchMock.mock.calls.find(
       ([url, init]) => url === '/api/users/2' && init?.method === 'PATCH',
     );
-    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ name: 'Robert', role: 'admin' });
+    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ name: 'Robert', role });
   });
 
   it('protects the signed-in admin and confirms both disabling and restoring another user', async () => {

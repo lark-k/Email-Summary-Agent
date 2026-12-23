@@ -43,6 +43,14 @@ Every console page needs a signed-in user; a visitor is sent to `/login?next=<pa
 
 The overview keeps its filters in the address, for example `/overview?date=2026-11-06&group=2`; without `date` it shows today in the API's business time zone.
 
+## Labeling assignments
+
+An administrator can add an **Annotator** under **Settings → Users**, then open **Manual labeling → Manage assignments**. Choose **New assignment** and keep the suggested batch name, edit it or choose **Add to existing batch**. Pick one or more annotators and select the conversations. Adding the same conversation to the same person's batch again skips the duplicate. Select a batch in the task list to **Rename batch** without losing progress.
+
+Use the batch and annotator filters to check progress. The picker counts conversations and the task list counts individual assignments. Platform and License reflect the current human label. Unlabeled and disputed results appear separately. A task stays unlabeled until its owner submits it, even if another person already labeled the conversation. Choose **Reassign** to transfer work while keeping the original votes.
+
+Annotators land on **My labeling tasks** at `/annotations`. They see only their current assignments and their own choices. Saving opens the next unfinished task. Refreshing the page keeps the label result and batch filters. A completed queue still lets the annotator revisit a submitted label. Administrators review disagreements in **Manual labeling**.
+
 ## Languages
 
 The console is English by default and switches to Chinese with `EN` / `中文` in the top bar, without a reload; Ant Design and dayjs switch with it. The first visit is always English, whatever the browser language. The choice is kept in `localStorage` and, once signed in, saved to the user's profile, which wins when it loads.

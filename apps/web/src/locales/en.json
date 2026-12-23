@@ -51,6 +51,7 @@
     "signOut": "Sign out",
     "roles": {
       "admin": "Admin",
+      "annotator": "Annotator",
       "viewer": "Viewer"
     }
   },
@@ -75,8 +76,8 @@
         "body": "Sign in again afterwards"
       },
       "roles": {
-        "title": "Two roles",
-        "body": "Admins and viewers"
+        "title": "Three roles",
+        "body": "Admins, annotators and viewers"
       }
     },
     "dev": {
@@ -603,6 +604,57 @@
       "assignedDone": "The thread is assigned to {{name}}.",
       "unassignedDone": "The thread stays unassigned."
     }
+  },
+  "assignments": {
+    "manage": "Manage assignments",
+    "back": "Back to labeling",
+    "description": "Assign conversations in batches and filter by annotator to check progress. Platform and License counts follow the current human labels.",
+    "mine": "My labeling tasks",
+    "hint": "Only conversations assigned to you appear here. Saving a label opens the next unfinished task.",
+    "queue": "Assigned conversations",
+    "platform": "Platform",
+    "license": "License",
+    "batch": "Batch",
+    "allBatches": "All batches",
+    "owner": "Annotator",
+    "allPeople": "All annotators",
+    "time": "Assigned at",
+    "received": "Last customer email",
+    "progress": "{{done}} / {{total}} labeled",
+    "reviewed": "{{reviewed}} reviewed",
+    "resume": "Resume labeling",
+    "done": "All tasks complete",
+    "revisit": "Select a conversation to review your label.",
+    "empty": "No conversations assigned yet",
+    "noMatches": "No matching assignments",
+    "new": "New assignment",
+    "assign": "Assign",
+    "transfer": "Reassign",
+    "selected": "Selected {{size}} / {{limit}}",
+    "clear": "Clear selection",
+    "batchHint": "Leave blank to generate a batch name",
+    "pickPeople": "Select one or more annotators",
+    "pickNew": "Select a new annotator",
+    "needReplacement": "Enable another annotator to reassign these tasks",
+    "needPeople": "Add an enabled annotator before assigning tasks.",
+    "manageUsers": "Manage users",
+    "transferHint": "You selected {{size}} for reassignment. The current owners will lose access to these tasks. Their labels will be kept.",
+    "duplicate": "All selected tasks were already assigned.",
+    "partial": "New tasks assigned · {{size}}. Duplicates skipped · {{skipped}}.",
+    "created": "Tasks assigned · {{size}}",
+    "transferred": "Tasks reassigned · {{size}}",
+    "resultFilter": "Filter by label result",
+    "allResults": "All label results",
+    "result": "Label result",
+    "results": "Label results",
+    "newBatch": "New batch",
+    "append": "Add to existing batch",
+    "existing": "Select existing batch",
+    "batchName": "Batch name",
+    "notStarted": "No tasks assigned yet",
+    "rename": "Rename batch",
+    "saveName": "Save",
+    "selectThreads": "Choose conversations"
   },
   "labeling": {
     "viewThread": "View thread",
@@ -1924,7 +1976,7 @@
       }
     },
     "users": {
-      "scopeHint": "Read-only users need a department scope to see mail.",
+      "scopeHint": "Annotators see only assigned conversations. Viewers need a department scope to see mail.",
       "manageScopes": "Manage department scopes",
       "empty": "No users yet",
       "add": "Add user",
@@ -2049,6 +2101,10 @@
       "cannot_disable_self": "You cannot disable your own account.",
       "null_not_allowed": "This field cannot be empty.",
       "keyword_cannot_be_allowed": "Keywords can only be blocked.",
+      "assignee_unavailable": "Select an enabled annotator.",
+      "assignment_changed": "These assignments changed. Refresh and select them again.",
+      "assignment_duplicate": "This transfer would duplicate a task in the same batch. Change your selection.",
+      "annotation_batch_exists": "This batch name is in use. Choose another name or add to the existing batch.",
       "annotation_not_disputed": "This disagreement has been resolved. Check the latest decision.",
       "annotation_not_final_correction": "Only a final field correction can be confirmed for a purpose.",
       "annotation_not_active": "This annotation was replaced or revoked. Refresh to see the latest.",

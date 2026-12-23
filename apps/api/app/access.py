@@ -49,6 +49,9 @@ def load_access(session: Session, user: AppUser) -> Access:
     assert unclassified_id is not None
     if user.role == UserRole.ADMIN:
         return Access.allow_all(unclassified_id)
+    if user.role != UserRole.VIEWER:
+        # An old department membership must not expand an annotator's access.
+        return Access(False, (), frozenset(), frozenset(), frozenset(), unclassified_id)
     scopes = session.scalars(
         select(DepartmentScope)
         .join(DepartmentScope.members)

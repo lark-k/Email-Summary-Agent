@@ -1,6 +1,7 @@
 """Table definitions. Import every model module here so Alembic sees all tables."""
 
 from app.models.annotation import Annotation, AnnotationDecision
+from app.models.annotation_assignment import AnnotationAssignment, AnnotationBatch
 from app.models.annotation_confirmation import AnnotationConfirmation
 from app.models.app_setting import AppSetting
 from app.models.audit import AuditEvent
@@ -37,6 +38,8 @@ from app.models.user import AppUser, UserSession
 __all__ = [
     "Suggestion",
     "Annotation",
+    "AnnotationAssignment",
+    "AnnotationBatch",
     "AnnotationDecision",
     "AnnotationConfirmation",
     "AuditEvent",

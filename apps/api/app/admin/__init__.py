@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.admin.annotations import router as annotations_router
+from app.admin.assignments import router as assignments_router
 from app.admin.auth import AdminUser, CurrentUser, current_user, require_admin
 from app.admin.auth import router as auth_router
 from app.admin.batch_jobs import router as batch_jobs_router
@@ -30,6 +31,7 @@ router = APIRouter()
 router.include_router(configs_router)
 router.include_router(suggestions_router)
 router.include_router(annotations_router)
+router.include_router(assignments_router)
 router.include_router(auth_router)
 router.include_router(google_auth_router)
 router.include_router(overview_router)

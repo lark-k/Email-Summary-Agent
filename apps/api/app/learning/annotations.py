@@ -18,7 +18,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -28,6 +28,7 @@ from app.learning.catalog import official_codes
 from app.learning.isolation import invalidate_confirmations, lock_confirmation_changes
 from app.models import (
     Annotation,
+    AnnotationAssignment,
     AnnotationDecision,
     Category,
     Classification,
@@ -595,6 +596,17 @@ def revoke_annotation(
     annotation.status = "revoked"
     annotation.revoked_by_id = user_id
     annotation.revoked_at = datetime.now(UTC)
+    if annotation.field == "business_label":
+        # One active vote per author and thread, even across different batches.
+        session.execute(
+            update(AnnotationAssignment)
+            .where(
+                AnnotationAssignment.thread_id == thread.id,
+                AnnotationAssignment.assignee_id == user_id,
+                AnnotationAssignment.released_at.is_(None),
+            )
+            .values(annotation_id=None)
+        )
     session.flush()
     _resolve(session, target, decision, annotation, settings)
     return annotation

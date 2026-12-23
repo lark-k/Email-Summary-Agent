@@ -10,8 +10,11 @@ from app.models import Annotation, AnnotationDecision, Classification
 
 
 def merge_annotations(session: Session, target_id: int, other_ids: list[int]) -> None:
+    from app.learning.assignments import merge_assignments
+
     ids = [target_id, *other_ids]
     invalidate_confirmations(session, ids, reason="thread_merged")
+    merge_assignments(session, target_id, other_ids)
     history = list(
         session.scalars(
             select(Annotation).where(Annotation.thread_id.in_(ids)).order_by(Annotation.id)

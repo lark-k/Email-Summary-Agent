@@ -493,7 +493,7 @@ def build_parser() -> argparse.ArgumentParser:
     user_add.add_argument(
         "--role",
         choices=[r.value for r in UserRole],
-        help="admin or viewer (read-only); new users default to viewer",
+        help="admin, annotator (assigned tasks only) or viewer (default)",
     )
     user_add.add_argument("--name", help="display name")
     user_add.set_defaults(handler=users_add_command)

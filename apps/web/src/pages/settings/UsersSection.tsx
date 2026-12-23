@@ -278,6 +278,7 @@ function UserModal({
             disabled={pending || lastAdmin}
             options={[
               { value: 'viewer', label: t('user.roles.viewer') },
+              { value: 'annotator', label: t('user.roles.annotator') },
               { value: 'admin', label: t('user.roles.admin') },
             ]}
           />

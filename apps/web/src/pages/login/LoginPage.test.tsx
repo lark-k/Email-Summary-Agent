@@ -116,7 +116,7 @@ describe('sign-in page', () => {
     ).toEqual([
       'Registered onlyUnknown emails are refused',
       'Sessions expireSign in again afterwards',
-      'Two rolesAdmins and viewers',
+      'Three rolesAdmins, annotators and viewers',
     ]);
   });
 

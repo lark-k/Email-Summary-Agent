@@ -7,7 +7,7 @@ import structlog
 from fastapi import APIRouter, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, case, func, select
 
 from app.access import can_see_thread, limit_threads, load_access, visible_thread_ids
 from app.admin.auth import AdminUser, AppSettings, CurrentUser, DbSession
@@ -40,6 +40,39 @@ logger = structlog.get_logger(__name__)
 
 
 ReviewStatus = Literal["unlabeled", "labeled", "disputed", "reviewed"]
+BusinessLine = Literal["platform", "license"]
+
+
+def business_decision():
+    return and_(
+        AnnotationDecision.thread_id == Thread.id,
+        AnnotationDecision.message_id.is_(None),
+        AnnotationDecision.field == "business_label",
+    )
+
+
+def label_result():
+    """Only the current accepted vote classifies the conversation, never the model."""
+    return case(
+        (Annotation.is_license.is_(True), "license"),
+        (Annotation.is_license.is_(False), "platform"),
+    )
+
+
+class ResultCounts(BaseModel):
+    platform: int
+    license: int
+    unlabeled: int
+    disputed: int
+
+
+def result_counts(columns):
+    return (
+        func.count().filter(columns.business_line == "platform").label("platform"),
+        func.count().filter(columns.business_line == "license").label("license"),
+        func.count().filter(columns.review_status == "unlabeled").label("unlabeled"),
+        func.count().filter(columns.review_status == "disputed").label("disputed"),
+    )
 
 
 class AnnotationInfo(BaseModel):
@@ -158,6 +191,11 @@ class LabelThread(BaseModel):
     subject: str | None
     last_customer_message_at: datetime | None
     review_status: ReviewStatus
+    business_line: BusinessLine | None
+
+
+class LabelThreadPage(Page[LabelThread]):
+    result_counts: ResultCounts
 
 
 @router.get("/annotations/history-import")
@@ -175,28 +213,39 @@ def label_threads(
     paging: PageQuery,
     q: Annotated[str, Query(max_length=200)] = "",
     status: ReviewStatus | None = None,
-) -> Page[LabelThread]:
+    business_line: BusinessLine | None = None,
+) -> LabelThreadPage:
     """List human labels without classifier suggestions or routing decisions."""
     state = func.coalesce(AnnotationDecision.status, "unlabeled")
     query = (
         select(
-            Thread.id, Thread.subject, Thread.last_customer_message_at, state.label("review_status")
+            Thread.id,
+            Thread.subject,
+            Thread.last_customer_message_at,
+            state.label("review_status"),
+            label_result().label("business_line"),
         )
-        .outerjoin(
-            AnnotationDecision,
-            and_(
-                AnnotationDecision.thread_id == Thread.id,
-                AnnotationDecision.message_id.is_(None),
-                AnnotationDecision.field == "business_label",
-            ),
-        )
+        .outerjoin(AnnotationDecision, business_decision())
+        .outerjoin(Annotation, Annotation.id == AnnotationDecision.annotation_id)
         .where(Thread.last_customer_message_at.is_not(None) | AnnotationDecision.id.is_not(None))
     )
     query = limit_threads(query, load_access(session, user))
     if status:
         query = query.where(state == status)
+    if business_line:
+        query = query.where(label_result() == business_line)
     if q.strip():
         query = query.where(Thread.subject.icontains(q.strip(), autoescape=True))
+    candidates = query.subquery()
+    totals = (
+        session.execute(
+            select(func.count().label("total"), *result_counts(candidates.c)).select_from(
+                candidates
+            )
+        )
+        .mappings()
+        .one()
+    )
     rows = session.execute(
         paging.apply(
             query.order_by(
@@ -207,9 +256,12 @@ def label_threads(
             )
         )
     )
-    return paging.wrap(
-        [LabelThread.model_validate(row, from_attributes=True) for row in rows],
-        count_rows(session, query),
+    return LabelThreadPage(
+        items=[LabelThread.model_validate(row, from_attributes=True) for row in rows],
+        total=totals["total"],
+        page=paging.page,
+        page_size=paging.page_size,
+        result_counts=ResultCounts.model_validate(totals),
     )
 
 

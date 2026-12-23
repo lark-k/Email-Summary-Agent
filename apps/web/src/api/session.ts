@@ -5,7 +5,7 @@ import type { Language } from '@/i18n';
 import { api, isApiError } from './client';
 import { clearPrivateQueries } from './sessionCache';
 
-export type UserRole = 'admin' | 'viewer';
+export type UserRole = 'admin' | 'viewer' | 'annotator';
 
 export interface UserProfile {
   id: number;
@@ -47,7 +47,7 @@ export function useMe() {
   });
 }
 
-/** Whether the signed-in user may change data; viewers only read. */
+/** Whether the signed-in user may administer the console. */
 export function useIsAdmin(): boolean {
   return useMe().data?.role === 'admin';
 }
