@@ -65,7 +65,13 @@ Open **Monitor → Training & evaluation** (`/datasets`) to browse the current s
 
 The conversation list is read-only. Administrators can open the original conversation. Annotators only see their active assignments once they have submitted all their own passes on a conversation. A platform conversation can also appear as an Unclassified negative in the License dataset.
 
-Administrators can open **Model evaluation** from this list, **Training exports** or **Improvement center**. Choose a workflow, register a fitted `.npz` with its training export and check the prefilled training time. Review the eligible count, exclusions and last batch size before starting. **Run history** reopens a run with its original settings. Use **Download report** after completion for the full JSON, including confusion matrices. See [independent model evaluation](../../Docs/architecture.md#independent-model-evaluation) for scoring and recovery.
+Administrators can open **Model evaluation** from this list, **Training exports** or **Improvement center**. **Active models** shows each workflow's policy, version and matching historical validation results, even when there is no training export.
+
+For a new model, register its fitted `.npz` with the corresponding training export and check the prefilled training time. Choose the current evaluation set or a previous version. Check the eligible count, exclusions and last batch size before starting. **Run history** reopens each run with its original settings. Unfinished cases can be resumed.
+
+After completion, open **Versions** to compare class scores on the same evaluation set. Select a class or confusion cell to inspect the labels and predictions recorded for those conversations. **Combined results** pairs a platform run with a License run. Use **Download report** for the independent report in JSON. **Create candidate** starts a separate release review. See [model evaluation and release checks](../../Docs/architecture.md#independent-model-evaluation) for activation and rollback.
+
+The model review drawer and **Improvement center → Evaluation and activation** both split release checks into batches. Each check uses the displayed configuration for both classifiers and summary parsing. A real summary service shows a token estimate for the entire run. Simulated summaries have no token charge. Follow the current batch and processed count under recent runs.
 
 ## Languages
 

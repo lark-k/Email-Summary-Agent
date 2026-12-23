@@ -6,30 +6,71 @@ from threading import Lock
 import numpy as np
 from sklearn.preprocessing import normalize
 
-from ..checkpoints import E5, verify
+from ..checkpoints import E5, E5_CUDA, verify, verify_cuda
 
 _SESSION_LOCK = Lock()
+_CPU = "CPUExecutionProvider"
+_CUDA = "CUDAExecutionProvider"
 
 
-def _open_session(ort, path, device):
-    # The frozen INT8 graph must run on one provider. Splitting it across CPU
-    # and CUDA changes quantization results and adds hundreds of device copies.
-    if device == "cuda" and "CUDAExecutionProvider" in ort.get_available_providers():
-        probe = ort.SessionOptions()
-        probe.intra_op_num_threads = 3
-        probe.add_session_config_entry("session.disable_cpu_ep_fallback", "1")
-        probe.log_severity_level = 4  # An unsupported graph is an expected probe result.
-        try:
-            return ort.InferenceSession(
-                path, sess_options=probe, providers=[("CUDAExecutionProvider", {"use_tf32": "0"})]
-            )
-        except Exception as error:
-            logging.getLogger(__name__).warning(
-                "E5 full CUDA graph unavailable (%s), using CPU", type(error).__name__
-            )
+def _cuda_session(ort, checkpoint, reference):
+    verify_cuda(checkpoint)
     options = ort.SessionOptions()
     options.intra_op_num_threads = 3
-    return ort.InferenceSession(path, sess_options=options, providers=["CPUExecutionProvider"])
+    # Only replace the integer products. In particular, moving LayerNorm, GELU
+    # or Softmax across devices can change the next dynamic quantization bin.
+    options.add_session_config_entry("session.name_based_layer_assignment", "cpu(/);gpu(e5_cuda_)")
+    options.add_session_config_entry("session.record_ep_graph_assignment_info", "1")
+    options.log_severity_level = 3
+    session = ort.InferenceSession(
+        str(checkpoint / E5_CUDA),
+        sess_options=options,
+        providers=[
+            (_CUDA, {"use_tf32": "0", "arena_extend_strategy": "kSameAsRequested"}),
+            _CPU,
+        ],
+    )
+    session.disable_fallback()
+    assigned = session.get_provider_graph_assignment_info()
+    products = [
+        group.ep_name
+        for group in assigned
+        for node in group.get_nodes()
+        if node.op_type == "MatMul"
+    ]
+    if products != [_CUDA] * 96:
+        raise RuntimeError("E5 CUDA matrix placement failed")
+    # Validate the actual provider and driver before serving either workflow.
+    # Synthetic token IDs only, in the same unpadded format as real requests.
+    for length in (13, 384):
+        ids = np.arange(length, dtype=np.int64)[None, :] * 137 + 4
+        feed = {
+            "input_ids": ids,
+            "attention_mask": np.ones_like(ids),
+            "token_type_ids": np.zeros_like(ids),
+        }
+        if not np.array_equal(reference.run(None, feed)[0], session.run(None, feed)[0]):
+            raise ArithmeticError("E5 CUDA parity check failed")
+    return session
+
+
+def _open_session(ort, checkpoint, device):
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 3
+    original = ort.InferenceSession(
+        str(checkpoint / "model_qint8_avx512_vnni.onnx"),
+        sess_options=options,
+        providers=[_CPU],
+    )
+    if device == "cuda" and _CUDA in ort.get_available_providers():
+        try:
+            return _cuda_session(ort, checkpoint, original)
+        except Exception as error:
+            logging.getLogger(__name__).warning(
+                "E5 CUDA unavailable or failed verification (%s), using original CPU graph",
+                type(error).__name__,
+            )
+    return original
 
 
 class LocalE5:
@@ -43,9 +84,7 @@ class LocalE5:
         self.tokenizer.enable_truncation(max_length=384)
         # Both workflows can start concurrently and load the same provider library.
         with _SESSION_LOCK:
-            self.session = _open_session(
-                ort, str(checkpoint / "model_qint8_avx512_vnni.onnx"), device
-            )
+            self.session = _open_session(ort, checkpoint, device)
         self.provider = self.session.get_providers()[0]
         self.names = {entry.name for entry in self.session.get_inputs()}
 

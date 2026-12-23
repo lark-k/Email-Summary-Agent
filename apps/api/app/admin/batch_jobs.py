@@ -18,12 +18,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.admin.auth import AdminUser, DbSession
-from app.admin.common import Page, PageQuery, count_rows
+from app.admin.common import Page, PageQuery, checked_summary_provider, count_rows
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
 from app.learning.batch import cancel_job, finish_job
 from app.llm import DbTokenBudget, TokenBudget
-from app.models import BatchJob
+from app.models import BatchJob, EffectiveConfig
 
 logger = structlog.get_logger(__name__)
 
@@ -82,9 +82,12 @@ Runner = Annotated[JobRunner, Depends(job_runner)]
 SessionFactory = Annotated[sessionmaker[Session], Depends(session_factory)]
 
 
-def token_budget(settings: Settings, factory: sessionmaker[Session]) -> TokenBudget | None:
-    """The shared daily budget; the fake model spends none."""
-    if settings.llm_provider == "fake":
+def token_budget(
+    settings: Settings, factory: sessionmaker[Session], effective: EffectiveConfig
+) -> TokenBudget | None:
+    """Match the summary provider create_llm_client will use for this exact snapshot."""
+    provider = checked_summary_provider(settings, effective)
+    if provider == "fake":
         return None
     return DbTokenBudget(factory, settings.llm_daily_token_limit, settings.tz)
 

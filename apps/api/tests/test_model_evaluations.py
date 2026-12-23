@@ -231,10 +231,7 @@ def test_failure_successful_siblings_and_idempotent_resume(api, admin, db_sessio
     }
 
 
-def test_full_cohorts_use_every_prediction_once_including_partial_final_batches(
-    api, db_session, configured
-):
-    runner, _, calls = configured
+def seed_full_cohorts(db_session):
     labels = []
     # The short last batch has a different class distribution. A mean of
     # per-batch scores cannot give the whole-population F1 below.
@@ -249,6 +246,13 @@ def test_full_cohorts_use_every_prediction_once_including_partial_final_batches(
         labels.append(item(n, code == "reset", code))
     load(db_session, archive(*labels))
     db_session.commit()
+
+
+def test_full_cohorts_use_every_prediction_once_including_partial_final_batches(
+    api, db_session, configured
+):
+    runner, _, calls = configured
+    seed_full_cohorts(db_session)
     for line, total, sizes in [
         ("platform", 492, [50] * 9 + [42]),
         ("license", 678, [50] * 13 + [28]),

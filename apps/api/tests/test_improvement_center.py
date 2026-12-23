@@ -90,6 +90,49 @@ def job(api: TestClient, job_id: int) -> dict:
     return ok(api.get(f"/api/batch-jobs/{job_id}"))
 
 
+def test_summary_budget_tracks_pinned_provider_not_environment(
+    held_out: TestClient, app: FastAPI, runner: Runner
+) -> None:
+    admin = held_out
+    active = state(admin)["active"]
+    settings = app.state.settings
+    settings.llm_provider = "openai"
+    settings.llm_daily_token_limit = 1
+    settings.batch_size = 1
+    candidate = make_candidate(admin)
+    preview = "/api/evaluations/estimate"
+    offline = dict(target="active", effective_config_id=active["id"], multiple_batches=True)
+    plan = ok(admin.get(preview, params=offline))
+    assert plan["allowed"] and not plan["uses_token_budget"]
+    window = {"date_from": "2026-11-01", "date_to": "2026-11-30"}
+    assert not ok(admin.get("/api/reprocess/estimate", params=window))["uses_token_budget"]
+    settings.llm_provider = "fake"
+    paid = dict(target="candidate", effective_config_id=candidate["id"], multiple_batches=True)
+    plan = ok(admin.get(preview, params=paid))
+    assert plan["uses_token_budget"] and plan["reason"] == "budget"
+    rejected = ok(admin.post("/api/evaluations", json=paid), 202)
+    assert (rejected["status"], rejected["reason"]) == ("rejected", "budget")
+    assert not runner.waiting
+
+
+def test_server_blocks_a_simulated_candidate_or_rollback(
+    held_out: TestClient, app: FastAPI
+) -> None:
+    admin = held_out
+    candidate = make_candidate(admin)
+    settings = app.state.settings
+    settings.llm_require_real = True
+    query = {"target": "candidate", "multiple_batches": True}
+    assert (
+        error_code(admin.get("/api/evaluations/estimate", params=query), 409)
+        == "real_summary_required"
+    )
+    assert error_code(admin.post("/api/evaluations", json=query), 409) == "real_summary_required"
+    rejected = admin.post("/api/configs/rollback", json={"effective_config_id": candidate["id"]})
+    assert error_code(rejected, 409) == "real_summary_required"
+    assert state(admin)["candidate"]["id"] == candidate["id"]
+
+
 def test_evaluate_compare_activate_and_roll_back(held_out: TestClient) -> None:
     admin = held_out
     original = state(admin)["active"]

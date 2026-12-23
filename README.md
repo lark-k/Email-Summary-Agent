@@ -12,6 +12,7 @@ Email Summary Agent organizes mail sent to Google Groups into customer conversat
 | --- | --- | --- |
 | Try the console | [Quick start](#quick-start) | File input, deterministic keyword decisions, simulated summaries, local outbox and developer sign-in. No mailbox or model credentials required. |
 | Use the selected classifiers | [Local inference](evals/classification/README.md#平台在线推理) | An isolated classifier service loads the verified platform and License bundles. Summaries can stay local with `LLM_PROVIDER=fake`. |
+| Deploy real summaries | [Server checks](Docs/architecture.md#real-summaries-on-a-server) | Keep the two classifiers local. Require a real summary service and verify bilingual output with a synthetic quote request. |
 | Follow a License request | [Integration lab](integrations/license-lab/README.md) | Separate local data and approvals. The mail console is on port 18180, the test License Server on 18181 and the Agent on 18182. |
 | Connect a real mailbox | [Workspace prerequisites](Docs/architecture.md#ingestion) | Gmail ingestion, delivery and Google sign-in have separate settings. Live acceptance is pending. |
 
@@ -76,8 +77,9 @@ For example, a customer may ask both for a renewal and for an invoice. The platf
 - Reviewers can label the same conversation independently. Predictions, votes and the resolved result remain distinguishable. Both lines share a permanent boundary between training and evaluation groups.
 - In **Training & evaluation**, administrators can compare final labels with original predictions by model version. **Training exports** previews the entire workflow, lists exclusions and downloads a JSONL file for `--train`. Use **Export history** to check file positions and data versions.
 - [Offline experiments](evals/README.md) cover synthetic checks, grouped cross-validation, model export and replay. Each line has its own labels, denominators and metrics. Keep trained bundles, real mail and experiment outputs private.
-- With local classifiers enabled, select **Model evaluation** to register a fitted `.npz` against its training export. Choose Platform or License and start one [resumable evaluation](Docs/architecture.md#independent-model-evaluation). It automatically splits the eligible conversations into batches of 50 by default. Compare completed runs with the same evaluation set version.
-- The [release gate](Docs/architecture.md#console-evaluation-and-release-gate) separately runs both workflows on eligible platform cases and scores the final platform categories. Gate evaluations and reprocessing retain the whole-job `BATCH_SIZE` limit.
+- **Model evaluation** shows both active workflows, including bundles deployed without a training export. Open either model to inspect its policy, SHA-256 and any matching historical cross-validation results.
+- With local classifiers enabled, register a fitted `.npz` against its training export and start a [resumable evaluation](Docs/architecture.md#independent-model-evaluation). Compare versions on the same data and scoring protocol, inspect individual predictions and replay coordination on shared cases.
+- Propose a model from a complete report. The [release gate](Docs/architecture.md#console-evaluation-and-release-gate) separately evaluates both configurations in batches. Confirm activation or restore the previous version from the same page.
 - The example library and Jev integration have been retired. Historical configurations can still be inspected and restored. Read the [migration notes](Docs/architecture.md#configuration-and-rollback) before upgrading an older database.
 
 ## Service map
@@ -103,6 +105,7 @@ For example, a customer may ask both for a renewal and for an invoice. The platf
 | --- | --- | --- |
 | 体验控制台 | [快速开始](#快速开始) | 从文件收件，按关键词模拟分类，生成模拟摘要，使用本地发件箱和开发登录。无需邮箱或模型密钥。 |
 | 使用选定的两套模型 | [本地推理](evals/classification/README.md#平台在线推理) | 独立分类服务加载经过校验的平台和 License 参数包。摘要可继续使用 `LLM_PROVIDER=fake`。 |
+| 在服务器启用真实摘要 | [部署与验收](Docs/architecture.zh-CN.md#服务器真实摘要) | 保留两套本地分类器，要求使用真实摘要服务，用合成询价邮件验证中英文输出。 |
 | 跟踪 License 请求 | [独立联调环境](integrations/license-lab/README.md) | 本地邮件平台、测试授权服务和 Agent 分别使用端口 18180、18181、18182，数据与审批流程独立。 |
 | 接入真实邮箱 | [Workspace 接入条件](Docs/architecture.zh-CN.md#收件与真实邮箱接入) | Gmail 收件、发信和 Google 登录分别配置，真实邮箱验收尚待完成。 |
 
@@ -167,8 +170,9 @@ docker compose cp api:/data/outbox ./outbox
 - 多人可以独立标注同一会话，模型原始预测、各人标注和最终结论分别保留。两条线共用相似分组，测评组永久隔离。
 - 管理员可在「训练与测评会话」按参数包版本查看「人工与模型不一致」的会话。进入「训练集导出」核对本业务线的纳入与排除清单，下载供 `--train` 使用的 JSONL。在「导出记录」中可按批次核对文件行号和数据版本。
 - [离线实验](evals/README.md)涵盖合成用例、分组交叉验证、模型导出与预测。两条线分别统计标签、样本量和指标。真实邮件、训练参数和实验结果保存在受控目录。
-- 启用本地分类服务后，在「模型评测」中选择平台或 License，将离线训练的 `.npz` 登记到对应导出批次。[启动评测](Docs/architecture.zh-CN.md#独立模型评测)后默认每批 50 条，自动分批，可断点续跑。比较不同参数包时，请核对报告中的测评集版本一致。
-- [上线门禁](Docs/architecture.zh-CN.md#控制台评测与上线门禁)单独用平台测评会话运行两条分类流程，评分对象是最终平台类别。门禁评测和重处理仍按整次任务检查 `BATCH_SIZE` 上限。
+- 在「模型评测」查看平台和 License 当前生效的方案。没有训练导出批次的既有部署也能查看策略、参数包 SHA-256 和匹配的历史交叉验证成绩。
+- 启用本地分类服务后，将离线训练的 `.npz` 登记到对应导出批次。[启动评测](Docs/architecture.zh-CN.md#独立模型评测)后自动分批，可断点续跑。可以比较相同测评集、相同评分规则下的版本，按类别查看判错会话，或在共同样本上核对双线协调结果。
+- 从完整报告生成单条业务线的候选配置。[上线校验](Docs/architecture.zh-CN.md#控制台评测与上线门禁)会分别对生效和候选配置进行分批评测。管理员确认后可激活，也可在原页回退。
 - 样例库和 Jev 已下线，历史配置仍可查看和回退。升级旧库前请阅读[迁移说明](Docs/architecture.zh-CN.md#配置与回退)。
 
 开发入口包括 [API 与工作进程](apps/api/README.md)、[双语管理界面](apps/web/README.md)、[分类服务](evals/classification/README.md)和[独立联调环境](integrations/license-lab/README.md)。

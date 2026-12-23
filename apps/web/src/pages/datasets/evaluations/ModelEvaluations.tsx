@@ -1,11 +1,12 @@
 import { Alert, Button, InputNumber, Select, Spin, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { ArrowLeft, Download, Play, ShieldCheck } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
 import type { BusinessLine } from '@/api/annotations';
+import { useDeployment, useVersions } from '@/api/modelComparison';
 import {
   type Bundle,
   type Estimate,
@@ -24,6 +25,7 @@ import { datasetUrl, evaluationUrl, positiveId, readFilters, useDisplay } from '
 import { LineSwitch, LoadError } from '../shared';
 import { shortVersion, trainingUrl } from '../trainingState';
 import { BundleRegistration } from './BundleRegistration';
+import { LiveModels } from './LiveModels';
 import { CurrentRun, Exclusions, RunHistory } from './RunProgress';
 import { EvaluationCoverage } from './Scores';
 import styles from './Evaluations.module.css';
@@ -37,7 +39,17 @@ export function ModelEvaluations() {
 function Workspace({ line, jobId }: { line: BusinessLine; jobId?: number }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const estimate = useModelEstimate(line);
+  const deployment = useDeployment();
+  const [source, setSource] = useState<number>();
+  const current = useModelEstimate(line);
+  const archive = useModelEstimate(line, source, !!source);
+  const estimate = source ? archive : current;
+  const versions = useVersions(line);
+  const past = new Map(
+    versions.data
+      ?.filter((item) => item.dataset_version !== current.data?.dataset_version)
+      .map((item) => [item.dataset_version, item]),
+  );
   const bundles = useBundles(line);
   const history = useModelHistory(line);
   const detail = useModelDetail(jobId ?? history.data?.items[0]?.id);
@@ -54,6 +66,31 @@ function Workspace({ line, jobId }: { line: BusinessLine; jobId?: number }) {
   const options = bundles.error ? undefined : bundles.data;
   const noHistory = history.data?.total === 0 && !jobId;
   const loadingRun = history.isPending || (detail.isFetching && !detail.data);
+  const runAnchor = useRef<HTMLDivElement>(null);
+  const displayed = useRef<number>(undefined);
+  const loading = loadingRun || deployment.isPending || estimate.isPending || bundles.isPending;
+  const runId = run?.id;
+  useEffect(() => {
+    if (loading || !runId || displayed.current === runId) return;
+    displayed.current = runId;
+    // Navigating back to the report or opening a task link should land on the
+    // task. Polling and changing the report tab must not interrupt reading.
+    const node = runAnchor.current;
+    if (jobId !== runId || !node) return;
+    const reveal = () => node.scrollIntoView?.({ block: 'start' });
+    reveal();
+    // A combined report grows once its second result has loaded.
+    const observer = new ResizeObserver(() => {
+      if (node.getBoundingClientRect().top > 80) reveal();
+      if (node.getBoundingClientRect().top <= 80) observer.disconnect();
+    });
+    observer.observe(node);
+    const timer = window.setTimeout(() => observer.disconnect(), 1500);
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [jobId, loading, runId]);
   return (
     <>
       <PageHeader
@@ -77,6 +114,11 @@ function Workspace({ line, jobId }: { line: BusinessLine; jobId?: number }) {
         }
       />
       <div className={styles.workspace}>
+        {deployment.error ? (
+          <LoadError error={deployment.error} retry={deployment.refetch} />
+        ) : (
+          deployment.data && <LiveModels data={deployment.data} />
+        )}
         <Panel index={0} className={styles.panel}>
           <div className={styles.header}>
             <LineSwitch
@@ -84,6 +126,24 @@ function Workspace({ line, jobId }: { line: BusinessLine; jobId?: number }) {
               onChange={(next) => navigate(evaluationUrl(next), { flushSync: true })}
             />
             <div className={styles.actions}>
+              {(past.size > 0 || source !== undefined) && (
+                <Select<number>
+                  aria-label={t('modelEval.dataset')}
+                  value={source ?? 0}
+                  style={{ width: 240, maxWidth: '100%' }}
+                  onChange={(value) => setSource(value || undefined)}
+                  options={[
+                    { value: 0, label: t('comparison.currentSet') },
+                    ...Array.from(past.values())
+                      .reverse()
+                      .map((item) => ({
+                        label: shortVersion(item.dataset_version) + ' · ' + item.eligible,
+                        value: item.id,
+                        title: item.dataset_version,
+                      })),
+                  ]}
+                />
+              )}
               {!!options?.length && preview?.classifier_configured && (
                 <BundleRegistration line={line} inline={false} onReady={setSelected} />
               )}
@@ -95,7 +155,7 @@ function Workspace({ line, jobId }: { line: BusinessLine; jobId?: number }) {
           {estimate.error && <LoadError error={estimate.error} retry={estimate.refetch} />}
           {bundles.error && <LoadError error={bundles.error} retry={bundles.refetch} />}
           {(estimate.isPending || bundles.isPending || loadingRun) && <Spin />}
-          {preview && <Population line={line} data={preview} />}
+          {preview && <Population line={line} data={preview} archived={!!source} />}
           {preview && !preview.classifier_configured && (
             <Alert showIcon type="info" title={t('modelEval.notConfigured')} />
           )}
@@ -107,6 +167,7 @@ function Workspace({ line, jobId }: { line: BusinessLine; jobId?: number }) {
                 key={pinned?.id}
                 line={line}
                 data={preview}
+                source={source}
                 bundles={bundles}
                 selected={selected ?? run?.bundle ?? options[0]}
                 onSelect={setSelected}
@@ -128,20 +189,30 @@ function Workspace({ line, jobId }: { line: BusinessLine; jobId?: number }) {
           />
         )}
         {run && (
-          <CurrentRun
-            key={run.id}
-            run={run}
-            currentVersion={preview?.dataset_version}
-            selectedBundleId={selected?.id}
-          />
+          <div ref={runAnchor} className={styles.runAnchor}>
+            <CurrentRun
+              key={run.id}
+              run={run}
+              currentVersion={current.data?.dataset_version}
+              selectedBundleId={selected?.id}
+            />
+          </div>
         )}
-        {noHistory && <EvaluationCoverage line={line} />}
+        {noHistory && !source && <EvaluationCoverage line={line} />}
       </div>
     </>
   );
 }
 
-function Population({ line, data }: { line: BusinessLine; data: Estimate }) {
+function Population({
+  line,
+  data,
+  archived,
+}: {
+  line: BusinessLine;
+  data: Estimate;
+  archived: boolean;
+}) {
   const { t } = useTranslation();
   const { format, percent } = useDisplay(line);
   const share = data.total ? data.eligible / data.total : 0;
@@ -150,9 +221,15 @@ function Population({ line, data }: { line: BusinessLine; data: Estimate }) {
       <div className={styles.population}>
         <div>
           <span>{t('modelEval.eligible')}</span>
-          <Link to={datasetUrl({ business_line: line, dataset: 'eval', usable: true })}>
-            <strong>{format(data.eligible)}</strong> / {format(data.total)}
-          </Link>
+          {archived ? (
+            <span>
+              <strong>{format(data.eligible)}</strong> / {format(data.total)}
+            </span>
+          ) : (
+            <Link to={datasetUrl({ business_line: line, dataset: 'eval', usable: true })}>
+              <strong>{format(data.eligible)}</strong> / {format(data.total)}
+            </Link>
+          )}
         </div>
         <div className={styles.distribution}>
           <div className={styles.bar}>
@@ -171,6 +248,7 @@ function Population({ line, data }: { line: BusinessLine; data: Estimate }) {
           </Typography.Text>
         </div>
       </div>
+      {archived && <p className={styles.note}>{t('comparison.archive')}</p>}
       {!data.eligible && (
         <Alert
           type="warning"
@@ -185,6 +263,7 @@ function Population({ line, data }: { line: BusinessLine; data: Estimate }) {
 function Launch({
   line,
   data,
+  source,
   bundles,
   selected,
   onSelect,
@@ -193,6 +272,7 @@ function Launch({
 }: {
   line: BusinessLine;
   data: Estimate;
+  source?: number;
   bundles: ReturnType<typeof useBundles>;
   selected: Bundle;
   onSelect: (bundle: Bundle) => void;
@@ -219,6 +299,7 @@ function Launch({
       action.mutate(
         {
           action: 'start',
+          source_id: source,
           bundle_id: selected.id,
           dataset_version: data.dataset_version,
           batch_size: batch,

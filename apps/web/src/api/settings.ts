@@ -182,6 +182,7 @@ function useRefresh(...keys: QueryKey[]) {
 }
 
 export interface WorkflowModel {
+  registered?: boolean;
   provider: 'f94' | 'llm' | 'gliner';
   version: string;
   prompt: string;
@@ -195,6 +196,8 @@ export interface Workflow {
   probability_thresholds?: Record<string, number>;
   fit_threshold?: number;
   sample_rate?: number;
+  renewal_cut?: number;
+  specialist_cut?: number;
 }
 export type Workflows = Record<'platform' | 'license', Workflow>;
 export interface WorkflowSettings {

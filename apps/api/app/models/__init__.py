@@ -14,7 +14,7 @@ from app.models.customer import Customer, CustomerDomain, CustomerEmail
 from app.models.dataset import DatasetFingerprint, DatasetGroup
 from app.models.digest import Delivery, Digest
 from app.models.effective_config import ConfigState, EffectiveConfig, PipelineVersion
-from app.models.evaluation import EvalCase, EvalResult, EvalRun
+from app.models.evaluation import EvalCase, EvalLicenseReport, EvalResult, EvalRun
 from app.models.exclusion import Exclusion
 from app.models.filter_entry import FilterEntry
 from app.models.forward import ForwardDelivery, ForwardRequest
@@ -65,6 +65,7 @@ __all__ = [
     "DatasetFingerprint",
     "DatasetGroup",
     "EvalCase",
+    "EvalLicenseReport",
     "EvalResult",
     "EvalRun",
     "ConfigAudit",

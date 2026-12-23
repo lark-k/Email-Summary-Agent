@@ -196,6 +196,25 @@ def test_a_second_conversation_adds_its_own_tokens() -> None:
     assert two.tokens > one.tokens
 
 
+def test_license_only_reserves_only_its_own_external_workflow_calls() -> None:
+    from app.llm import load_prompt_rules
+    from app.pipeline.workflow_config import License, Model, Platform, Workflows
+
+    local = request("Release device")
+    assert estimate_request_tokens(local, max_output_tokens=20, license_only=True) == 0
+    remote = Model(provider="llm", version="configured", prompt="Decide")
+    workflows = Workflows(platform=Platform(models=(remote,)), license=License(models=(remote,)))
+    config = {
+        "workflows": workflows.model_dump(mode="json"),
+        "pipeline": {"prompt_rules": load_prompt_rules().model_dump(mode="json")},
+    }
+    metered = local.model_copy(update={"processing_config": config})
+    license_cost = estimate_request_tokens(metered, max_output_tokens=20, license_only=True)
+    summary = estimate_request_tokens(local, max_output_tokens=20)
+    assert license_cost == summary + estimate_text_tokens(remote.prompt)
+    assert estimate_request_tokens(metered, max_output_tokens=20) == summary + 2 * license_cost
+
+
 def test_oversized_batch_and_budget_are_refused_before_a_plan_runs() -> None:
     capped = judge_plan(BatchEstimate(3, 10), limits=limits(batch_size=2), budget=None)
     budget = MemoryTokenBudget(100, SHANGHAI)

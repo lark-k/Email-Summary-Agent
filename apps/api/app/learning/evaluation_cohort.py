@@ -81,6 +81,38 @@ def scoring_config(bundle: ModelBundle) -> dict:
     }
 
 
+def select_cohort(
+    session: Session, user: AppUser, line: Line, limit: int, source_id: int | None
+) -> Cohort:
+    """Replay a previous manifest only while all its frozen inputs remain eligible."""
+    current = cohort(session, user, line, limit)
+    if source_id is None:
+        return current
+    source = session.get(ModelEvaluation, source_id)
+    if not source or source.bundle.business_line != line or source.status != "completed":
+        raise conflict("evaluation_dataset_changed")
+    item = ModelEvaluationItem
+    rows = session.execute(
+        select(
+            item.thread_id,
+            item.confirmation_id,
+            item.eval_case_id,
+            item.expected,
+            item.exclusion,
+            item.input_hash,
+        )
+        .where(item.evaluation_id == source.id)
+        .order_by(item.thread_id)
+    ).mappings()
+    pinned = [dict(row) for row in rows]
+    available = {row["thread_id"]: row for row in current.items}
+    if config_hash([line, pinned]) != source.dataset_version or any(
+        row != available.get(row["thread_id"]) for row in pinned if not row["exclusion"]
+    ):
+        raise conflict("evaluation_dataset_changed")
+    return Cohort(source.dataset_version, pinned, source.exclusions)
+
+
 def plan(
     session: Session,
     user: AppUser,
@@ -90,9 +122,10 @@ def plan(
     batch_size: int,
     concurrency: int,
     dataset_version: str | None,
+    source_id: int | None = None,
 ) -> ModelEvaluation:
     lock_confirmation_changes(session)
-    data = cohort(session, user, bundle.business_line, limit)
+    data = select_cohort(session, user, bundle.business_line, limit, source_id)
     if not data.eligible:
         raise conflict("no_evaluation_examples")
     if dataset_version and dataset_version != data.dataset_version:

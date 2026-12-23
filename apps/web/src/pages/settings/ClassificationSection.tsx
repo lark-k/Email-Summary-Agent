@@ -197,7 +197,17 @@ function WorkflowFields({
         label: t(`routing.intent.${code}`),
       }));
   const changeModel = (index: number, changes: Partial<WorkflowModel>) => {
-    onChange({ models: flow.models.map((m, i) => (i === index ? { ...m, ...changes } : m)) });
+    onChange({
+      models: flow.models.map((m, i) =>
+        i === index
+          ? {
+              ...m,
+              ...((changes.provider || changes.version !== undefined) && { registered: undefined }),
+              ...changes,
+            }
+          : m,
+      ),
+    });
   };
   function selectStrategy(strategy: Workflow['strategy']) {
     const models = Array.from({ length: counts[strategy] }, (_, index) => {

@@ -8,11 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 
 from app.admin.auth import AdminUser, AppSettings, DbSession
-from app.admin.common import unique
+from app.admin.common import checked_summary_provider, conflict, unique
 from app.core.errors import AppError, ErrorCode
 from app.learning.activation import activate_config, discard_candidate, rollback_config
 from app.learning.configs import begin_settings_change, finish_settings_change, runtime_snapshot
 from app.learning.diff import Change, ChangeKind, snapshot_changes
+from app.learning.model_deployments import check_registry, previous_switch, workflow_versions
 from app.models import ConfigAudit, ConfigState, EffectiveConfig
 
 
@@ -51,6 +52,8 @@ class RollbackRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     effective_config_id: int = Field(gt=0)
+    # The model workspace can only undo the most recent, single-line change.
+    active_id: int | None = Field(default=None, gt=0, lt=2**63)
 
 
 class ActivationResult(BaseModel):
@@ -170,7 +173,15 @@ def capture_settings(user: AdminUser, session: DbSession, settings: AppSettings)
 
 
 @router.post("/activate", response_model=ActivationResult)
-def activate(body: ActivateRequest, user: AdminUser, session: DbSession) -> ActivationResult:
+def activate(
+    body: ActivateRequest, user: AdminUser, session: DbSession, settings: AppSettings
+) -> ActivationResult:
+    begin_settings_change(session, settings)
+    candidate_id = session.get_one(ConfigState, 1).candidate_id
+    if candidate_id:
+        candidate = session.get_one(EffectiveConfig, candidate_id)
+        checked_summary_provider(settings, candidate)
+        check_registry(session, settings, workflow_versions(candidate))
     decision, _active = activate_config(
         session,
         user_id=user.id,
@@ -210,6 +221,27 @@ def rollback(
     body: RollbackRequest, user: AdminUser, session: DbSession, settings: AppSettings
 ) -> RestoreResult:
     """Activate an earlier snapshot; settings and rules return to it as well."""
+    active = begin_settings_change(session, settings)
+    if body.active_id is not None:
+        previous = previous_switch(session, active)
+        if active.id != body.active_id or not previous or previous.id != body.effective_config_id:
+            raise conflict("deployment_changed")
+        if session.get_one(ConfigState, 1).candidate_id is not None:
+            raise conflict("deployment_pending")
+    config = session.get(EffectiveConfig, body.effective_config_id)
+    if config:
+        checked_summary_provider(settings, config)
+        flows = workflow_versions(config)
+        if any(m.get("registered") for flow in flows.values() for m in flow["models"]):
+            # A candidate cannot be activated by posting its id as a rollback.
+            approved = session.scalar(
+                select(ConfigAudit.id)
+                .where(ConfigAudit.action == "activate", ConfigAudit.to_config_id == config.id)
+                .limit(1)
+            )
+            if approved is None:
+                raise conflict("deployment_changed")
+            check_registry(session, settings, flows)
     target, unresolved = rollback_config(
         session, settings, user_id=user.id, target_id=body.effective_config_id
     )

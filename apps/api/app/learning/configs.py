@@ -18,9 +18,17 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.llm.factory import MODEL_FIELDS, pinned_model
+from app.llm.factory import MODEL_FIELDS, pinned_model, summary_provider
 from app.llm.prompt import load_prompt_rules, prompt_contract
-from app.models import AppSetting, Category, ConfigAudit, FilterEntry, MailGroup, PriorityRule
+from app.models import (
+    AppSetting,
+    BatchJob,
+    Category,
+    ConfigAudit,
+    FilterEntry,
+    MailGroup,
+    PriorityRule,
+)
 from app.models.app_setting import SETTINGS_ROW_ID
 from app.models.effective_config import ConfigState, EffectiveConfig, PipelineVersion
 from app.pipeline.cleaning import CleaningRules, HeaderBlock, load_cleaning_rules
@@ -266,6 +274,47 @@ def _install_defaults(session: Session, current: EffectiveConfig) -> EffectiveCo
     return installed
 
 
+def enable_real_summaries(
+    session: Session, settings: Settings, *, from_config: int
+) -> EffectiveConfig:
+    """Provision a restored offline database once, without releasing any classifier edits."""
+    if not settings.llm_require_real:
+        raise ValueError("Set LLM_REQUIRE_REAL=true on the server before provisioning summaries")
+    summary_provider(settings)
+    lock_configs(session)
+    current = active_config(session)
+    if current is None or current.id != from_config:
+        raise ValueError("Active configuration changed or missing. Run check-summary first")
+    state = session.get_one(ConfigState, 1)
+    if state.candidate_id is not None:
+        raise ValueError("Resolve pending changes before migrating the database")
+    if session.scalar(select(BatchJob.id).where(BatchJob.status == "running").limit(1)):
+        raise ValueError("Wait for evaluation and reprocessing jobs to finish")
+    if pinned_model(current.snapshot).get("llm_provider") != "fake":
+        raise ValueError("Only a simulated summary provider can be upgraded")
+    workflows = current.snapshot.get("workflows")
+    if not workflows or any(
+        model["provider"] != "f94"
+        for line in ("platform", "license")
+        for model in workflows[line]["models"]
+    ):
+        raise ValueError("Both classification workflows must already use local fitted models")
+    # Do not import groups, policies, prompts or any other working-copy changes.
+    model = {name: getattr(settings, name) for name in MODEL_FIELDS}
+    installed = save_snapshot(session, {**current.snapshot, "model": model})
+    state.active_id = installed.id
+    session.add(
+        ConfigAudit(
+            action="activate",
+            from_config_id=current.id,
+            to_config_id=installed.id,
+            reasons=["real_summaries"],
+        )
+    )
+    session.flush()
+    return installed
+
+
 def processing_config(session: Session, settings: Settings) -> EffectiveConfig:
     """Fast read once installed. Only bootstrap and upgrades need the config lock."""
     current = active_config(session)
@@ -281,6 +330,8 @@ def ensure_active(session: Session, settings: Settings) -> EffectiveConfig:
         if _needs_install(current, settings):
             return _install_defaults(session, current)
         return current
+    # Do not seal a simulated baseline on a misconfigured server's first start.
+    summary_provider(settings)
     current = save_snapshot(session, working_snapshot(session, settings))
     session.add(ConfigState(id=1, active_id=current.id))
     session.flush()

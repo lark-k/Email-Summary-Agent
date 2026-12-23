@@ -53,13 +53,20 @@ email-digest run
 | --- | --- |
 | `MAIL_SOURCE=file`, `LLM_PROVIDER=fake`, no `CLASSIFICATION_URL` | Fresh local defaults exercise keyword categorization, an unclassified License result and simulated summaries. |
 | `CLASSIFICATION_URL` | Local inference for the configured workflows. Compose clients use `http://classifiers:8090`. A host process needs a reachable service address. Follow the [model setup](../../evals/classification/README.md#平台在线推理). |
-| `LLM_PROVIDER` and `LLM_*` | Summary generation and workflows explicitly using a language model. Use `fake` for a local summary. A trained classifier does not require cloud credentials. |
+| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | With a key, new configurations default to an OpenAI-compatible service and `deepseek-flash`. Without a key, the local file demo uses simulated summaries. Explicit `fake` keeps local processing offline. |
+| `LLM_REQUIRE_REAL` | Set to `true` on the server. Enabled by default with Gmail ingestion or delivery. The API and worker reject missing credentials, a simulated provider and mismatched endpoints. |
 | `COMPANY_DOMAINS`, group and filter settings | Distinguish customer mail, internal replies and excluded messages. A captured snapshot controls subsequent processing. |
 | `CLASSIFICATION_MAX_MESSAGES` | Limit recent messages for summaries. The two classifiers apply their own input windows. |
 
 The [platform workflow](../../Docs/architecture.md#classification-and-priority) combines E5 and Laya features, support vector machines, ridge regression and a business-fit check. The original top three probabilities can differ from the final category after follow-ups and coordination. The **License workflow** uses E5 and two groups of logistic regressions with pairwise and specialist checks. Its raw decision scores are unbounded. A clear activation, reset, trial or renewal request can create a task. Unclassified mail cannot authorize one.
 
 Successful raw predictions are recorded separately from the coordinated category and manual edits. Check job details for missing inputs, model failures and exhausted budgets. A License failure is retryable and must remain distinguishable from an unclassified prediction. A pending task alone cannot reach an external system. Only the [isolated lab](../../integrations/license-lab/README.md) enables Agent delivery and receipt polling.
+
+### Server summary verification
+
+After migrations, run `email-digest check-summary`. It inspects the current snapshot or the deployment defaults before initial setup. It makes no external call, reads no conversation and creates no configuration. Use `email-digest check-summary --live` to verify a real bilingual response for a synthetic quote request. Normal usage is charged and recorded. Invalid output and provider errors return a nonzero exit code.
+
+When moving an offline database with two fitted classifiers, follow the [server procedure](../../Docs/architecture.md#real-summaries-on-a-server). The one-time `enable-real-summaries --from-config ID` command preserves earlier snapshots and cannot change the classifiers or publish pending edits.
 
 ### Gmail ingestion and delivery
 
@@ -307,18 +314,22 @@ The console's single API process owns the background runner. Restarting it marks
 
 ### Configuration evaluation and reprocessing
 
-The server estimates cost before accepting a job. The entire selection must fit `BATCH_SIZE` (default 50, maximum 1,000) and any applicable daily token budget. `BATCH_CONCURRENCY` limits simultaneous work (default 1, maximum 32). Raising concurrency cannot make an oversized selection eligible. Check `allowed`, `reason` and the returned job status. A refused job may already be finished in the initial response.
+Both release screens split the selection into chunks of `BATCH_SIZE` (default 50, maximum 1,000). Reprocessing and clients that omit `multiple_batches` retain the single-batch limit. `BATCH_CONCURRENCY` limits simultaneous work (default 1, maximum 32). Estimates return `uses_token_budget` for the selected snapshot. A real summary service requires budget for the entire run. Simulated summaries incur no token charge. Check `allowed`, `reason` and the returned job status. A refused job may already be finished in the initial response.
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/evaluations/estimate?target=active`, `POST /api/evaluations` | Estimate and submit `{"target":"active"}`. Repeat with `candidate` for the proposed configuration. |
+| `GET /api/evaluations/estimate`, `POST /api/evaluations` | Send `target` (`active` or `candidate`), `multiple_batches=true` and the displayed `effective_config_id` in the estimate query and the run's JSON body. A changed configuration returns HTTP 409. |
 | `GET /api/evaluations`, `GET /api/evaluations/comparison` | Inspect recorded runs and the comparison of the latest active and candidate runs. |
 | `GET /api/reprocess/estimate`, `POST /api/reprocess` | Use `date_from` and `date_to` as query parameters for the estimate and JSON fields for the job. Review changes against the active version. |
 | `GET /api/reprocess/proposals`, `POST /api/reprocess/proposals/{proposal_id}/apply`, `POST /api/reprocess/proposals/{proposal_id}/discard` | Inspect field differences, apply a fresh proposal subject to locks, or discard it. |
 | `GET /api/batch-jobs`, `GET /api/batch-jobs/{job_id}`, `POST /api/batch-jobs/{job_id}/cancel` | Inspect job progress or request cancellation. |
 | `GET /api/metrics/operations`, `GET /api/metrics/trend` | Review operational signals and trends alongside evaluation results. |
 
-Evaluation selects enabled, actively confirmed platform inputs with usable text. It runs both workflows and scores the coordinated platform category. Neither evaluation nor a reprocessing preview changes live classifications or creates License tasks. Individual predictions can survive cancellation. Only completed evaluation results support the [release gate](../../Docs/architecture.md#console-evaluation-and-release-gate). Reprocessing requires an explicit application step. A finalized digest stays fixed.
+Evaluation selects confirmed, enabled cases with usable text. The estimate counts distinct inputs in `conversations` and reports `platform_cases` and `license_cases` separately. Shared inputs run both workflows once. Cases without a platform target skip the platform model and summary. Only workflows that can use a real model need a token budget.
+
+Platform metrics stay on the run and supply the [release gate](../../Docs/architecture.md#console-evaluation-and-release-gate). A completed run can also expose `license_report`, with a five-label matrix, four-class macro F1, error counts, dataset version and the number of shared inputs. A missing report is null. A supplemental report records its own timestamp and leaves the original run and batch counters intact. The comparison adds `license_reference` only when a single F94 classifier matches the archived bundle, and identifies the matching configuration IDs. Only compare License changes across matching dataset versions.
+
+Neither evaluation nor a reprocessing preview changes live classifications or creates License tasks. Individual predictions can survive cancellation. Only completed runs publish scores. Reprocessing requires an explicit application step. A finalized digest stays fixed.
 
 ### Mined suggestions
 

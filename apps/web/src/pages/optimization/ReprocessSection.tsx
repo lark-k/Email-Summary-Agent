@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import type { BatchJob } from '@/api/batchJobs';
+import { useBatchJobs } from '@/api/batchJobs';
 import type { DateRange, FieldChange, Proposal, ProposalStatus } from '@/api/reprocess';
 import {
   useDecideProposal,
@@ -51,6 +52,7 @@ function StartPanel() {
   const format = useFormat();
   const [range, setRange] = useState<DateRange>(() => lastWeek());
   const estimate = useReprocessEstimate(range);
+  const jobs = useBatchJobs('reprocess');
   const start = useStartReprocess();
   const plan = estimate.data;
 
@@ -107,10 +109,12 @@ function StartPanel() {
                       tokens: format.number(plan.tokens),
                     },
                   )
-                : t('optimization.reprocess.estimate', {
-                    count: plan.conversations,
-                    tokens: format.number(plan.tokens),
-                  })}
+                : !plan.uses_token_budget
+                  ? t('optimization.reprocess.simulated', { count: plan.conversations })
+                  : t('optimization.reprocess.estimate', {
+                      count: plan.conversations,
+                      tokens: format.number(plan.tokens),
+                    })}
         </span>
         <AdminButton
           type="primary"
@@ -123,7 +127,7 @@ function StartPanel() {
         </AdminButton>
       </div>
       <h3 className={styles.areaTitle}>{t('optimization.jobs.title')}</h3>
-      <BatchJobList kind="reprocess" describe={describe} />
+      <BatchJobList kind="reprocess" items={jobs.data?.items} describe={describe} />
     </Panel>
   );
 }

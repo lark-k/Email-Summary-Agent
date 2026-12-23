@@ -111,6 +111,7 @@ def platform(doc, fitted):
         "sample": audit_hash(keys[0]),
         "first": CODES[seq["a_code"][0]],
         "first_automatic": bool(seq["a_auto"][0]),
+        "first_scores": dict(zip(CODES[:12], seq["a_p"][0].tolist(), strict=True)),
         "updates": result["events"]["reason"].tolist(),
     }
 
@@ -161,7 +162,11 @@ def predict(task, body):
             return gliner(body)
         inference = platform if task == "platform" else license_request
         fitted = parameters(task, body["version"], registered=body.get("registered") is True)
-        return inference(body["input"], fitted)
+        result = inference(body["input"], fitted)
+        # Existing API and worker versions validate the response with extra fields forbidden.
+        if task == "platform" and body.get("include_first_scores") is not True:
+            result.pop("first_scores", None)
+        return result
 
     try:
         return run()

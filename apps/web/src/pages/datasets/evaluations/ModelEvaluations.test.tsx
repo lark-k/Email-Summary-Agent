@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BusinessLine } from '@/api/annotations';
 import type { Bundle, EvaluationDetail, Estimate } from '@/api/modelEvaluations';
 import { jsonResponse, mockFetch } from '@/test/fetch';
+import { comparison } from '@/test/optimization';
 import { renderApp } from '@/test/renderApp';
 
 const path = '/datasets?view=evaluations';
@@ -59,6 +60,7 @@ function run(line: BusinessLine, fields: Partial<EvaluationDetail> = {}): Evalua
 }
 
 interface Setup {
+  routes?: Parameters<typeof mockFetch>[0];
   role?: string;
   job?: EvaluationDetail;
   registered?: boolean;
@@ -66,7 +68,14 @@ interface Setup {
   preview?: Partial<Estimate>;
 }
 
-function setup({ role = 'admin', job, registered = true, hasExports = true, preview }: Setup = {}) {
+function setup({
+  role = 'admin',
+  job,
+  registered = true,
+  hasExports = true,
+  preview,
+  routes,
+}: Setup = {}) {
   const page = (items: unknown[]) =>
     jsonResponse({ items, total: items.length, page_size: 30, page: 1 });
   const workflow = (url: URL) =>
@@ -132,8 +141,36 @@ function setup({ role = 'admin', job, registered = true, hasExports = true, prev
     [jobs + '/17']: () => jsonResponse(job),
     [jobs + '/17/resume']: resume,
     [jobs + '/17/cancel']: cancel,
+    [jobs + '/versions']: () => jsonResponse([]),
+    '/api/model-deployments': () => jsonResponse(activeDeployment()),
+    ...routes,
   });
   return { user: userEvent.setup(), fetchMock, start, register, cancel, resume };
+}
+
+function activeDeployment() {
+  const flow = (digest: string) => ({
+    models: [{ provider: 'f94', version: digest.repeat(64), languages: ['zh', 'en'], prompt: '' }],
+    thresholds: {},
+    review: [],
+    strategy: 'single',
+  });
+  return {
+    active: {
+      id: 1,
+      content_hash: '3'.repeat(64),
+      workflows: {
+        platform: { ...flow('1'), fit_threshold: 0.7, sample_rate: 0.05 },
+        license: { ...flow('2'), renewal_cut: -0.5, specialist_cut: 0 },
+      },
+    },
+    candidate: null,
+    previous: null,
+    candidate_line: null,
+    previous_line: null,
+    bundles: [],
+    baselines: {},
+  };
 }
 
 describe('independent model evaluation', () => {
@@ -226,6 +263,42 @@ describe('independent model evaluation', () => {
     expect(screen.getByRole('spinbutton', { name: 'Concurrency' })).toBeDisabled();
   });
 
+  it('previews the selected historical dataset and sends its immutable source on start', async () => {
+    const old = 'e'.repeat(64);
+    const { user, start } = setup({
+      routes: {
+        [jobs + '/versions']: () =>
+          jsonResponse([
+            { id: 11, bundle: bundle('platform'), dataset_version: old, eligible: 88 },
+          ]),
+        [jobs + '/estimate']: (url) =>
+          jsonResponse(
+            url.searchParams.get('source_id') === '11'
+              ? {
+                  ...estimate('platform'),
+                  total: 88,
+                  eligible: 88,
+                  exclusions: {},
+                  dataset_version: old,
+                }
+              : estimate('platform'),
+          ),
+      },
+    });
+    renderApp(path);
+    await user.click(await screen.findByRole('combobox', { name: 'Evaluation set' }));
+    await user.click(await screen.findByTitle(old));
+    expect(await screen.findByText(/Uses the frozen conversations/)).toBeInTheDocument();
+    expect(screen.getByText('2 batches · 38 in the last batch')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Start evaluation' }));
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(start.mock.calls[0]![0].body))).toMatchObject({
+      source_id: 11,
+      dataset_version: old,
+      bundle_id: 7,
+    });
+  });
+
   it('restores pinned progress on reload and retries only the original job', async () => {
     const job = run('license', {
       status: 'failed',
@@ -274,6 +347,8 @@ describe('independent model evaluation', () => {
         automatic: 492,
         correct: 246,
         business_coverage: 1,
+        confusion: { demo: { demo: 246, unclassified: 246 } },
+        full_confusion: { demo: { demo: 246, unclassified: 246 } },
         per_class: perClass,
         automatic_per_class: perClass,
         full_per_class: perClass,
@@ -281,6 +356,7 @@ describe('independent model evaluation', () => {
     };
     return run('platform', {
       status: 'completed',
+      scoring_version: 'protocol-1',
       completed: 492,
       current_batch: 10,
       percentage: 100,
@@ -294,6 +370,308 @@ describe('independent model evaluation', () => {
       },
     });
   }
+
+  it('shows both unregistered live schemes and keeps historical folds separate', async () => {
+    const record = { folds: 5, report_sha256: '9'.repeat(64) };
+    const scores = {
+      count: 3846,
+      correct_dispatch: 905,
+      wrong_class: 14,
+      missed: 65,
+      false_dispatch: 77,
+      macro_f1: 0.915,
+      per_class: {
+        trial: { support: 10, predicted: 10, correct: 9, precision: 0.9, recall: 0.9, f1: 0.9 },
+      },
+    };
+    const deployment = {
+      ...activeDeployment(),
+      baselines: {
+        license: {
+          ...record,
+          method: 'stratified',
+          model_sha256: '2'.repeat(64),
+          metrics: scores,
+          confusion: { trial: { trial: 9 } },
+          grouped_comparison: { ...scores, macro_f1: 0.864, confusion: { trial: { trial: 8 } } },
+        },
+        platform: { ...record, model_sha256: '1'.repeat(63) + '2', metrics: { count: 2466 } },
+      },
+    };
+    const { user, fetchMock } = setup({
+      registered: false,
+      hasExports: false,
+      routes: {
+        '/api/model-deployments': () => jsonResponse(deployment),
+      },
+    });
+    renderApp(path);
+    expect(await screen.findByText('0.915')).toBeInTheDocument();
+    expect(screen.getAllByText('Unregistered · No training export')).toHaveLength(2);
+    expect(
+      screen.getByText('No historical cross-validation matches this version.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('2,466')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'View License requests details' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText('2'.repeat(64))).toBeInTheDocument();
+    expect(within(drawer).getByText('-0.50')).toBeInTheDocument();
+    await user.click(within(drawer).getByText('Grouped folds'));
+    expect(within(drawer).getByText('0.864')).toBeInTheDocument();
+    await user.click(within(drawer).getByText('Confusion matrix'));
+    expect(within(drawer).getByText('8')).toBeInTheDocument();
+    expect(within(drawer).queryByRole('link')).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('filters the exact matrix cell and retains the frozen stage on the detail page', async () => {
+    const cases = vi.fn(() =>
+      jsonResponse({
+        page: 1,
+        page_size: 20,
+        total: 246,
+        items: [
+          {
+            thread_id: 203,
+            position: 1,
+            subject: 'Synthetic conversation',
+            readable: true,
+            expected: 'demo',
+            predicted: 'unclassified',
+            raw: 'demo',
+            correct: false,
+            automatic: false,
+            scores: { demo: 0.8 },
+          },
+        ],
+      }),
+    );
+    const { user } = setup({
+      job: completedPlatform(),
+      routes: { [jobs + '/17/cases']: cases },
+    });
+    const { router } = renderApp(path);
+    await user.click(await screen.findByText('First message'));
+    await user.click(screen.getByRole('button', { name: 'Confusion matrix' }));
+    await user.click(
+      await screen.findByRole('link', { name: /Demo labeled, unclassified predicted/ }),
+    );
+    expect(await screen.findByText(/Synthetic conversation/)).toBeInTheDocument();
+    expect(router.state.location.search).toContain('job_id=17');
+    expect(router.state.location.search).toContain('stage=first');
+    expect(router.state.location.search).toContain('mode=full');
+    expect(router.state.location.search).toContain('expected=demo&predicted=unclassified');
+    expect(screen.getByText('80%')).toBeInTheDocument();
+    expect(cases).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: 'Back to report' }));
+    expect(await screen.findByRole('region', { name: 'Confusion matrix' })).toBeInTheDocument();
+    expect(router.state.location.search).toContain('stage=first');
+  });
+
+  it('limits the trend to the same cohort and scoring protocol, and links each version', async () => {
+    const entry = (id: number, score: number) => {
+      const stage = {
+        business_coverage: score,
+        full: { demo: score },
+        automatic: { demo: score / 2 },
+      };
+      return {
+        id,
+        bundle: { ...bundle('platform'), id },
+        eligible: 492,
+        dataset_version: dataset,
+        scoring_version: 'protocol-1',
+        scores: { first: stage, latest: stage },
+      };
+    };
+    const { user } = setup({
+      job: completedPlatform(),
+      routes: {
+        [jobs + '/versions']: () =>
+          jsonResponse([
+            entry(5, 0.2),
+            entry(7, 0.6),
+            { ...entry(8, 0.8), dataset_version: 'e'.repeat(64) },
+            { ...entry(9, 0.9), scoring_version: 'old' },
+          ]),
+      },
+    });
+    renderApp(path + '&job_id=17&tab=comparison');
+    const region = await screen.findByRole('region', { name: 'Versions' });
+    expect(within(region).getByText('0.200')).toBeInTheDocument();
+    expect(within(region).getByText('0.600')).toBeInTheDocument();
+    expect(within(region).queryByText('0.800')).not.toBeInTheDocument();
+    expect(within(region).queryByText('0.900')).not.toBeInTheDocument();
+    await user.click(screen.getByText(/Automatic F1|Auto F1/));
+    const link = within(region).getByRole('link', { name: /Demo · #5 · 0.100/ });
+    expect(link.getAttribute('href')).toContain('job_id=5');
+    expect(link.getAttribute('href')).toContain('mode=automatic');
+  });
+
+  it('previews the proposed digest and never posts an activation from a model report', async () => {
+    const propose = vi.fn(() => jsonResponse({}, 201));
+    const { user, fetchMock } = setup({
+      job: completedPlatform(),
+      routes: { '/api/model-deployments/candidate': propose },
+    });
+    renderApp(path);
+    await user.click(await screen.findByRole('button', { name: 'Create candidate' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('a'.repeat(64))).toBeInTheDocument();
+    expect(propose).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Create candidate' }));
+    await waitFor(() => expect(propose).toHaveBeenCalledOnce());
+    const request = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/candidate'));
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+      business_line: 'platform',
+      active_id: 1,
+      evaluation_id: 17,
+    });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/activate'))).toBe(false);
+  });
+
+  it('keeps the paired run, routing configuration and case list together', async () => {
+    const manifest = 'b'.repeat(64);
+    const pair = vi.fn((url: URL) =>
+      jsonResponse({
+        platform_id: 17,
+        license_id: Number(url.searchParams.get('license_id')),
+        config_id: Number(url.searchParams.get('config_id')),
+        manifest,
+        exclusions: { unpaired: 2 },
+        report: {
+          count: 490,
+          correct: 481,
+          changed: 4,
+          improved: 3,
+          regressed: 1,
+          confusion: { demo: { demo: 481, unclassified: 9 } },
+          per_class: {},
+        },
+      }),
+    );
+    const { user } = setup({
+      job: completedPlatform(),
+      routes: {
+        [jobs + '/versions']: (url) =>
+          jsonResponse(
+            url.searchParams.get('business_line') === 'license'
+              ? [21, 22].map((id) => ({
+                  id,
+                  bundle: bundle('license'),
+                  dataset_version: dataset,
+                  eligible: 678,
+                }))
+              : [],
+          ),
+        [jobs + '/17/coordination']: pair,
+      },
+    });
+    renderApp(path + '&job_id=17&tab=joint&partner=21');
+    expect(await screen.findByText('490 of 492 platform cases matched')).toBeInTheDocument();
+    const cell = await screen.findByRole('link', { name: /Demo labeled, unclassified predicted/ });
+    const filters = new URL(cell.getAttribute('href')!, 'http://localhost').searchParams;
+    expect(Object.fromEntries(filters)).toMatchObject({
+      job_id: '17',
+      license_id: '21',
+      config_id: '1',
+      manifest,
+      tab: 'joint',
+      expected: 'demo',
+      predicted: 'unclassified',
+    });
+    await user.click(screen.getByRole('combobox', { name: 'Paired evaluation' }));
+    await user.click(await screen.findByText(/^Run #22 ·/));
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'View errors' }).getAttribute('href')).toContain(
+        'license_id=22',
+      ),
+    );
+    expect(pair).toHaveBeenCalledTimes(2);
+  });
+
+  it('requests a signature and confirmation before activating the reviewed configuration', async () => {
+    const state = activeDeployment();
+    const results = comparison();
+    const activate = vi.fn((_url: URL, _init: RequestInit) =>
+      jsonResponse({
+        status: 'needs_signature',
+        reasons: [],
+        active: results.candidate,
+      }),
+    );
+    const { user } = setup({
+      job: completedPlatform(),
+      routes: {
+        '/api/model-deployments': () =>
+          jsonResponse({
+            ...state,
+            active: { ...state.active, ...results.active },
+            candidate: { ...state.active, ...results.candidate },
+            candidate_line: 'platform',
+          }),
+        '/api/evaluations/comparison': () => jsonResponse(results),
+        '/api/evaluations/estimate': (url) =>
+          jsonResponse({
+            target: url.searchParams.get('target'),
+            allowed: true,
+            batch_size: 50,
+            conversations: 492,
+            tokens: 42,
+            uses_token_budget: true,
+          }),
+        '/api/batch-jobs': () => jsonResponse({ items: [], total: 0, page: 1, page_size: 20 }),
+        '/api/categories': () => jsonResponse([]),
+        '/api/configs/activate': activate,
+      },
+    });
+    renderApp(path);
+    await user.click(await screen.findByRole('button', { name: /Review candidate #/ }));
+    const button = await screen.findByRole('button', { name: 'Activate candidate' });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Signed reason'), {
+      target: { value: 'Reviewed by hand' },
+    });
+    expect(button).toBeEnabled();
+    await user.click(button);
+    const confirm = (await screen.findByText(/New mail will use /)).closest(
+      '[role="dialog"]',
+    ) as HTMLElement;
+    expect(activate).not.toHaveBeenCalled();
+    await user.click(within(confirm).getByRole('button', { name: 'Activate candidate' }));
+    await waitFor(() => expect(activate).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(activate.mock.calls[0]![1].body))).toEqual({
+      baseline_run_id: 81,
+      candidate_run_id: 82,
+      signature: 'Reviewed by hand',
+    });
+  });
+
+  it('confirms rollback with the original hash and checks the active id', async () => {
+    const state = activeDeployment();
+    const previous = { ...state.active, id: 9, content_hash: 'f'.repeat(64) };
+    const rollback = vi.fn((_url: URL, _init: RequestInit) =>
+      jsonResponse({ active: previous, unresolved: [] }),
+    );
+    const { user } = setup({
+      routes: {
+        '/api/model-deployments': () =>
+          jsonResponse({ ...state, previous, previous_line: 'platform' }),
+        '/api/configs/rollback': rollback,
+      },
+    });
+    renderApp(path);
+    await user.click(await screen.findByRole('button', { name: /Roll back Platform/ }));
+    const modal = await screen.findByRole('dialog');
+    expect(within(modal).getByText(previous.content_hash)).toBeInTheDocument();
+    expect(rollback).not.toHaveBeenCalled();
+    await user.click(within(modal).getByText('Confirm rollback'));
+    await waitFor(() => expect(rollback).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(rollback.mock.calls[0]![1].body))).toEqual({
+      active_id: 1,
+      effective_config_id: 9,
+    });
+  });
 
   it('can inspect a completed platform run by stage and expand its batches', async () => {
     const { user } = setup({ job: completedPlatform() });

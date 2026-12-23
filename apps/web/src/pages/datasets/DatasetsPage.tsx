@@ -34,6 +34,7 @@ import {
 } from './datasetState';
 import { DatasetTable, DetailDrawer } from './DatasetThreads';
 import { ModelEvaluations } from './evaluations/ModelEvaluations';
+import { ScoredThreads } from './evaluations/ScoredThreads';
 import { TrainingPage } from './TrainingPage';
 import { trainingUrl } from './trainingState';
 import { LineSwitch, LoadError, SplitBar } from './shared';
@@ -100,6 +101,8 @@ export default function DatasetsPage() {
   const admin = useIsAdmin();
   const [params] = useSearchParams();
   const view = params.get('view');
+  const evaluationId = positiveId(params.get('job_id'));
+  if (admin && view === 'scores' && evaluationId) return <ScoredThreads id={evaluationId} />;
   if (admin && view === 'evaluations') return <ModelEvaluations />;
   if (admin && (view === 'exports' || view === 'disagreements')) {
     return <TrainingPage view={view} />;

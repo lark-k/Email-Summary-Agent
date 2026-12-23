@@ -1,9 +1,23 @@
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from app import __version__
 from app.core.config import Settings
 from app.main import create_app
+
+
+def test_server_requires_a_real_summary_service_before_start(
+    db_engine: Engine, database_url: str
+) -> None:
+    settings = Settings(_env_file=None, database_url=database_url, llm_require_real=True)
+    with pytest.raises(ValueError, match="LLM_API_KEY"), TestClient(create_app(settings)):
+        pytest.fail("Expected a startup error before serving requests")
+    real = Settings(
+        _env_file=None, database_url=database_url, llm_api_key="test", llm_require_real=True
+    )
+    with TestClient(create_app(real)) as server:
+        assert server.get("/health").status_code == 200
 
 
 def test_health_reports_database_ok(client: TestClient, db_engine: Engine) -> None:

@@ -114,6 +114,7 @@ def _predict(call: Call | Outcome, line: Line, version: str, endpoint: str) -> O
             posts=[{"opening": part, "attachments": []} for part in call.posts],
             endpoint=endpoint,
             registered=True,
+            include_first_scores=True,
         )
         if line == "platform" and "first_automatic" not in result:
             return Outcome(call.thread_id, error="classifier_incompatible")
@@ -181,6 +182,11 @@ def _checkpoint(session: Session, job: ModelEvaluation, outcomes: list[Outcome])
         if line == "platform":
             row.first_category = data["first"]
             row.first_automatic = data["first_automatic"]
+            row.platform_evidence = {
+                key: data[key]
+                for key in ("first_scores", "fit", "low_match", "sample")
+                if key in data
+            }
             row.updates = len(data["updates"])
             if not data["automatic"] and not data["low_match"]:
                 reasons.append("insufficient_evidence")

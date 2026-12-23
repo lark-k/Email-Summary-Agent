@@ -74,6 +74,7 @@ export interface RestoreResult {
 
 export const configKeys = {
   all: ['configs'] as const,
+  deployment: ['configs', 'modelDeployment'] as const,
   status: ['configs', 'status'] as const,
   diff: ['configs', 'diff'] as const,
   history: ['configs', 'history'] as const,
@@ -105,7 +106,7 @@ export function useConfigHistory() {
  * Switching configurations changes the comparison and the trend. A rollback
  * or discard also restores settings and suggestion decisions.
  */
-function useRefreshConfigs() {
+export function useRefreshConfigs() {
   const client = useQueryClient();
   return () => {
     // A switch usually removes the candidate. Its cached estimate would be refetched before
@@ -132,8 +133,11 @@ export function useActivateCandidate() {
 export function useRollbackConfig() {
   const refresh = useRefreshConfigs();
   return useMutation({
-    mutationFn: (id: number) =>
-      api.post<RestoreResult>('/api/configs/rollback', { effective_config_id: id }),
+    mutationFn: (target: number | { active_id: number; effective_config_id: number }) =>
+      api.post<RestoreResult>(
+        '/api/configs/rollback',
+        typeof target === 'number' ? { effective_config_id: target } : target,
+      ),
     onSuccess: refresh,
   });
 }

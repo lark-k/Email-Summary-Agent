@@ -123,7 +123,7 @@ def test_import_freezes_explicit_cases_and_connected_peers_without_changing_clas
     assert cases[ids[1]].business_line == "license" and cases[ids[1]].category is None
     assert cases[ids[2]].license_label == "renew"
     assert cases[ids[3]].text == "" and not cases[ids[3]].post_starts
-    assert [case.thread_id for case, _ in _eval_items(db, None)] == [ids[0]]
+    assert [case.thread_id for case, _ in _eval_items(db, None)] == ids[:3]
     exported = json.loads(annotation_jsonl(db))
     assert exported["thread_id"] == ids[-1]
     report = api.get("/api/annotations/history-import").json()

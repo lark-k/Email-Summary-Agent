@@ -44,7 +44,7 @@ class OpenAICompatClient(LLMClient):
     ) -> None:
         self.url = f"{base_url.rstrip('/')}/chat/completions"
         self.endpoint = urlsplit(self.url).hostname or ""
-        self.model = model
+        self.model = self._request_model(model)
         self.rules = rules
         self.budget = budget
         self.max_retries = max_retries
@@ -61,6 +61,13 @@ class OpenAICompatClient(LLMClient):
 
     def close(self) -> None:
         self._http.close()
+
+    def _request_model(self, name: str) -> str:
+        # Older snapshots pinned the retired name for non-thinking DeepSeek Chat.
+        # Keep their identifiers intact and adapt only the official API request.
+        if self.endpoint == "api.deepseek.com" and name == "deepseek-chat":
+            return "deepseek-flash"
+        return name
 
     def classify(
         self,
@@ -80,7 +87,7 @@ class OpenAICompatClient(LLMClient):
             or model["llm_base_url"].rstrip("/") + "/chat/completions" != self.url
         ):
             raise LLMError("client does not match active configuration")
-        selected_model = model.get("llm_model", self.model)
+        selected_model = self._request_model(model.get("llm_model", self.model))
         body = {
             "model": selected_model,
             "messages": build_messages(request, rules, errors, decision=decision),
@@ -89,6 +96,9 @@ class OpenAICompatClient(LLMClient):
             "max_tokens": model.get("llm_max_output_tokens", self.max_output_tokens),
             "stream": False,
         }
+        if self.endpoint == "api.deepseek.com" and selected_model == "deepseek-flash":
+            # Keep the output allowance for the structured summary.
+            body["thinking"] = {"type": "disabled"}
         log = logger.bind(
             provider=self.provider,
             endpoint=self.endpoint,

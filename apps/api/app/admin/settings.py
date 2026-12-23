@@ -226,10 +226,12 @@ def update_classification(
     body: WorkflowUpdate, user: AdminUser, session: DbSession, settings: AppSettings
 ) -> WorkflowSettings:
     from app.learning.audit import record
+    from app.learning.model_deployments import check_registry
 
     begin_settings_change(session, settings)
     row = _settings_row(session)
     row.workflows = body.workflows.model_dump(mode="json")
+    check_registry(session, settings, row.workflows)
     row.updated_by_id = user.id
     candidate = finish_settings_change(session, settings, user.id, workflows_only=True)
     record(
