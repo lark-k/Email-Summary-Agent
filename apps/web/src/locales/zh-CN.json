@@ -13,6 +13,7 @@
     "overview": "总览",
     "threads": "会话",
     "labeling": "人工标注",
+    "datasets": "训练与测评会话",
     "review": "复核队列",
     "dailyDigest": "每日摘要",
     "weeklyDigest": "每周摘要",
@@ -655,6 +656,114 @@
     "rename": "重命名批次",
     "saveName": "保存",
     "selectThreads": "选择会话"
+  },
+  "datasets": {
+    "stats": "训练与测评统计",
+    "statsByCategory": "分类统计",
+    "description": "按业务线核对会话用途、人工标签和正文。",
+    "assigned": "仅显示当前分配给你且你已完成全部轮次标注的会话。",
+    "line": "业务线",
+    "platform": "平台分类",
+    "license": "License 分类",
+    "set": "所属集合",
+    "part": {
+      "train": "训练集",
+      "eval": "测评集",
+      "pending": "待确认",
+      "isolated": "相似组隔离"
+    },
+    "drill": "点击数量或占比查看对应会话",
+    "minimum": {
+      "platform": "各自动分类类别及「未归类」至少需要 {{train}} 个训练组。正式测评每类至少需要 {{evaluation}} 条用例。缺口按可用正文计算。",
+      "license": "每类训练样本至少覆盖 {{train}} 折，正式测评每类至少需要 {{evaluation}} 条用例。缺口按可用正文计算。"
+    },
+    "denominator": "占比只计算训练集和测评集。",
+    "scope": {
+      "platform": "固定测评名单外的同组会话单独隔离。",
+      "license": "平台会话也会作为 License 未分类负例计入。"
+    },
+    "gap": "样本缺口",
+    "trainGap": {
+      "platform": "缺 {{amount}} 个训练组",
+      "license": "缺 {{amount}} 个训练折"
+    },
+    "evalGap": "缺 {{amount}} 条测评用例",
+    "met": "已达标",
+    "shortfall": "{{amount}} 类未达标",
+    "total": "合计",
+    "trainCounts": "训练 / 可用",
+    "evalCounts": "测评 / 可用",
+    "split": "训练 / 测评占比",
+    "category": "类别",
+    "allCategories": "全部类别",
+    "review": "复核状态",
+    "allReviews": "全部复核状态",
+    "text": "正文可用性",
+    "allText": "全部正文状态",
+    "usable": "正文可用",
+    "unusable": "正文不可用",
+    "usableCount": "可用 {{amount}}",
+    "search": "主题或会话编号",
+    "filters": "筛选会话",
+    "filtered": "筛选结果 {{amount}} / {{total}} 条会话",
+    "reset": "重置",
+    "matches": "共 {{amount}} 条会话",
+    "noData": "当前集合暂无可查看的会话",
+    "conversation": "会话主题与编号",
+    "time": "最近来信",
+    "final": "人工最终标签",
+    "detail": "会话详情",
+    "original": "打开原会话",
+    "availability": {
+      "available": "可用",
+      "missing": "正文缺失",
+      "expired": "正文已过期",
+      "disabled": "用例已停用",
+      "not_frozen": "未保存用例",
+      "restricted": "用途受限"
+    },
+    "reason": {
+      "missing": "没有可用于分类的客户正文。仅有主题、内部邮件或空白内容时无法使用。",
+      "expired": "原邮件正文已超过保留期。",
+      "disabled": "该测评用例已停用，不再参与测评。",
+      "not_frozen": "没有保存可供本次测评使用的正文。",
+      "restricted": "此会话受内容限制，不能用于训练或测评。"
+    },
+    "frozen": "部分原邮件正文已过期，测评用例中保存的输入仍然可用。",
+    "membership": {
+      "pending": "人工标签已有结论，尚未确认数据用途，暂不计入训练集或测评集。",
+      "train": "已确认用于训练。同一相似组的会话不会分到测评集。",
+      "eval": "已确认用于测评。同一相似组的会话不会参与训练。",
+      "holdout": "此会话在平台固定测评名单中，所在相似组不参与训练。",
+      "isolated": "此会话与平台测评会话属于同一相似组，但不在固定测评名单内。为避免重复，不计入平台训练集或测评集。",
+      "negative": "人工标注为平台会话，按 License 未分类负例参与测评。"
+    },
+    "originalPlatform": "平台 · {{category}}",
+    "negative": "License 未分类负例",
+    "sourceLabel": "标注来源",
+    "source": {
+      "import": "历史导入",
+      "label": "人工标注",
+      "correction": "分类纠正"
+    },
+    "sourceRow": "{{file}} · 第 {{row}} 行",
+    "group": "相似组",
+    "noGroup": "尚未分组",
+    "fold": "训练折 {{fold}}",
+    "confirmed": "用途确认时间",
+    "messages": "清洗后邮件",
+    "run": "测评任务 #{{id}}",
+    "expected": "真实类别 · {{category}}",
+    "predicted": "预测类别 · {{category}}",
+    "clearRun": "清除任务筛选",
+    "result": {
+      "correct": "分类正确",
+      "incorrect": "分类错误",
+      "correct_dispatch": "正确派发",
+      "missed": "漏派",
+      "wrong_class": "派发类别错误",
+      "false_dispatch": "错派"
+    }
   },
   "labeling": {
     "viewThread": "查看会话",

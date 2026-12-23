@@ -161,6 +161,7 @@ export const LABEL_PAGE_SIZE = 8;
 
 export const annotationKeys = {
   all: ['annotations'] as const,
+  datasets: ['annotations', 'datasets'] as const,
   thread: (threadId: number) => ['annotations', 'thread', threadId] as const,
   pending: (params: PendingParams) => ['annotations', 'pending', params] as const,
 };
@@ -229,7 +230,7 @@ function useRefreshResults(threadId: number) {
             exclusionKeys.all,
           ];
     return Promise.all(
-      [annotationKeys.thread(threadId), ...keys].map((queryKey) =>
+      [annotationKeys.thread(threadId), annotationKeys.datasets, ...keys].map((queryKey) =>
         client.invalidateQueries({ queryKey }),
       ),
     );

@@ -104,15 +104,23 @@ export function useAssignment(id: number) {
   });
 }
 
-export function useAllocate() {
+function useRefreshAssignments() {
   const client = useQueryClient();
+  return () =>
+    Promise.all(
+      [keys, annotationKeys.datasets].map((queryKey) => client.invalidateQueries({ queryKey })),
+    );
+}
+
+export function useAllocate() {
+  const refreshAssignments = useRefreshAssignments();
   return useMutation({
     mutationFn: (input: NewAssignments | Transfer) =>
       api.post<{ ids: number[]; batch?: AnnotationBatch }>(
         'assignment_ids' in input ? `${root}/reassign` : root,
         input,
       ),
-    onSettled: () => client.invalidateQueries({ queryKey: keys }),
+    onSettled: refreshAssignments,
   });
 }
 
@@ -126,7 +134,7 @@ export function useRenameBatch() {
 }
 
 export function useSubmitAssignment(id: number, onSaved: () => void) {
-  const client = useQueryClient();
+  const refreshAssignments = useRefreshAssignments();
   return useMutation({
     mutationFn: (input: Label) =>
       api.post<Assignment>(`${root}/${id}/label`, {
@@ -136,6 +144,6 @@ export function useSubmitAssignment(id: number, onSaved: () => void) {
       }),
     // Invalidate after notifying the caller. Refetching can unmount this task.
     onSuccess: onSaved,
-    onSettled: () => client.invalidateQueries({ queryKey: keys }),
+    onSettled: refreshAssignments,
   });
 }

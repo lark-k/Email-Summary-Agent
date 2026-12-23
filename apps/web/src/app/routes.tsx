@@ -2,6 +2,7 @@ import { Navigate } from 'react-router';
 import type { RouteObject } from 'react-router';
 
 import { AppLayout } from '@/components/layout/AppLayout';
+import { DatasetsPage } from '@/pages/datasets';
 import { DeliveriesPage } from '@/pages/deliveries/DeliveriesPage';
 import { DailyDigestPage } from '@/pages/digests/DailyDigestPage';
 import { WeeklyDigestPage } from '@/pages/digests/WeeklyDigestPage';
@@ -42,6 +43,8 @@ function page(key: NavKey) {
       return <JobsPage />;
     case 'labeling':
       return <LabelingPage />;
+    case 'datasets':
+      return <DatasetsPage />;
     case 'review':
       return <ReviewPage />;
     case 'optimization':

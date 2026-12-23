@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 
 import { PageHeader } from '@/components/PageHeader';
+import { DatasetStatsButton } from '@/pages/datasets';
 import layout from '@/pages/settings/SettingsPage.module.css';
 
 import { ChangesSection } from './ChangesSection';
@@ -52,6 +53,7 @@ export function OptimizationPage() {
       <PageHeader
         title={t('pages.optimization.title')}
         description={t('pages.optimization.description')}
+        extra={<DatasetStatsButton />}
       />
       <div className={layout.layout}>
         <nav className={layout.nav} aria-label={t('optimization.nav')}>
