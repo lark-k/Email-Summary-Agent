@@ -1,395 +1,205 @@
-# Email Summary Agent: Architecture
+# Email Summary Agent architecture
 
-English | [简体中文](architecture.zh-CN.md)
+English | [简体中文](architecture.zh-CN.md) | [Quick start](../README.md#quick-start)
 
-Local mail processing and the improvement loop are implemented. The Gmail, Google sign-in, and Jev integrations are in the repository. Live mailbox acceptance and Jev validation still require the relevant accounts, samples, and credentials. The project overview is in the [README](../README.md).
+## System boundaries
 
-An internal, single-tenant system. It receives mail from several Google Groups in a company Google Workspace, filters ads and system notifications, groups messages into conversations, classifies them using the active category catalog, and assigns low, medium, or high priority. The admin console shows classifications, daily and weekly digests, and their actual recipients.
+The console follows a customer conversation from the first message to a decision, a summary and, where applicable, a License request. The platform answers **what the conversation is about**. The License workflow answers **whether a specific action is requested**. An operator can inspect both predictions, the displayed category, the human decision and the Agent receipt separately.
 
-Phase 1 delivers digests by email only.
-
-Ingestion, classification, summarization, sending, and sign-in have interchangeable implementations. The pipeline can run on imported mail and local clients while mailbox access is pending. The effective configuration supplies category descriptions, rules for distinguishing similar categories, and default priorities. [Running without a real mailbox](#running-without-a-real-mailbox)
-
-When parsing or classification is wrong, human annotations feed back into the system and improve later results; see [Continuous improvement](#continuous-improvement).
-
-Assumption: a Workspace admin can grant the authorization below. If the groups live on a personal Gmail account, only the authorization part of [Ingestion](#ingestion) changes.
-
-## Design references
-
-- SaneBox: sorts mail server-side inside the existing mailbox and sends a daily digest; senders can be blocked in one step.
-- Superhuman: labels mail on arrival, archives marketing and notifications, and gives a separate recap of what was archived.
-- Shortwave: summarizes by conversation rather than by message.
-- [Astronomer email triage reference architecture](https://www.astronomer.io/docs/airflow/reference-architecture-email-triage): assemble context first, then make one structured model call that returns several fields; categories are a closed enum; low-confidence results go to a human.
-
-## Key decisions
-
-- The unit of classification and summary is the conversation (Gmail thread), not the individual message. Five back-and-forth emails with one customer count as one item.
-- One dedicated collector mailbox joins all groups, instead of connecting many personal accounts.
-- Conversations outside the business catalog are marked "Unclassified". System notifications are excluded and counted separately.
-- Priority is computed deterministically from configuration. The model does not decide it.
-- Rules handle ads, system notifications, and blocklists first. The classifier assigns a category to the remaining conversations before the summary model runs.
-- Human annotation is the main source of improvement. An annotation corrects the current conversation immediately; once confirmed, it is assigned by a stable rule to either the example store or the held-out evaluation set, never both. Every global change that affects later mail requires evaluation and admin confirmation.
-- External dependencies (Gmail, the model provider, sending, Google sign-in) sit behind interfaces, so development and tests can use local implementations.
+| Environment | Ingestion and delivery | Classification and summary | External effects |
+| --- | --- | --- | --- |
+| Fresh local demo | Imported files and local outbox | Keyword decisions and simulated bilingual summary | No mailbox or Agent calls |
+| Local models | Same file pipeline | Hash-verified platform and License bundles. The summary provider is independent. | A pending License decision does not by itself connect an Agent |
+| [Integration lab](../integrations/license-lab/README.md) | Isolated file data and test users | Both trained models and a simulated summary | Only eligible synthetic cases can lead to approved changes in the test database |
+| Workspace deployment | Authorized Gmail collector and sender | Explicitly verified active workflows and approved summary provider | Mailbox acceptance is pending. The lab bridge refuses Gmail traffic. |
 
 ## Pipeline
 
 ```mermaid
-flowchart LR
-  groups[GoogleGroups] --> collector[CollectorMailbox]
-  collector --> sync[GmailIncrementalSync]
-  sync --> parse[ParseDedupeAssignGroup]
-  parse --> thread[GroupIntoThreads]
-  thread --> rules[RuleFilters]
-  rules -->|"ads or system notifications"| excluded[Excluded]
-  rules --> clean[CleanBody]
-  clean --> classify[ClassifyConversation]
-  examples[(ExampleStore)] -->|"similar annotated examples"| classify
-  classify --> summarize[WriteBilingualSummary]
-  summarize --> db[(PostgreSQL)]
-  summarize -->|"low confidence or other review reason"| review[NeedsReview]
-  review --> db
-  excluded --> db
-  db --> digest[DailyAndWeeklyDigest]
-  digest --> mail[EmailChannel]
-  db --> ui[AdminConsole]
-  ui -->|"annotate and confirm purpose"| learning[ImprovementLoop]
-  learning -->|"active example set"| examples
+flowchart TD
+    Source["Imported files or Gmail"] --> Ingest["Normalize, deduplicate and assign groups"]
+    Ingest --> Thread["Assemble conversation and filter each message"]
+    Thread -->|Excluded| Excluded["Record exclusion and reason"]
+    Thread -->|Kept| Input["Clean customer messages in time order"]
+    Input --> Platform["Platform topic and raw probabilities"]
+    Input --> License["License intent and decision scores"]
+    Platform --> History[("Original predictions")]
+    License --> History
+    Platform --> Category["Choose displayed category under coordination rules"]
+    License -->|Eligible evidence| Category
+    License --> Routing["Check intent, review flags and freshness"]
+    Routing -->|Uncertain| Review["Human verification"]
+    Routing -->|Eligible| Task["Deduplicated local task"]
+    Task -->|Lab only| Agent["Agent diagnosis or proposal"]
+    Agent -->|Receipt| Console["Console and audit history"]
+    Category --> Summary["Bilingual summary and rule-based priority"]
+    Summary --> Console
+    Summary --> Digest["Daily and weekly digests"]
+    History --> Console
+    Review --> Console
+    Excluded --> Console
 ```
 
-New customer mail triggers classification using recent customer messages. Results are cached per conversation. Internal replies update the conversation status.
+The API serves the console and starts requested evaluation or reprocessing jobs. A separate worker schedules sync, classification, dispatch where enabled, delivery, suggestion mining and retention. PostgreSQL holds source identities, processing results and audit history. The optional classifier container has no published port, mail credentials or database connection.
 
 ## Running without a real mailbox
 
-The local pipeline uses the development implementations below. The effective snapshot records classifier and summary settings, while the environment provides credentials.
+Use the [root instructions](../README.md#quick-start) to register groups before the first run. Registering a group after a snapshot exists creates a candidate. The initial file demo requires `MAIL_SOURCE=file`, `LLM_PROVIDER=fake` and no classification URL. The offline License result is unclassified. A successful demo checks the plumbing and cannot establish the accuracy of a trained bundle.
 
-| Interface | Development / tests | Production | Setting |
-| --- | --- | --- | --- |
-| Ingestion `MailSource` | `FileSource`: imports `.eml`, `.mbox`, or a whole directory | `GmailSource`: service account plus incremental sync | `MAIL_SOURCE=file` / `gmail` |
-| Classification `Classifier` | `FakeClassifier` returns fixed keyword probabilities | TypeSafe Jev | `CLASSIFIER_PROVIDER=fake` / `jev` |
-| Summary `LLMClient` | `FakeLLM` returns deterministic local results | `OpenAICompatClient` | `LLM_PROVIDER=fake` / `openai` |
-| Sending `EmailSender` | `FileOutbox`: writes each digest as `.eml` and `.html` to a local folder | `GmailSender` | `EMAIL_SENDER=file` / `gmail` |
-| Sign-in | Local admin account | Google sign-in, restricted to the company domain | `AUTH_MODE=dev` / `google` |
-
-Both implementations feed the same pipeline; only the ends differ. Mail read by `FileSource` goes through the same parsing, deduplication, group assignment, and threading as mail pulled from Gmail, so a local run exercises the real pipeline. `FileSource` builds conversations from the `Message-ID`, `In-Reply-To`, and `References` headers in the files; production uses Gmail's `threadId`.
-
-`evals/samples/synthetic/` holds a set of synthetic emails covering the 12 categories, ads, bounces, auto-replies, the same message sent to several groups, and messages with quoted history and signatures. These files are clearly marked as synthetic. They are only for flow smoke tests, parsing regressions, and deterministic rule tests. They must not be used for business accuracy, category thresholds, or a production release gate. M2 may use fixed fixtures with known expected results to prove that the gate catches a deliberately introduced regression, but that result is called a regression test, not accuracy.
-
-Once the mailbox details are available, the following goes into `.env` or a key file:
-
-- The collector mailbox address, and the list of groups to summarize (address and `List-Id`)
-- The company domain, used to separate customer mail from internal replies
-- The sender mailbox address
-- The service account key with domain-wide delegation (or Internal OAuth credentials)
-- The OAuth client for Google sign-in to the admin console, and the sign-in allowlist
-- `TYPESAFE_API_KEY` for Jev, the summary endpoint, model and `LLM_API_KEY`, plus an optional embedding model
-- Digest recipients
-- A batch of real email samples, used to build the evaluation set and write the category descriptions
+For trained inference follow [the classifier setup](../evals/classification/README.md#平台在线推理). On the Compose network the API and worker use `CLASSIFICATION_URL=http://classifiers:8090`. The service validates the requested SHA-256 against `<digest>.npz` or the fallback `platform.npz` / `license.npz` and returns the requested version. Wrong files, missing models and invalid output fail the affected prediction. A CPU fallback changes the device, never the requested model version.
 
 ## Ingestion
 
-- Mailbox: create a dedicated mailbox such as `digest-collector@your-domain`. Add it to every group to be summarized, with the subscription set to "Each email". Do not use Google's digest subscription mode, or the collector will receive Google's own digest emails.
-- Authorization: use one Workspace service account with domain-wide delegation and impersonate the collector and sender mailboxes separately. The collector token requests only `gmail.readonly`; the sender token requests only `gmail.send`; the tokens are never shared. Without admin access, use an Internal OAuth app and authorize both the collector and sender accounts separately. If they are the same mailbox, request both scopes.
-- Incremental sync: store `historyId`, the last successful sync time, and the newest seen message time, then call `users.history.list` every 5 minutes. If an expired `historyId` returns 404, page through `messages.list after:` starting at the last successful sync minus a 15-minute safety overlap, and rely on `Message-ID` idempotency. The overlap is configurable. Initial lookback is 7 days by default, is configurable, and an admin can backfill from a chosen date. Large backfills show progress and pause with an alert on page or duration limits.
-- Group assignment: match `List-Id` against `mail_group`. If that fails, use the group addresses in `To` / `Cc`. Mail that still does not match goes to "Unknown group". It can still be parsed and classified, but it does not enter group-scoped digests; it enters review and alerts when the count exceeds a threshold.
-- Deduplication: by RFC `Message-ID`. A message sent to several groups is stored once and linked to each group through a join table.
-- Conversations: grouped by Gmail `threadId`. The configured company domain separates customer messages from internal replies. Internal replies are used only as context and to set the "Replied" status; they are not new requests.
-- Loop prevention: digests sent by the system carry a custom `X-Email-Digest-Agent` header and come from a fixed sender address. Incoming mail that matches either is dropped, so a digest is never summarized again.
-- Nothing is written back to Gmail: no labels, no moves, no deletes.
+The file connector reads `.eml` and `.mbox`. It builds threads from `Message-ID`, `In-Reply-To` and `References`. Gmail supplies `threadId`, `historyId`, labels and `internalDate`. Both sources use the same downstream processing. A repeated message is deduplicated and can retain several group memberships. The collector ignores the digest sender and messages bearing `X-Email-Digest-Agent` to prevent loops.
+
+Group matching starts with `List-Id`, then the group addresses in To and Cc. Inspect unknown groups before relying on group-scoped reporting. A new customer message opens or reopens a conversation. Internal senders are recognized by company domain. Their replies update status without adding customer turns. The console distinguishes new, in-progress, replied and reopened conversations.
 
 ### Gmail connection configuration and acceptance
 
-- Configuration stores `GOOGLE_SERVICE_ACCOUNT_FILE`, `GMAIL_COLLECTOR_USER`, and `GMAIL_SENDER_USER` separately. Under OAuth, encrypted refresh tokens for the collector and sender accounts are stored separately. Token-refresh failure is a connection fault and never causes a fallback to broader permissions.
-- `email-digest gmail check` provides a checklist and probes the configured access. Live acceptance covers collector and sender permission isolation, the custom test digest header, and expired-`historyId` recovery without missed or duplicate messages.
-- `FileSource` and `GmailSource` output the same normalized message shape. Gmail-specific fields (`threadId`, `historyId`, `labelIds`, `internalDate`) remain explicit metadata and are never inferred from the body.
+1. Enable the Gmail API and choose a collector subscribed to **each email** in every relevant Group. Record the group addresses, actual `List-Id` headers, company domains, time zone, digest sender, approved recipients and a sender mailbox. Prefer separate collector and sender identities.
+2. Use separate [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes). The collector requests `https://www.googleapis.com/auth/gmail.readonly` and the sender requests `https://www.googleapis.com/auth/gmail.send`. With `GMAIL_AUTH=service_account`, have a Workspace administrator authorize [domain-wide delegation](https://developers.google.com/identity/protocols/oauth2/service-account#delegatingauthority). Mount the key read-only at `GOOGLE_SERVICE_ACCOUNT_FILE` in each process that needs it. Set `GMAIL_COLLECTOR_USER` and `GMAIL_SENDER_USER`.
+3. With `GMAIL_AUTH=oauth`, provision the two accounts' refresh tokens separately, the client credentials and a stable `GOOGLE_TOKEN_KEY` for encryption. Refresh failures require repair. Console sign-in uses its own allowlist of enabled users, company domains, `AUTH_MODE=google`, the registered callback (default `/api/auth/google/callback`), HTTPS and secure cookies. Signing in does not grant mailbox access.
+4. In an approved test environment, check group attribution, duplicate handling, time boundaries, restricted content and sender-loop prevention. `email-digest gmail check` requires both `MAIL_SOURCE=gmail` and `EMAIL_SENDER=gmail`. **It makes live permission probes, attempts a test send and exercises history recovery against the database.** Review [the probe](../apps/api/app/connectors/gmail_check.py) and its test destination `digest-agent@example.com` before use. Keep routine delivery off until the sender, negative permission tests and recipients are verified.
+5. Use `email-digest gmail status` to monitor sync. Initial listing covers seven days by default. Later syncs use `history.list`. An [expired history ID](https://developers.google.com/workspace/gmail/api/guides/sync) requires relisting. This connector restarts from the last success with 15 minutes of overlap. Check coverage and backfill larger gaps. Page/time limits pause the job for the next sync. Compare redacted Gmail fixtures to local threading and review new, independent business mail before accepting results.
 
-### Group scope and conversation status
+The application does not label, move or delete received Gmail messages. Live mailbox checks and external model calls require separately approved data and credentials.
 
-- One message or conversation may belong to several groups. It is visible in every associated group view and group-scoped digest, but appears only once in a digest generated by one recipient rule, with all associated groups shown.
-- Recipient rules can select several groups, categories, and customers. A conversation must match a selection in each populated dimension. An empty dimension is unrestricted, and the customer dimension also accepts unassigned conversations. Each matching rule sends independently and the delivery record identifies its rule.
-- Conversation status is event-driven:
-  - `new`: a new customer message has arrived and is not being handled
-  - `in_progress`: an admin has claimed it, or an internal handling record exists but no formal reply has been sent
-  - `replied`: an internal mailbox sent a formal reply on the conversation
-  - `reopened`: the customer wrote again after a reply
-- "Still unanswered" in the weekly digest includes `new`, `in_progress`, and `reopened`, but not `replied`.
-- `FileSource` header threading is for local development only. Before Gmail goes live, redacted recorded Gmail `threadId` metadata fixtures must prove that both input paths produce the same business conversation boundaries.
+## Filtering and cleaning
 
-## Filtering: ads and system notifications
+Detect bounces, auto-replies and system notifications separately from marketing. Spam and promotion labels, bulk headers and blocklists can exclude mail. An allowlist bypasses marketing rules only. An exclusion records a reason and can be reviewed or restored. A possible marketing signal on a retained conversation is a separate review flag.
 
-Mail is marked, not deleted, and the reason for each match is recorded.
-
-- System notifications: bounces (`mailer-daemon`, `multipart/report`), `Auto-Submitted: auto-replied`, and out-of-office replies. They are counted separately and are neither ads nor business categories.
-- Ads: Gmail's SPAM label, `CATEGORY_PROMOTIONS`, `List-Unsubscribe` together with `Precedence: bulk`, and admin-maintained ad domains, keywords, and sender blocklists.
-- Allowlisted senders and customer domains are never excluded.
-- The classifier sets `is_marketing` for conversations that pass the rules. Possible ads and low-confidence results enter the review queue.
-
-Each digest includes a line such as "Excluded today: N ads, M system notifications", which links to the list so that false positives are easy to spot.
+Cleaning converts HTML, removes recognized reply history, signatures and disclaimers, and bounds the text. Attachment contents are not parsed. Both classifiers see retained, non-excluded customer turns in order. Missing cleaning output delays processing. Missing older bodies flag incomplete history. `CLASSIFICATION_MAX_MESSAGES` limits the summary window, while each trained classifier applies its own input rules.
 
 ## Classification and priority
 
-The category catalog starts with "Unclassified" and these 12 business categories:
+### Platform classification from first contact through follow-ups
 
-- Tech support(Others-Desktop)
-- Tech support(Others-Enterprise)
-- Tech support(reset)
-- Tech support(Activation)
-- Tech support(Others-App)
-- Invoice( Extend)
-- Invoice( New)
-- Inquiry
-- Free Trial( New)
-- Quote( Extend)
-- Quote( New)
-- Demo
+The [platform model](../evals/classification/platform/models.py) uses a frozen multilingual E5 encoder and Laya alongside lexical, action and attachment cues. Support vector machines and ridge regression provide scores. Logistic regression estimates business fit. The ensemble averages 20 calibrated predictions. The 12 business probabilities sum to 1. Unclassified is a separate decision based on fit and evidence.
 
-Admins can add, rename, describe, reorder, and archive business categories. Each category has a stable code, and the catalog always includes "Unclassified". Edits create a candidate configuration. The activated catalog controls new classifications and filters, and historical results remain available.
+| Categories in the initial catalog | Stable codes | Eligible for automatic platform acceptance |
+| --- | --- | --- |
+| Other desktop and enterprise support | `tech_support_others_desktop`, `tech_support_others_enterprise` | Yes |
+| Renewal and new-purchase invoices | `invoice_extend`, `invoice_new` | Yes |
+| Renewal and new-purchase quotes | `quote_extend`, `quote_new` | Yes |
+| General inquiry and product demo | `inquiry`, `demo` | Yes |
+| Reset, activation, other app support and new free trial | `tech_support_reset`, `tech_support_activation`, `tech_support_others_app`, `free_trial_new` | Require other evidence or review |
+| Unclassified | `unclassified` | Abstain, with review or sampling |
 
-Before calling the model, the body is cleaned: quoted history, signatures, disclaimers, and HTML are removed, long bodies are truncated to a fixed length, and attachments are passed as file names only. This cuts token use and keeps old content from skewing the classification. The cleaning rules (patterns for signatures and disclaimers, quote headers in each language) are configuration too, and can be extended through [Continuous improvement](#continuous-improvement).
+The catalog and business priorities are editable. Adding a category does not teach the pinned bundle a new output. The console displays up to three leading **original** business probabilities. A later rule can retain an earlier category, abstain or select a coordinated category without reordering those scores.
 
-1. **Classify the conversation.** The production classifier is Jev, with `jev-1.14.0` as the default model. One request contains a Choice over business categories in catalog order and two Noul questions for category fit and marketing. The choices include bilingual descriptions and rules for distinguishing similar categories. Retrieved examples are reference data in Jev's `state`.
-2. **Apply confidence thresholds.** Fit below 0.70 yields "Unclassified". Otherwise, the highest Choice probability determines the category, and a probability below its category threshold sends it to review. The pipeline stores that highest probability in `confidence` and the business-category probabilities in `category_scores`. A classifier failure leaves the conversation pending for retry.
-3. **Write the summary.** The summary model receives the selected category and returns `summary_en`, `summary_zh`, a suggested `customer` name, `ask`, and `signals`. The original subject is retained. Invalid summary output is retried once and goes to review if still invalid. A manual category correction clears confidence and locks the category, confidence, and probability fields together.
+- **First contact.** The [selected policy](../evals/classification/platform/config.json) uses a 0.70 business-fit threshold plus category-specific evidence. The workflow can tighten acceptance with per-category thresholds or require review. Very low matches use a repeatable 5% audit sample by default. Other insufficient evidence goes to review.
+- **Customer replies.** Each [transition](../evals/classification/platform/followup.py) sees only the available prefix. The classifier considers up to ten recent customer turns. A move from review to automatic acceptance needs a lead of at least 15 percentage points and a top score of at least 50% (72% for inquiry, quotes and demo), plus evidence checks. Switching one automatic class to another needs at least 65%, a 20-point lead and corroboration. Simple thanks do not trigger a switch. A weak challenge can retain the prior class, while another conflict after a switch goes to review.
+- **Human decisions.** Accepting the current category preserves its scores. Correcting it clears its confidence. A category lock protects it from later automatic changes. Original predictions remain available for comparison.
 
-Priority is computed deterministically:
+### License intent and specialist checks
 
-- Effective priority is the manual override if there is one, otherwise the category's default. Until defaults are set, every category is "medium".
-- Configurable promotion rules are planned, for example raising priority by one level for a VIP customer domain or an `urgent` signal. They will be enabled once samples confirm them.
+The [License model](../evals/classification/license/train.py) scores five outcomes together using local multilingual E5, wording, action and sequence features. One group of one-vs-rest logistic regressions uses base features and another adds context. Their scaled decisions have equal weight. **These are unbounded decision scores.** A platform probability threshold has no meaning on this scale.
+
+| Intent | Meaning | Example check |
+| --- | --- | --- |
+| `activation` | An existing key or activation fails | Distinguish a fault from a general installation question. |
+| `reset` | Release a device or license binding | A password reset or unspecified target needs review. |
+| `trial` | Start a new trial | Check for a later purchase or price-only request. |
+| `renew` | Extend an existing entitlement | An invoice or billing ambiguity needs verification. |
+| `unclassified` | No clear request for these four actions | No dispatch. This also covers ordinary non-License mail. |
+
+The [routing rules](../evals/classification/license/routing.py) check close pairs only when the base model's top two and the current candidate match the pair. The renewal-versus-unclassified cutoff is −0.50, the trial cutoff is 0, and a tie preserves the decision. The rules then examine reply order and specialist evidence for pricing, technical and billing ambiguities. A specialist supports its target when the mean of its two decision scores exceeds 0. Thresholds, incomplete history and forced review can still prevent dispatch.
+
+### Independent configuration and coordination
+
+Each workflow has its own ordered models, versions, strategy, thresholds and forced-review labels. The console reads and saves these through `/api/settings/classification`. A single model is the default. Fallback calls the second model on failure. Top-three review gives the first model's shortlist to a second, label-configurable model and flags disagreement. Three-model voting requires a majority. A frozen bundle uses its hash and fixed features. Optional local GLiNER and configured language-model workflows have different prerequisites. Probability thresholds for those License workflows are separate from the trained bundle's decision thresholds.
+
+[Coordination](../apps/api/app/pipeline/coordination.py) may map an eligible activation, reset or trial to its exact platform equivalent. Renewal has no unique mapping. Live coordination checks the same message and configuration, complete history, enabled target, thresholds, competing business evidence and outstanding review reasons. A manually reviewed License decision does not automatically rewrite the platform category. The platform category never creates or vetoes a License request.
+
+For example, an explicit new trial can resolve a tentative platform result. A separately supported quote or invoice stays visible. When coordination changes the category, confidence is empty because there is no calibrated probability for the combined decision. The original probabilities remain visible. Coordination can clear a sole insufficient-evidence flag for the resolved category. Independent flags such as possible marketing remain.
+
+The summary client receives the chosen category and the recent customer window. It produces both languages, customer suggestion, request and signals. Priority starts with the category default (medium initially). Optional boosts raise it one level, capped at high. A manual override wins.
+
+### Dispatch, receipts and retries
+
+A failed License call records `failed` for retry. Reasons produce `review`. A clear unclassified decision gives `not_dispatched`. Only a clear actionable intent can create or reuse a `pending` task. A human verifies the latest message and the current License policy before resolving a review. Superseded pending work is held. A new model deployment alone never dispatches old mail.
+
+The worker enables [the lab transport](../apps/api/app/pipeline/dispatch.py) only for file input, file delivery, dev login, the internal lab address and a nonempty token. It checks restrictions, customer assignment, retained messages and request identity. Retries reuse a request key. Replies concerning the same request normally reuse its task. A distinct operation or a clarification can require a fresh check.
+
+The Agent accepts `POST /v1/requests` and exposes receipts at `GET /v1/requests/{request_id}`. The worker scans every 15 seconds and polls outstanding receipts at intervals of at least 20 seconds. Transient errors back off from 10 seconds to 15 minutes. Invalid or conflicting requests require verification. **Dispatched means received.** An Agent can diagnose, request clarification or stage a proposal. A reviewer must explicitly approve a test change. Only the execution receipt confirms completion.
+
+To inspect an existing [lab](../integrations/license-lab/README.md#演示已有结果), open a synthetic request on port 18182, follow its conversation to 18180 and compare the ticket, state and original scores. Follow the detail link back to the proposal. Check the contact, product, authorization, target and requested action before any approval. Viewing a receipt requires no write. Historical replay permits read-only matching.
 
 ## Continuous improvement
 
-When parsing or classification is wrong, an admin annotates the correct result in the console, and the system improves from those annotations. There is no model fine-tuning. Every improvement lands in examples, rules, the prompt, or cleaning configuration, and each step can be inspected, rolled back, and evaluated.
-
-```mermaid
-flowchart LR
-  pipeline[ParseFilterClassify] --> output[ClassificationsAndSummaries]
-  output --> annotate[HumanAnnotation]
-  annotate --> confirm[ConfirmAnnotation]
-  confirm -->|"example use"| examples[VersionedExampleSet]
-  confirm -->|"holdout use"| evalset[HeldOutEvaluationSet]
-  annotate --> miner[SuggestionMining]
-  examples --> candidate[CandidateEffectiveConfig]
-  miner --> suggestions[PendingSuggestions]
-  suggestions --> candidate
-  candidate --> evalrun[Evaluation]
-  evalset --> evalrun
-  evalrun -->|"no regression and admin confirms"| active[ActiveEffectiveConfig]
-  active --> pipeline
-  active --> reprocess[ReprocessDateRangeAndDiff]
-```
-
 ### What can be annotated
 
-Annotations cover every step that can go wrong:
+The system stores three distinct records. A `model_prediction` captures a successful platform or License call **before** coordination, summarization or a human edit. It identifies the input message or confirmation, source (`live`, `eval` or `reprocess`), configuration, model version, label, scores, automatic decision and reasons. An `annotation` is one person's revision. An `annotation_decision` identifies the selected revision and review state. A missing historical prediction cannot be reconstructed from the current label.
 
-| Step | What can be annotated |
-| --- | --- |
-| Parsing | Group assignment; whether the sender is a customer or internal; customer name; the cleaned body (quoted text or signature left in, or too much removed) |
-| Filtering | Wrongly excluded as an ad or system notification; a missed ad |
-| Classification | Category; whether a reply is needed |
-| Summary | The summary and "what the sender wants", which can be rewritten directly |
-| Priority | Manual override |
+Different people can independently label the same conversation. A new answer from the same person supersedes their prior vote. Agreement on the value and License designation selects a conclusion. Disagreement remains disputed until adjudicated. The business-label sheet keeps its conclusion separate from both classifiers. For a non-License conversation, preserve its platform category and the subtype of the License negative. Preserve a human's explicit License-unclassified choice separately.
 
-Each annotation can carry a short reason, for example "Customer says renew, so this is Extend". By default the reason is used only for audit and suggestion mining, not as a model instruction. If a reason must accompany an example, its length is capped, control text is removed, and it is inserted as a bounded data field. An annotation records the old value, the new value, who annotated it, when, and the full effective configuration that produced the original result.
-
-An annotation immediately overwrites the conversation's current result, including category, priority, summary, and exclusion status, without waiting for the next classification.
+Field corrections can cover group assignment, customer/sender identity, cleaning, exclusion, marketing, category, reply need, priority, summaries and request. A resolved correction updates and locks the affected field. Review changes can restore a baseline. A cleaning or sender correction can invalidate cached processing. Finalized digests remain unchanged. See [annotation APIs](../apps/api/README.md#field-annotations).
 
 ### Annotation confirmation and data isolation
 
-An annotation affects its current conversation immediately but does not automatically change global behavior. After confirmation, the system uses class stratification and a stable hash to assign it to exactly one purpose: by default 80% to candidate examples and 20% to the held-out evaluation set.
+Confirming a label for use is a separate action. The [grouping rules](../apps/api/app/learning/grouping_v1.py) compare message and thread identifiers, exact fingerprints, templates with identifiers masked, and similar normalized customer text. Near matches require at least 48 characters and a five-character shingle Jaccard similarity of 0.85 or more. Both lines share the [group assignment](../apps/api/app/learning/partitions.py). Automatic splitting targets about 20% of independent groups per label for evaluation. Existing assignments take precedence. Where feasible, preserve at least 3 License training groups per label across folds and 5 groups per platform label. The resulting conversation counts can differ from a fixed ratio.
 
-- `example`: available for later few-shot retrieval, never a held-out evaluation case.
-- `eval_case`: used for evaluation; neither live classification nor an evaluation run may retrieve it or content from the same conversation as an example.
+- `train` supplies eligible confirmed corrections for suggestion mining and offline training. A training export includes group and fold identifiers. Convert approved data to the [per-workflow JSONL schemas](../evals/classification/README.md#jsonl-输入) and retain the original turn boundaries. Exporting a row does not prove a particular model used it.
+- `eval` freezes input and labels for evaluation. The default limit is three cleaned customer messages and 2,000 characters. Historical import keeps the opening when available. Cases lacking customer text stay isolated and cannot contribute a body-based score. Revoking a confirmation, relabeling or expiring the body does not make a held-out group eligible for training. Permanent fingerprints protect against reintroduction.
 
-An admin can change the purpose, but the system compares RFC `Message-ID`, Gmail `threadId`, body fingerprints, and near duplicates to prevent the same input or a copy from appearing on both sides. Incorrect annotations can be reverted or superseded. Old records remain for audit, associated examples are disabled immediately, and changed expected results require admin confirmation.
+The [historical import](../integrations/license-lab/README.md#一次性导入历史人工标注) consolidated 3,846 annotated conversations into 3,480 similarity groups. This is an import snapshot. The following rows overlap and must never be added together.
 
-An evaluation run binds a fixed `example_set_version_id`. The active and candidate configurations run with the same example-set version, model parameters, and held-out set, so the comparison is not distorted by retrieval changes.
+| Population | Training (with text) | Held out (with text) | Extra isolation |
+| --- | ---: | ---: | ---: |
+| Platform, 2,839 non-License conversations | 2,252 (1,963) | 521 (492) | 66 |
+| License, all 3,846 conversations | 3,053 (2,432) | 793 (678) | 0 |
 
-### Four ways the system improves
+The platform preserves its fixed list of 521. Other platform conversations in protected groups stay outside both platform partitions. License includes platform cases as negative examples of dispatch. Filtering the database solely by `business_line=license` would omit them. The 678 usable License cases comprise 138 actionable requests and 540 unclassified cases. Inspect `GET /api/annotations/history-import` for import counts and historical baselines. Current reviews can change independently.
 
-1. Versioned example store. A confirmed annotation assigned to example use is stored with a minimized cleaned body, correct labels, and an optional structured reason in a candidate example set. Classification retrieves the most similar examples, up to five by default. The example set affects later mail after evaluation and activation.
-   - Retrieval excludes the current conversation, the same `Message-ID` / `threadId`, and held-out evaluation cases. Results below the similarity floor are not used.
-   - Retrieval favors the candidate category and easily confused categories. Same-sender-domain matching is a weak signal and never decides the category on its own.
-   - Each category has a cap, and near duplicates keep one copy. Editing text or changing the embedding model queues asynchronous re-embedding; stale vectors are not used.
-   - `examples_used` records example IDs, example-set version, retrieval method, and scores. An admin can disable an example in the next version.
-   - With an embedding model, retrieval uses pgvector; otherwise it uses Postgres full-text search. Both follow the same isolation and threshold rules.
-2. Suggestion mining, confirmed by an admin. A scheduled job (daily by default) aggregates recent annotations into pending suggestions:
-   - A sender domain annotated as an ad N times: suggest adding it to the blocklist. Annotated as "Not an ad": suggest the allowlist.
-   - A sender or sender domain repeatedly moved to the same category: suggest a category hint rule.
-   - A signature or disclaimer that keeps causing cleaning errors: suggest a cleaning rule.
-   - Two categories that are often corrected into each other (for example Quote New and Quote Extend): suggest clarifying how they differ, with the relevant examples attached for the admin.
-   Every suggestion enters a candidate effective configuration and does not directly alter global behavior, including allowlist and blocklist suggestions.
-3. Complete effective configuration. An immutable `effective_config` snapshot determines one processing behavior. It includes `pipeline_version_id`, `example_set_version_id`, company-domain and group-mapping revisions, allow/block lists and keyword snapshots, priority-rule snapshots, and model/embedding names and parameters. `pipeline_version` still holds the prompt, category descriptions, confused-category rules, model ad guidance, and cleaning rules. Every snapshot has an `effective_config_hash`, recorded by classifications, evaluations, and digests. Activation and rollback apply to the whole snapshot, so a new example, group mapping, or blocklist entry cannot remain active after rollback. Per-conversation overrides are outside global configuration, always take precedence, and can be reverted separately.
-   - Snapshots record the classifier provider and model alongside the summary model parameters. The regular release gate requires matching model parameters in the baseline and candidate and reports `model_mismatch` when they differ.
-4. Evaluation gate. A confirmed annotation assigned to holdout use becomes an `eval_case` with the minimum necessary input snapshot and expected labels. Before a candidate effective configuration goes live, it runs on the holdout and is compared with the active configuration on:
-   - Macro F1, recall per category, and the confusion matrix
-   - The ad false-positive rate (legitimate mail excluded). This is the strictest check, and by default it may not increase.
-   - The pass rate of parsing cases
-   Classification gates are automatic only after every category reaches the minimum held-out sample size. Below that, results are displayed and explicit human sign-off is required. The candidate must be no worse than the active configuration within configured tolerances, and an admin must confirm it.
+### Configuration and rollback
 
-### When parsing is wrong
+The worker mines eligible training corrections for filter, category, cleaning and wording suggestions. Support defaults to three conversations in 30 days, with 80% agreement where voting applies. Accepting a suggestion affects a candidate. Administrators compare the candidate to the active snapshot before activation.
 
-Parsing problems (cleaning, group assignment, internal vs. external, customer name) are handled separately from classification problems:
+A `pipeline_version` pins prompts, category descriptions and cleaning rules. An immutable `effective_config` includes that pipeline, both workflows, Group and company mappings, filters, priorities, model settings, evaluation tolerances and digest-loop handling. Credentials remain outside the snapshot. Results reference the ID and content hash. The next processing run uses the newly activated version. Rollback selects a previous snapshot, preserves results and reports working-copy differences it cannot restore, such as environment and file values.
 
-- The conversation detail page compares the original body with the cleaned body, and an admin can mark "this part should be removed" or "this part should be kept".
-- Whatever configuration can fix is fixed without code changes. New signature formats, disclaimers, and quote headers go through suggestions. Missing groups and company domains are submitted from Settings. Both create a candidate effective configuration: parsing rules run regression fixtures, while group/domain changes run referential-integrity and existing-sample assignment diffs before activation.
-- When code has to change, the annotation is exported as a regression case under `evals/parsing/` (the raw email plus the expected cleaned result). CI runs every case after a parser change, so fixing one format does not break another.
+The example library, retrieval jobs, vector updates, example management and Jev client have been retired. No active configuration depends on an example set or a Jev credential. Earlier JSON and hashes remain unchanged. The runtime ignores retired fields and supplies the default trained pair when a snapshot lacks `workflows`. Restoring that snapshot still requires the matching inference service. File mode with a configured service may upgrade untouched demo defaults while preserving explicit edits. Gmail does not perform this local upgrade.
 
-### Review and metrics
+**Before upgrading an old database**, preserve a backup if derived text or membership must be retained. The [migration](../apps/api/app/models/migrations/versions/20261223_04dc32a2eeca_retire_example_library.py) stops for unexpired examples under an active legal hold. Database downgrade recreates empty structures only. The PostgreSQL image still supports older migrations. Frozen model features in private bundles are independent of the retired store.
 
-- The review queue puts first conversations below the configurable confidence threshold and those where the model label disagrees with an independently retrieved comparison set. Queue scoring does not reuse exactly the same examples as the classification prompt.
-- The improvement center separates operations from release gates. Operations include weekly correction rate (corrected classified conversations divided by conversations shown to humans that week), review rate, and low-confidence share. Release gates use only held-out macro F1, per-class recall, ad false-positive rate, and parsing pass rate.
-- Default low confidence is 0.70, overridable per category. Formal gates start after at least 20 confirmed holdout cases per category. Defaults allow no more than a 1 percentage-point macro-F1 drop, no more than a 3-point recall drop for a sufficiently sampled class, no increase in ad false positives, and require every parsing regression to pass. Threshold changes are configurable and audited.
-- Annotations can be exported as JSONL for future fine-tuning or a model switch. Fine-tuning is not part of this phase.
+### Offline training and evaluation
+
+Use the [training guide](../evals/classification/README.md) for runnable examples. Work on approved training groups only. Keep near duplicates in the same fold. Use cross-validation to choose a configuration, fit the final bundle on the permitted training population, then evaluate a frozen version on a separate holdout. A historical model can have seen conversations later reserved for testing. Check training provenance before claiming independent results.
+
+| Report | Population and denominator | What to compare |
+| --- | --- | --- |
+| Platform | The opening and the latest decision on the same conversations. Business coverage is the share of true business cases accepted automatically, including mistakes. | Per-class precision, recall and F1 among automatic decisions and on the full population with abstentions counted as unclassified. Show coverage, review load and changes after follow-ups. |
+| License | All eligible conversations, including non-License mail. Macro F1 weights the four actionable classes equally. | Correct dispatch, wrong action and missed requests partition actual requests. False dispatch counts an action on an unclassified case. Report that count against all actual negatives. |
+
+For each run, keep the code revision, data and fold versions, sample counts, exclusions, model hashes, rules and output JSON. Plot the per-class results side by side with the baseline, label the denominators and show the main error pairs from authorized case-level data. Keep synthetic checks, cross-validation, frozen holdouts and coordinated category results separate. See the [report template](../evals/classification/README.md#每轮评测报告).
+
+### Console evaluation and release gate
+
+1. Estimate the run with `GET /api/evaluations/estimate?target=active` or select `candidate`. The current runner selects enabled, confirmed **platform** cases with usable input. A count of 492 is the total selected. The entire run exceeds the default `BATCH_SIZE` of 50. The server refuses it before inference. Review cost and capacity before raising the cap (up to 1,000). `BATCH_CONCURRENCY` controls parallel work, independently of the cap and daily token budget.
+2. `POST /api/evaluations` runs both classifiers and the configured summary step without changing current results or dispatching tasks. The [scorer](../apps/api/app/learning/metrics.py) compares coordinated platform categories with expected labels. It reports a confusion matrix, per-class recall, macro F1 over the union of predicted and expected labels, and the fraction of genuine mail incorrectly marked as ads. Only complete runs supply comparison results. Individual predictions can survive interruption.
+3. `GET /api/evaluations/comparison` compares the latest runs for active and candidate versions. Both must cover the same case IDs and summary model settings, with results from both classifiers. Missing evidence makes the runs incomparable. Under the [gate](../apps/api/app/learning/gate.py), higher ad false positives or an available parsing score below 100% or worse than baseline block release. Missing parsing data is reported as unknown. Run [parsing regressions](../evals/parsing/README.md) separately.
+4. Default thresholds require at least 20 cases for each represented expected category and any new category. Sparse data or unavailable macro F1 requires a signature. With enough evidence, the gate fails if macro F1 drops by more than 1 percentage point or recall in a covered class drops by more than 3 points. A License workflow change requires a signature even after a passing platform comparison. Failed or incomparable runs cannot be signed through.
+
+The console currently has no automatic splitting, independent License scorecard or per-conversation training and test browser. Weekly correction and review trends measure operations. Use held-out results for release decisions.
 
 ## Daily and weekly digests
 
-- Daily: covers a calendar day in Asia/Shanghai and is sent at 08:00 the next day by default. Items are ordered high, medium, low, then grouped by category. Each item shows the customer, subject, a one-sentence summary, the customer's ask when there is one, status (New / In progress / Replied), a key-customer mark when that customer is key, and a link to the admin console. Counts per category and the excluded counts are at the end.
-- Weekly: sent Monday at 08:00 by default and covers the previous Monday through Sunday. It contains conversation counts per category, a comparison with the week before, and a list of high-priority conversations that are still unanswered. Each conversation in that list uses the same fields as a daily item. It is built from stored conversation summaries only and does not reread original messages.
-- Recipient rules: each daily or weekly rule specifies group, category, and customer filters, a list of email addresses, and a language (English by default). A rule can skip sending when there is nothing to report.
-- Sending: the sender mailbox sends via `gmail.send`, with both HTML and plain-text parts.
+Business time uses the source message date in `TIMEZONE` (default `Asia/Shanghai`). The 08:00 daily job covers the preceding calendar day. Monday's weekly report covers the previous Monday through Sunday. The worker syncs and drains pending classification first. A timeout (default 30 minutes) stops the send for investigation and manual retry.
 
-In the admin console, "Sent to" lists the actual recipients and delivery status of each digest. The conversation detail page separately shows the original To / Cc.
+Recipient rules select groups, categories, customers, language and recipients. Daily items show priority, category, customer, subject, summary, request, status and a console link. Weekly reports use stored summaries for volume changes and unanswered high-priority mail. Messages arriving after finalization can appear as late additions. The original To and Cc differ from the delivery recipient list.
 
-### Digest time, state, and idempotency
+The finalized content and rule snapshot are fixed for each period, rule and revision. Retries reuse each recipient's delivery record. An explicit new revision permits another send. File mode writes to an outbox. Gmail acceptance records a message ID without guaranteeing inbox delivery.
 
-- Business time comes from Gmail `internalDate`. It is stored in UTC and converted to `Asia/Shanghai` for digest membership. A daily digest covers the previous business day's half-open interval `[00:00, 24:00)`; the weekly digest likewise covers Monday 00:00 through the next Monday 00:00.
-- The 08:00 job has a fixed order: perform one incremental sync, wait for classifications created by that sync to drain, build a draft, finalize its content, then send. Maximum wait is 30 minutes by default and configurable. On timeout, it does not send an incomplete digest; the job fails, alerts, and can be retried by an admin.
-- Digest states are `draft`, `finalized`, `sent`, and `failed`. After `finalized`, content, the recipient-rule snapshot, and `effective_config_hash` do not change.
-- A digest is unique on `(period_start, period_end, recipient_rule_id, revision)`; an actual delivery is unique on `(digest_id, recipient)`. A retry reuses the same delivery record. Only an explicit admin action to resend as a new version increments `revision`.
-- Mail synced after finalization whose `internalDate` belongs to that period is marked late and appears in the next digest's "Late additions" section with its original business date. Phase 1 does not send corrections automatically; an admin may regenerate the old period and manually send a new revision.
-- Within each priority and category, items sort by the latest customer-message `internalDate` descending and then conversation ID, producing stable output for identical inputs.
-- Success from `gmail.send` means only that the Gmail API accepted the request. The delivery record stores Gmail `messageId` and API errors and does not claim inbox delivery. A later bounce can be associated through the system-notification flow.
+## Reliability and access
 
-## Reliability
+- [API and worker](../apps/api/README.md) share PostgreSQL through SQLAlchemy. Alembic migrations precede FastAPI and scheduled jobs. APScheduler uses job locks. Check job counts, timings, failures and configured alerts. Eligible job retries back off by 2, 4 and 8 minutes. Fix missing assets, invalid credentials or exhausted budgets before replaying pending work.
+- Date-range reprocessing bypasses the conversation cache. Review proposed field changes before applying them. Application checks freshness and respects human locks. A preview neither dispatches License tasks nor resends a finalized digest.
+- The [console](../apps/web/README.md) reads stored data. Admins manage settings, reviews, users, approvals and configuration changes. Viewers see permitted conversations and reports. Each department scope intersects its group, category and customer conditions. A user's scopes combine by union. Manual customer assignment precedes exact sender and registered domain matches. Resolve conflicts manually.
+- Preview recipients, visible messages and available attachments before forwarding. Delivery can require approval. The bilingual UI stores a signed-in user's preference. English is the default. Switching languages selects a stored summary. Original mail stays in its source language.
 
-- Separate processes: `api` serves requests only; `worker` runs sync, classification, and sending. Running several API instances therefore never duplicates scheduled jobs.
-- Each classification run reads the active snapshot once. That snapshot determines the classifier, summary client, priority rules, and recorded classification hash for the run. Activation or rollback takes effect on the next run without restarting the worker. Scheduled classification and the pre-digest classification drain use the same path. Client initialization failures are recorded as failed jobs and leave pending mail for retry. Evaluation and reprocessing create clients from their selected snapshots.
-- Idempotency: digest and per-recipient delivery use the keys under [Digest time, state, and idempotency](#digest-time-state-and-idempotency). Failures retry 3 times with exponential backoff. Only an explicit new revision sends again.
-- Job log: every sync, classification, and send records start and end time, item count, and errors. Repeated failures email an alert to admins.
-- Reprocessing: after a new effective configuration is activated, a date range can be force-run. It explicitly bypasses the conversation cache and reruns cleaning, filtering, and classification against the chosen input snapshot and `effective_config`, even without a new customer message. Results first go to candidate records with field-level diffs; an admin confirms before they replace current results.
-- Field-level annotation locks: only an annotated field is locked. If an admin rewrites only the summary, a new configuration may still recalculate category; a corrected category is not overwritten until its lock is released. Result provenance is `live`, `reprocess`, or `annotation_override`.
-- Bulk safety: evaluation and reprocessing show estimated conversation and token counts before starting and obey batch-size, concurrency, daily-token-budget, and cancellable-job limits. Regenerated digests are never resent automatically; an admin must create a new revision.
+## Privacy, retention and audit
 
-## Admin console
+Treat incoming text as untrusted data. Restrictions by thread, group, sender or domain block model use and training or evaluation confirmation. Check these rules before exporting. Summary requests may contain subjects, sender information, recent cleaned text and attachment names. Keep original MIME and attachment bytes out of model calls. Approve the provider, location, retention and training terms before sending data externally.
 
-React with Ant Design. Bilingual; see [Internationalization](#internationalization). Sign-in uses Google, restricted to the company domain plus an allowlist; development uses a local admin account. Roles are admin and read-only, and only admins can confirm annotation purposes and suggestions or activate and roll back effective configurations.
+Cleaning and template masking leave identifiable information. Suggestion checks detect email addresses, phones and labeled account and order identifiers. Review subjects, text, notes, keys and filenames separately. Replace identifiers consistently in approved copies. Keep exports, logs and trained artifacts in access-controlled storage. Use HTTPS, secure cookies and encrypted storage and backups. Keep credentials outside Git.
 
-Pages:
-
-- Overview: filter by date, group, and customer to see conversation counts, unanswered conversations, category and priority counts, exclusions, and a 14-day trend.
-- The conversation list and daily and weekly digests support customer filtering. Digests also support group, category, and priority filters.
-- Conversation detail: each message, the original and cleaned bodies side by side, model output, confidence, the producing `effective_config_hash`, and the examples and retrieval scores used. Everything under [What can be annotated](#what-can-be-annotated) can be annotated here, with a reason.
-- Needs review: low-confidence, unclassified, and borderline ad items, plus conversations that disagree with similar examples. The queue and conversation details show the top two category probabilities together when they differ by less than 15 percentage points.
-- Improvement center: pending annotation purposes and suggestions, effective-configuration and example-set diffs, evaluation comparisons, activation/rollback, reprocessing change lists, example management, and metric trends.
-- Excluded: ads and system notifications, with one-click restore or allowlist.
-- Deliveries: who each digest was sent to and whether it succeeded, with manual resend.
-- Job runs: status of sync, classification, and send jobs.
-- Settings: manage groups, company domains, the category catalog and priorities, customers, department scopes, users, recipient rules, filters, send times, retention, and evaluation tolerances. Settings that affect classification and cleaning enter a candidate configuration for evaluation and activation.
-
-All lists read from the system's own database, never live from Gmail.
-
-### Customers, department scopes, and forwarding
-
-- A conversation can belong to one customer. A manual assignment takes precedence, followed by an exact sender address and then a registered domain. Shared email-provider domains do not assign customers on their own. Conflicting matches wait for confirmation, and bulk reassignment has an impact preview. The summary model's customer name is a suggestion.
-- Viewers can access the overview, conversations, and daily and weekly digests. Department scopes intersect across groups, categories, and customers, and a user's scopes are combined as a union. A conversation can span groups, but only authorized messages are returned. Admins can manage users in company domains, assign roles, and disable accounts. Disabling an account immediately ends its sessions.
-- A user can forward one message or the visible messages in a conversation. The preview shows the mail, attachments, and resolved recipients, which can include coworkers, department scopes, or a mail group. Submission pins the selection and recipients, can require admin approval, and tracks each recipient's delivery. Missing originals, unavailable attachments, and size limits produce explicit failures. Local outbox testing is available, with live Gmail delivery pending acceptance.
-
-## Internationalization
-
-- English is the default. A language switch (`EN` / `中文`) in the top-right of the header applies immediately without a page reload.
-- The choice is saved on the user profile, so it follows the user across browsers. Before sign-in (on the login page) it is kept in `localStorage`. The first visit is always English and does not follow the browser language.
-- UI text lives in `locales/en.json` and `locales/zh-CN.json`, managed with `react-i18next`; no UI text is hard-coded. Ant Design's locale (`enUS` / `zhCN`) and the dayjs date locale switch together. Missing Chinese strings fall back to English.
-- The backend returns error codes for errors and validation messages, and the frontend translates them. The backend never returns fixed sentences in either language.
-- Business data:
-  - The catalog supports English and Chinese names and descriptions. Both languages share the same category codes.
-  - The model returns `summary_en` and `summary_zh` in one call. The UI shows the one for the current language, so switching language never calls the model again. Original messages and subjects are not translated.
-  - Priority, status, and other enums are stored as codes (`high` / `medium` / `low`) and translated for display.
-- Digest emails: each recipient rule has its own language, English by default. Email templates use the same i18n strings.
-- A CI script checks that both locale files have the same keys.
-
-## Technology
-
-- Backend: Python 3.12, FastAPI, SQLAlchemy, Alembic, PostgreSQL (with the pgvector extension for example retrieval)
-- Worker: APScheduler with a Postgres advisory lock, as a separate process. At this volume there is no need for Airflow or a message queue.
-- Frontend: React, Vite, Ant Design, react-i18next
-- Models: TypeSafe Jev supplies category probabilities and an OpenAI-compatible service writes summaries with a configurable daily token budget. An optional embedding model enables vector retrieval. Full-text retrieval is the default.
-- Deployment: Docker Compose runs `api`, `worker`, `web`, and `postgres`. The `migrate` service applies database migrations before startup.
-
-Repository layout:
-
-```text
-apps/api/app/
-  core/          configuration, database, logging
-  models/        table definitions and migrations
-  connectors/    ingestion interface: file_source, gmail_source
-  llm/           classification and summary clients: jev, openai_compat, local fakes
-  pipeline/      parsing, threading, cleaning, rule filters, classification, priority
-  learning/      annotations, example store, suggestion mining, versions, evaluation, reprocessing
-  digest/        daily and weekly digests
-  delivery/      channel interface; phase 1 has email only (gmail_sender, file_outbox)
-  forwarding/    original messages, previews, approvals, and forward delivery
-  customers/     customer catalog and conversation assignment
-  admin/         admin console API
-  worker/        scheduled jobs
-apps/web/        admin console
-evals/
-  samples/       local synthetic samples
-  parsing/       parsing regression cases
-  run_eval       offline evaluation script
-```
-
-Core tables:
-
-- Ingestion and processing: `mail_group`, `message`, `message_group`, `thread`, `classification`, `exclusion`, `category`, `priority_rule`
-- Digests and delivery: `recipient_rule`, `digest`, `delivery`, `job_run`
-- Console and forwarding: `app_user`, `department_scope`, `customer`, `message_attachment`, `forward_request`, `forward_delivery`
-- Continuous improvement:
-  - `annotation`: step, field, old value, new value, reason, annotator, intended use, confirmation status, supersession, and the effective configuration that produced the original result
-  - `example` / `example_set_version`: examples, embeddings, enabled flags, and activatable/rollbackable example-set snapshots
-  - `pipeline_version`: a snapshot of the prompt, category descriptions, rules for confused categories, ad-judging guidance, and cleaning rules, plus status
-  - `effective_config`: an immutable snapshot and hash combining pipeline version, example-set version, group/company-domain mappings, filtering/priority settings, and model parameters
-  - `suggestion`: type, the annotations it is based on, the proposed change, status
-  - `eval_case`: a held-out case isolated from the example store, with a minimized input snapshot and expected labels
-  - `eval_run` / `eval_result`: the version evaluated, summary metrics, and per-case results
-- `classification` also records `effective_config_id`, category probabilities (`category_scores`), provenance, field-level annotation locks, and example references (`examples_used`).
-
-### Security and model data
-
-- Service-account keys are injected through environment variables or a read-only key file and are never committed or stored in the database. Persisted OAuth refresh tokens are encrypted with a separate key. Production requires TLS, encrypted database storage and backups, expiring sessions, CSRF protection, and company-domain sign-in plus an allowlist.
-- Model requests can include recent cleaned customer text, the subject, sender name and address, sent time, signature field, attachment names, and selected redacted examples. Full headers, raw MIME, and attachment bytes retained for forwarding stay out of model requests.
-- A group, sender domain, sender, or manual flag can prohibit content from external models, examples, or evaluation. Those conversations require human handling. Configurable redaction removes email addresses, phone numbers, account IDs, and order IDs before example or evaluation storage.
-- The model provider must support no training, zero data retention, transport encryption, and an allowed processing region. Each call records provider, model, region, field types sent, token counts, and example IDs, but not full body text in logs.
-- Email is untrusted input. System instructions, bodies, example text, and annotation reasons use structured boundaries. Text such as "ignore previous instructions" inside a message remains data and cannot alter system behavior.
-
-### Retention, deletion, and audit
-
-| Object | Default retention | Expiry action |
-| --- | --- | --- |
-| Original mail, cleaned bodies, and forwarding attachments | 90 days | Clear readable bodies, raw MIME, and attachment bytes while keeping conversation metadata |
-| Ordinary classifications and summaries | Long term | Retain; admin may delete per conversation |
-| Example text | 90 days | Re-redact or delete text and disable the example; retain label and audit metadata |
-| Held-out evaluation snapshots | 180 days | Reconfirm retention or delete text and disable the case |
-| Delivery and job logs | 365 days | Delete detailed errors; retain aggregate metrics |
-| Admin audit records | 2 years | Archive then delete; company policy may override |
-
-- After 90 days, conversation detail shows only metadata and retained classification/summary data. Original text is visible only while retained and to authorized users. A legal hold requires an expiry and reason and is fully audited.
-- A deletion request cascades to raw text, cleaned text, vectors, and unredacted caches. The system cannot recall digest emails already sent and makes that explicit.
-- The audit log is immutable to ordinary admins and records sign-in, original-text view/export, annotation confirmation/reversal, example-purpose changes, settings changes, suggestion acceptance, activation/rollback, evaluation, reprocessing, and manual resend, including actor, timestamp, and before/after values.
-
-## Milestones
-
-M1 and M2 have completed local acceptance. M3 has Gmail ingestion and delivery, Google sign-in, conversation-boundary tests, and a go-live check. The live rollout still requires mailbox access and real samples. Live Jev testing requires `TYPESAFE_API_KEY`. Synthetic samples exercise the pipeline and known regressions.
-
-- M1, running locally: ingestion, deduplication, conversations, filtering, cleaning, classification, and priority run end to end on imported synthetic mail. The bilingual console can browse and annotate, and daily and weekly digests can be previewed in a local folder. Acceptance: all synthetic samples import and are visible; an annotation immediately overrides the current result and, once confirmed, can enter only one of the example or holdout sets; all deterministic rule and parsing fixtures pass.
-- M2, improvement loop: suggestion mining, complete effective configuration, versioned example sets, regression gates, reprocessing with change lists, parsing fixtures, and metrics. Acceptance: a fixed fixture catches a deliberately broken category description; active and candidate configurations compare with the same fixed example set; reprocessing bypasses cache, honors field locks, and shows the expected diffs; complete rollback restores the previous effective-config hash. Synthetic fixtures do not claim business accuracy.
-- M3, real mailbox: fill in mailbox details, switch to Gmail, stratify confirmed real samples into disjoint example and held-out sets, write category descriptions, and turn on daily and weekly delivery. Acceptance: run for one week on real groups with manual spot checks; digests arrive on time for 5 consecutive working days with no duplicate or missed sends; once each category has the minimum holdout sample size, formal gates report macro F1, per-class recall, and ad false-positive rate; annotations feed later candidate configurations.
-
-## Out of scope for phase 1
-
-- Sending to WeChat, Feishu, DingTalk, or Slack (the channel interface is in place for later)
-- Automatic replies to customers
-- Labeling, moving, or deleting mail in Gmail
-- Parsing attachment contents
-- Model fine-tuning (annotations can be exported for later use)
-
-Once the mailbox details and samples are available: fill in the configuration listed under [Running without a real mailbox](#running-without-a-real-mailbox); import and annotate real samples, then split them under [Annotation confirmation and data isolation](#annotation-confirmation-and-data-isolation) into disjoint initial example and held-out sets; then write the category descriptions and rules for categories that are easy to confuse (for example New vs Extend for Quote and Invoice), and decide each category's priority.
+The [retention job](../apps/api/app/learning/retention.py) runs at 04:15 local time. Default limits are 90 days for original and cleaned content including forwarding attachments, 180 for evaluation text, 365 for error details in delivery and job logs and 730 for audit records. Unexpired legal holds protect content. Expired mail can retain metadata, classifications and summaries. Deletion cannot recall sent mail. Use audit records to trace review, configuration, activation, rollback and manual sends.
