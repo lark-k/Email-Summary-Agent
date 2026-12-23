@@ -15,6 +15,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     fi
 ARG WITH_GLINER=0
 RUN if [ "$WITH_GLINER" = 1 ]; then python -m pip install --no-cache-dir 'gliner2[local]==2.2.0' && python -m pip check; fi
+RUN mkdir -p /data/model-bundles && chown 10001:10001 /data/model-bundles
 USER 10001:10001
 COPY . /opt/poc/evals/classification/
 ENTRYPOINT ["python", "-m", "evals.classification.runtime"]

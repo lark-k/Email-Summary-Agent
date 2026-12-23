@@ -92,7 +92,7 @@ def parse(row, task, training):
     return doc, meta
 
 
-def dataset(source, task, *, training):
+def dataset(source, task, *, training, digest=None):
     """Read a UTF-8 path or an in-memory iterable of synthetic examples."""
     docs = []
     metadata = []
@@ -103,8 +103,13 @@ def dataset(source, task, *, training):
         metadata.append(meta)
 
     if isinstance(source, (str, Path)):
-        with Path(source).open(encoding="utf-8-sig") as stream:
-            for number, line in enumerate(stream, 1):
+        with Path(source).open("rb") as stream:
+            for number, raw in enumerate(stream, 1):
+                # Fingerprint the exact bytes consumed, including line endings. A
+                # long-running fit must never re-read a replacement file at export.
+                if digest is not None:
+                    digest.update(raw)
+                line = raw.decode("utf-8-sig" if number == 1 else "utf-8")
                 if line.strip():
                     try:
                         add(json.loads(line))

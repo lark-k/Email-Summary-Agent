@@ -38,7 +38,7 @@ class Experiment(BaseModel):
     routing: dict[Literal["first", "latest"], dict[str, dict[str, NonNegativeInt]]]
 
 
-def _per_class(matrix: Matrix, labels: tuple[str, ...], *, automatic=False) -> dict:
+def per_class(matrix: Matrix, labels: tuple[str, ...], *, automatic=False) -> dict:
     result = {}
     for code in labels:
         support = sum(matrix[code].values())
@@ -64,12 +64,16 @@ def _license(values: list[list[int]], counts: dict[str, int]) -> dict:
     }
     if any(sum(row.values()) != counts.get(code, 0) for code, row in matrix.items()):
         raise ValueError("License cohort mismatch")
-    by_class = _per_class(matrix, LICENSE[:-1])
+    return license_metrics(matrix)
+
+
+def license_metrics(matrix: Matrix) -> dict:
+    by_class = per_class(matrix, LICENSE[:-1])
     correct = sum(row["correct"] for row in by_class.values())
     positive = sum(row["support"] for row in by_class.values())
     missed = sum(matrix[code]["unclassified"] for code in by_class)
     return {
-        "count": sum(counts.values()),
+        "count": sum(sum(row.values()) for row in matrix.values()),
         "license": positive,
         "correct_dispatch": correct,
         "missed": missed,
@@ -97,8 +101,8 @@ def _platform(matrix: Matrix, counts: dict[str, int]) -> tuple[dict, dict]:
         "business_automatic": covered,
         "business_coverage": covered / max(1, business),
         "correct": sum(row.get(code, 0) for code, row in matrix.items()),
-        "automatic_per_class": _per_class(matrix, AUTOMATIC, automatic=True),
-        "full_per_class": _per_class(matrix, AUTOMATIC),
+        "automatic_per_class": per_class(matrix, AUTOMATIC, automatic=True),
+        "full_per_class": per_class(matrix, AUTOMATIC),
     }
 
 

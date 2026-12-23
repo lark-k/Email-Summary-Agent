@@ -19,8 +19,8 @@ COPY alembic.ini ./
 RUN pip install --no-deps --force-reinstall .
 
 RUN useradd --create-home --uid 10001 app \
-    && mkdir -p /data/outbox /app/digest-preview \
-    && chown app /data/outbox /app/digest-preview
+    && mkdir -p /data/outbox /data/model-bundles /app/digest-preview \
+    && chown app /data/outbox /data/model-bundles /app/digest-preview
 USER app
 
 ENV OUTBOX_DIR=/data/outbox

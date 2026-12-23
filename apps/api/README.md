@@ -288,7 +288,24 @@ Admins edit a working copy. Processing changes create candidates. Send time, ret
 
 The next processing run reads the active version. Old snapshots retain original fields and hashes for audit. The example library and Jev client have been removed. Runtime conversion ignores retired fields and resolves missing workflows to the default trained pair. Keep the required artifact versions available for rollback.
 
-### Evaluation and reprocessing
+### Independent classifier evaluation
+
+All routes below require an administrator. Configure `CLASSIFICATION_URL` and share the private `/data/model-bundles` directory between the API (writable) and classifier (read-only). Compose configures this volume. Back it up with the database to retain registered models across deployments. On a non-Compose installation set `MODEL_BUNDLE_DIR` on each service to its mount path.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/model-bundles` | Send the raw fitted `.npz` as `application/octet-stream` (up to 256 MiB). Pass `business_line`, `training_export_id`, timezone-aware `trained_at` and optional `expected_sha256` in the query. The response includes the model SHA-256 and `training_verified`. |
+| `GET /api/model-bundles` | List versions for `business_line=platform` or `license`, optionally filtered by `training_export_id`. |
+| `GET /api/model-evaluations/estimate` | Pass `business_line` to check the dataset version, exclusions, eligible count, classifier configuration and defaults. |
+| `POST /api/model-evaluations` | Submit `business_line`, `bundle_id` and the preview's `dataset_version` as JSON. Optionally override `batch_size` (1–1,000) and `concurrency` (1–32). A stale version, empty population or duplicate running job yields HTTP 409. |
+| `GET /api/model-evaluations` | List runs by `business_line`, optionally filtered by `bundle_id` and `dataset_version`. |
+| `GET /api/model-evaluations/{id}` | Check progress, attempt, batch counts and failure reason. The complete [workflow report](../../Docs/architecture.md#independent-model-evaluation) appears only at completion. |
+| `GET /api/model-evaluations/{id}/items` | Page through pinned labels, predictions and exclusions. Filter by `batch_number` or `outcome` (`excluded`, `pending`, `failed` or `succeeded`). |
+| `POST /api/model-evaluations/{id}/cancel`, `POST /api/model-evaluations/{id}/resume` | Cancel a running job, or resume unfinished cases after failure, cancellation or an API restart. These actions reuse the pinned configuration and take no body. |
+
+The console's single API process owns the background runner. Restarting it marks running evaluations interrupted. Each completed wave persists its successful predictions. Model evaluations use the local classifier exclusively and never submit release evidence.
+
+### Configuration evaluation and reprocessing
 
 The server estimates cost before accepting a job. The entire selection must fit `BATCH_SIZE` (default 50, maximum 1,000) and any applicable daily token budget. `BATCH_CONCURRENCY` limits simultaneous work (default 1, maximum 32). Raising concurrency cannot make an oversized selection eligible. Check `allowed`, `reason` and the returned job status. A refused job may already be finished in the initial response.
 

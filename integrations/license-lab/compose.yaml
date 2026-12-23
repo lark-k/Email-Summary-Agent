@@ -109,6 +109,7 @@ services:
     read_only: true
     tmpfs: [/tmp]
     volumes:
+      - model-bundles:/data/model-bundles:ro
       - type: bind
         source: ${F94_BUNDLE_DIR:-../../evals/samples/demo/mail/poc-review/F94-deployment/models}
         target: /trained
@@ -117,6 +118,8 @@ services:
 
   api:
     <<: *mail
+    volumes:
+      - model-bundles:/data/model-bundles
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 5s
@@ -187,6 +190,7 @@ networks:
   ingress: {}
 
 volumes:
+  model-bundles:
   mail-data:
   agent-data:
   oradata:

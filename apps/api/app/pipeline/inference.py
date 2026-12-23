@@ -26,6 +26,7 @@ class PlatformOutput(BaseModel):
     low_match: bool
     sample: Probability
     first: str
+    first_automatic: bool | None = None  # Older runtimes can still serve live traffic.
     updates: list[int]
 
 
@@ -47,11 +48,13 @@ def ranked(scores: dict[str, float]) -> list[str]:
     return sorted(scores, key=lambda code: (-scores[code], code))
 
 
-def _local(task: str, version: str, **payload: Any) -> dict[str, Any]:
+def _local(
+    route: str, version: str, *, endpoint: str | None = None, **payload: Any
+) -> dict[str, Any]:
     # The endpoint belongs to the deployment, never to an editable snapshot or mail.
-    url = (get_settings().classification_url or "http://classifiers:8090").rstrip("/")
+    url = (endpoint or get_settings().classification_url or "http://classifiers:8090").rstrip("/")
     with httpx2.Client(timeout=120, trust_env=False) as client:
-        response = client.post(f"{url}/{task}", json={"version": version, **payload})
+        response = client.post(f"{url}/{route}", json={"version": version, **payload})
         response.raise_for_status()
         data = response.json()
     if not isinstance(data, dict) or data.pop("version", None) != version:
@@ -59,16 +62,28 @@ def _local(task: str, version: str, **payload: Any) -> dict[str, Any]:
     return data
 
 
-def _frozen(task: str, version: str, request: ClassificationRequest) -> dict[str, Any]:
-    subject = request.subject or ""
-    posts = request.messages
+def fitted_prediction(
+    task: str,
+    version: str,
+    *,
+    subject: str,
+    thread_key: str | None,
+    posts: list[dict[str, Any]],
+    endpoint: str | None = None,
+    registered: bool = False,
+) -> dict[str, Any]:
+    """Validate one local classifier response, including its echoed bundle digest."""
+
+    def classify(doc: dict) -> dict:
+        return _local(task, version, input=doc, endpoint=endpoint, registered=registered)
+
     if task == "platform":
         doc = {
             "subject": subject,
-            "key": request.thread_key,
-            "messages": [{"opening": m.text, "attachments": list(m.attachments)} for m in posts],
+            "key": thread_key,
+            "messages": posts,
         }
-        result = PlatformOutput.model_validate(_local(task, version, input=doc))
+        result = PlatformOutput.model_validate(classify(doc))
         codes = {c.value for c in CategoryCode}
         if (
             result.code not in codes
@@ -77,15 +92,16 @@ def _frozen(task: str, version: str, request: ClassificationRequest) -> dict[str
             or not math.isclose(sum(result.scores.values()), 1, abs_tol=1e-5)
             or len(result.updates) != len(posts) - 1
             or (result.automatic and result.code == OTHER)
+            or (result.first_automatic and result.first == OTHER)
         ):
             raise ClassifierError("invalid_platform_result")
-        return result.model_dump()
+        return result.model_dump(exclude_none=True)
     license_doc = {
         "subject": subject,
-        "opening": posts[0].text,
-        "replies": [m.text for m in posts[1:]],
+        "opening": posts[0]["opening"],
+        "replies": [m["opening"] for m in posts[1:]],
     }
-    decision = LicenseOutput.model_validate(_local(task, version, input=license_doc))
+    decision = LicenseOutput.model_validate(classify(license_doc))
     if (
         decision.code not in LICENSE_LABELS
         or decision.initial not in LICENSE_LABELS
@@ -145,7 +161,15 @@ def infer(
     version = model.version
     provider = model.provider
     if provider == "f94":
-        result = _frozen(task, version, request)
+        result = fitted_prediction(
+            task,
+            version,
+            subject=request.subject or "",
+            thread_key=request.thread_key,
+            posts=[
+                {"opening": m.text, "attachments": list(m.attachments)} for m in request.messages
+            ],
+        )
     else:
         labels = (
             dict(LICENSE_LABELS)

@@ -47,6 +47,10 @@ export function datasetUrl(filters: Filters, thread?: number) {
   return buildUrl(DATASETS_PATH, { ...filters, thread });
 }
 
+export function evaluationUrl(business_line: BusinessLine, job_id?: number) {
+  return buildUrl(DATASETS_PATH, { view: 'evaluations', business_line, job_id });
+}
+
 export function totals(rows: Counts[]): Counts {
   const total = {
     train: 0,

@@ -21,7 +21,8 @@ def test_predictions_are_insert_only_even_outside_the_orm(db_session):
     for statement in (
         "UPDATE model_prediction SET predicted_category = 'demo'",
         "DELETE FROM model_prediction",
-        "TRUNCATE model_prediction",
+        # Include the referencing table so PostgreSQL reaches the immutability trigger.
+        "TRUNCATE model_prediction, model_evaluation_item",
     ):
         with (
             pytest.raises(IntegrityError, match="model prediction is immutable"),

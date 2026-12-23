@@ -17,6 +17,7 @@ from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.health import router as health_router
 from app.learning.batch import fail_abandoned_jobs
+from app.learning.model_evaluations import interrupt_abandoned
 
 logger = structlog.get_logger(__name__)
 
@@ -33,6 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             with session_scope(session_factory) as session:
                 fail_abandoned_jobs(session)
+                interrupt_abandoned(session)
         except SQLAlchemyError:
             logger.warning("batch_job_cleanup_skipped", exc_info=True)
         yield

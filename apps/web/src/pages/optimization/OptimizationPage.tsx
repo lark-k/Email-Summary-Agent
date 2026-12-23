@@ -1,3 +1,4 @@
+import { Button } from 'antd';
 import type { LucideIcon } from 'lucide-react';
 import {
   BadgeCheck,
@@ -9,10 +10,12 @@ import {
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 
+import { useIsAdmin } from '@/api/session';
 import { PageHeader } from '@/components/PageHeader';
 import { DatasetStatsButton } from '@/pages/datasets';
+import { evaluationUrl } from '@/pages/datasets/datasetState';
 import layout from '@/pages/settings/SettingsPage.module.css';
 
 import { ChangesSection } from './ChangesSection';
@@ -46,6 +49,8 @@ const SECTIONS: Record<OptimizationSection, ComponentType> = {
 export function OptimizationPage() {
   const { t } = useTranslation();
   const [search] = useSearchParams();
+  const admin = useIsAdmin();
+  const navigate = useNavigate();
   const section = readSection(search);
   const Section = SECTIONS[section];
   return (
@@ -53,7 +58,19 @@ export function OptimizationPage() {
       <PageHeader
         title={t('pages.optimization.title')}
         description={t('pages.optimization.description')}
-        extra={<DatasetStatsButton />}
+        extra={
+          <>
+            {admin && (
+              <Button
+                icon={<FlaskConical size={16} />}
+                onClick={() => navigate(evaluationUrl('platform'))}
+              >
+                {t('modelEval.title')}
+              </Button>
+            )}
+            <DatasetStatsButton />
+          </>
+        }
       />
       <div className={layout.layout}>
         <nav className={layout.nav} aria-label={t('optimization.nav')}>

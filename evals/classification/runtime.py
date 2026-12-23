@@ -14,7 +14,9 @@ from .common.data import dataset
 
 MODELS = Path("/opt/models")
 TRAINED = Path("/trained")
+REGISTRY = Path(os.environ.get("MODEL_BUNDLE_DIR", "/data/model-bundles"))
 LOCKS = {name: Lock() for name in ("license", "platform", "gliner")}
+UPLOAD_LOCK = Lock()
 FALLBACK = set()
 
 
@@ -44,16 +46,32 @@ def device_for(task):
     return "cpu" if task in FALLBACK else preferred_device()
 
 
-@lru_cache(maxsize=2)
-def parameters(task, digest):
+def check_version(path, digest):
     if not re.fullmatch("[a-f0-9]{64}", digest):
         raise ValueError("invalid version")
-    path = TRAINED / f"{digest}.npz"
-    if not path.exists():
-        path = TRAINED / f"{task}.npz"
     with path.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
             raise ValueError("bundle mismatch")
+
+
+def inspect_upload(body):
+    task, upload = body["task"], body["upload"]
+    if task not in ("platform", "license") or not re.fullmatch("[a-f0-9]{32}", upload):
+        raise ValueError("invalid upload")
+    path = REGISTRY / f"{upload}.upload"
+    check_version(path, body["version"])
+    return bundle.inspect_upload(path, task)
+
+
+@lru_cache(maxsize=4)
+def parameters(task, digest, *, registered=False):
+    """An evaluation upload must never supply a missing live deployment or vice versa."""
+    if not re.fullmatch("[a-f0-9]{64}", digest):
+        raise ValueError("invalid version")
+    path = (REGISTRY if registered else TRAINED) / f"{digest}.npz"
+    if not registered and not path.exists():
+        path = TRAINED / f"{task}.npz"
+    check_version(path, digest)
     return bundle.load(path, task)
 
 
@@ -92,6 +110,7 @@ def platform(doc, fitted):
         "low_match": bool(seq[prefix + "low"][-1]),
         "sample": audit_hash(keys[0]),
         "first": CODES[seq["a_code"][0]],
+        "first_automatic": bool(seq["a_auto"][0]),
         "updates": result["events"]["reason"].tolist(),
     }
 
@@ -141,7 +160,8 @@ def predict(task, body):
         if task == "gliner":
             return gliner(body)
         inference = platform if task == "platform" else license_request
-        return inference(body["input"], parameters(task, body["version"]))
+        fitted = parameters(task, body["version"], registered=body.get("registered") is True)
+        return inference(body["input"], fitted)
 
     try:
         return run()
@@ -165,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         task = self.path.removeprefix("/")
-        if task not in LOCKS:
+        if task not in LOCKS and task != "validate":
             self.send_error(404)
             return
         try:
@@ -174,13 +194,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(413)
                 return
             body = json.loads(self.rfile.read(length))
-            # Bound peak memory, while allowing both independent models to work at once.
-            with LOCKS[task]:
-                result = predict(task, body)
+            if task == "validate":
+                with UPLOAD_LOCK:
+                    result = inspect_upload(body)
+            else:
+                # Bound peak memory, while allowing both independent models to work at once.
+                with LOCKS[task]:
+                    result = predict(task, body)
             payload = json.dumps(dict(**result, version=body["version"]), allow_nan=False).encode()
         except Exception as error:
             print("inference failed", task, type(error).__name__, flush=True)
-            self.send_error(503)
+            self.send_error(422 if task == "validate" and not isinstance(error, OSError) else 503)
             return
         self.send_response(200)
         self.send_header("Content-Type", "application/json")

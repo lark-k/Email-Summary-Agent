@@ -40,7 +40,7 @@ For real feature extraction, follow the [CPU training and prediction steps](clas
 - **Platform** uses E5 and Laya, text and action evidence, calibrated category probabilities and a separate business-fit check. Compare first and latest decisions on the same conversations. Report automatic coverage together with per-class quality and review volume.
 - **License** combines two groups of one-vs-rest logistic regressions over local E5, text and action features, then applies pairwise checks, reply order and specialist checks. Score four actionable intents against all mail, including unclassified negatives. Report missed, wrong and false dispatch separately.
 
-Review the [JSONL formats](classification/README.md#jsonl-输入) before using an approved training export. Keep similarity groups intact across both lines. Never use permanently isolated cases for threshold selection. Store run metadata, decision hashes and [per-run charts](classification/README.md#每轮评测报告) with the data owner. The console currently scores the coordinated platform category. Run independent License comparisons offline.
+Review the [JSONL formats](classification/README.md#jsonl-输入) before using an approved training export. Keep similarity groups intact across both lines. Never use permanently isolated cases for threshold selection. Store run metadata, decision hashes and [per-run charts](classification/README.md#每轮评测报告) with the data owner. The console supports [independent model evaluation](../Docs/architecture.md#independent-model-evaluation) for both lines. The separate release gate scores the coordinated platform category.
 
 ## Optional LLM and GLiNER comparisons
 

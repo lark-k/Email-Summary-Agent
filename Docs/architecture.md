@@ -178,6 +178,13 @@ Use the [training guide](../evals/classification/README.md) for runnable example
 
 For each run, keep the code revision, data and fold versions, sample counts, exclusions, model hashes, rules and output JSON. Plot the per-class results side by side with the baseline, label the denominators and show the main error pairs from authorized case-level data. Keep synthetic checks, cross-validation, frozen holdouts and coordinated category results separate. See the [report template](../evals/classification/README.md#每轮评测报告).
 
+### Independent model evaluation
+
+1. In **Training & evaluation → Model evaluation**, administrators select a workflow and register a [fitted bundle](../evals/classification/README.md#登记与评测参数包), its training export and training time. The API computes the file SHA-256. The local classifier checks the task, format, settings and fitted parameters. The embedded training digest must match the export. The console marks the source as admin-declared for older bundles without that digest.
+2. Check the population and exclusions before starting. Platform uses its evaluation set. License includes unclassified negatives. A start pins the model, scoring protocol, labels, input hashes, order and batch boundaries. An outdated preview or empty set prevents the run. Only the selected classifier runs. Live decisions stay intact and no summaries or License tasks are generated.
+3. Batches run in sequence with per-run controls for size and concurrency (defaults 50 and 1). Each wave saves successful predictions and any failures. An API restart marks running jobs interrupted. Open **Run history** to resume unfinished cases. A changed, withdrawn or restricted input blocks that case. The original selection stays fixed.
+4. Once all cases succeed, the [scorer](../apps/api/app/learning/model_scoring.py) aggregates all individual decisions. Platform reports business coverage, automatic F1 and full F1 at first contact and after follow-ups. Full F1 treats abstentions as unclassified. License macro F1 covers the four actionable classes. Negatives contribute to the confusion matrix and false dispatches. Download the JSON for class metrics and matrices with expected labels in rows and predictions in columns. Compare bundles using the same workflow, evaluation set version and scoring protocol.
+
 ### Console evaluation and release gate
 
 1. Estimate the run with `GET /api/evaluations/estimate?target=active` or select `candidate`. The current runner selects enabled, confirmed **platform** cases with usable input. A count of 492 is the total selected. The entire run exceeds the default `BATCH_SIZE` of 50. The server refuses it before inference. Review cost and capacity before raising the cap (up to 1,000). `BATCH_CONCURRENCY` controls parallel work, independently of the cap and daily token budget.
@@ -185,7 +192,7 @@ For each run, keep the code revision, data and fold versions, sample counts, exc
 3. `GET /api/evaluations/comparison` compares the latest runs for active and candidate versions. Both must cover the same case IDs and summary model settings, with results from both classifiers. Missing evidence makes the runs incomparable. Under the [gate](../apps/api/app/learning/gate.py), higher ad false positives or an available parsing score below 100% or worse than baseline block release. Missing parsing data is reported as unknown. Run [parsing regressions](../evals/parsing/README.md) separately.
 4. Default thresholds require at least 20 cases for each represented expected category and any new category. Sparse data or unavailable macro F1 requires a signature. With enough evidence, the gate fails if macro F1 drops by more than 1 percentage point or recall in a covered class drops by more than 3 points. A License workflow change requires a signature even after a passing platform comparison. Failed or incomparable runs cannot be signed through.
 
-Automatic batching and independent License scorecards are planned. Weekly correction and review trends measure operations. Use held-out results for release decisions.
+Independent scores live in `model_evaluation`. The gate reads only configuration runs in `eval_run`. Weekly correction and review trends measure operations.
 
 ## Daily and weekly digests
 
